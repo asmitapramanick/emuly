@@ -112,8 +112,10 @@ With `reason: "duplicate"`, GitHub has two codespaces for this phone: give the u
 the extra one. Do not retry before that.
 
 ## phone_not_ready
-The phone is not running with Android ready. `fix` depends on `state`: a stopped phone needs a start,
-then a wait. A starting or booting phone only needs a wait: do not start it again.
+The phone is not running with Android ready. `fix` depends on the phone's stage: a stopped phone needs a start,
+then a wait. A starting or booting phone only needs a wait: do not start it again. A stopping phone, or one
+that Emuly is renewing (`keeping`), needs a wait for `stopped`, then a start. After a stop that was not
+confirmed, `fix` is a new stop.
 
 ## rate_limited
 Too many requests. Wait `retry_after` seconds. To wait for a phone, use

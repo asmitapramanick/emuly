@@ -29,6 +29,7 @@ type StoredPhone = {
   stop_reason: string | null;
 };
 import { PhoneInputError, PhoneStateError } from "./phone-errors.ts";
+import { STOP_UNCONFIRMED } from "./phone-stage.ts";
 export { PhoneInputError, PhoneStateError };
 
 /** After this time with no matching Codespace on GitHub, an unconfirmed creation is treated as failed. */
@@ -593,8 +594,9 @@ export function createPhoneService({ database, github, clock = Date.now, maxPhon
   }
 
   async function stopFailed(userId: number, id: string, error: unknown) {
+    // phone-stage.ts reads this exact text as stop_failed, so agents get "stop again", not "start".
     await database.execute({ sql: `UPDATE phones SET android_state = 'failed',
-      android_error = 'Stop could not be confirmed. Try Stop again.' WHERE user_id = ? AND id = ? AND android_state = 'stopping'`, args: [userId, id] });
+      android_error = ? WHERE user_id = ? AND id = ? AND android_state = 'stopping'`, args: [STOP_UNCONFIRMED, userId, id] });
     const message = error instanceof GitHubError ? redact(error.message)
       : "The phone request could not be confirmed. Refresh to check its state before trying again.";
     await database.execute({ sql: "UPDATE phones SET state_detail = ? WHERE user_id = ? AND id = ?", args: [message, userId, id] });

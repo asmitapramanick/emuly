@@ -28,7 +28,7 @@ export function createDiagnosticBrowserApi({ user, phone, observations }: {
     const stored = await phone(owner.id, id);
     if (!stored) return response(404);
     if (!["running", "booting"].includes(stored.state)) {
-      const notReady = phoneNotReady(id, { state: stored.state, android_state: stored.android_state ?? "unknown" });
+      const notReady = phoneNotReady(id, stored);
       return Response.json(notReady.body, { status: 409, headers: { "Cache-Control": NO_STORE, ...notReady.headers } });
     }
     if (!request.headers.get("content-type")?.startsWith("application/json")) return response(415);

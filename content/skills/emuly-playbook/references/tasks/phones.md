@@ -29,6 +29,8 @@ when Android is ready, when the start fails, or after 60 s. The answer has
 
 Every phone read has `boot: {stage, elapsed_s, ready_at, step?, note?, hint?}`. The stages in order are
 `codespace_creating`, `codespace_starting`, `android_setup`, `emulator_booting`, then `ready`.
+Other stages: `stopping`, `stopped`, `failed`, `stop_failed` (the last stop was not confirmed: stop again),
+and `keeping` (Emuly renews the phone's storage, then stops it by itself: wait for `stopped`, then start).
 `ready_at` is the time Android became ready. After 5 min, `note` and `hint` say if the wait is
 normal and what to do next. Follow `hint`.
 

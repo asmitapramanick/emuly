@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createPhoneAgentApi } from "./phone-agent-api.ts";
+import { createPhoneAgentApi, waitResult } from "./phone-agent-api.ts";
 import { PhoneInputError } from "./phone-mutations.ts";
 import { RunnerTimeoutError } from "./runner-errors.ts";
 import { GitHubError } from "../github/github.ts";
@@ -598,4 +598,20 @@ test("each runner helper skips its own phone read when it gets the codespace", (
   const wiring = readFileSync("lib/api.ts", "utf8");
   assert.match(wiring, /screenshot: \(userId, id, scale, codespaceName\) => runnerRequest\([^\n]*, codespaceName\)/);
   assert.match(wiring, /ui: \(userId, id, all, codespaceName\) => runnerRequest\([^\n]*, codespaceName\)/);
+});
+
+test("a ready wait ends as failed while the phone stops or a keep runs, not after a timeout", () => {
+  for (const stored of [{ state: "running", android_state: "stopping" }, { state: "stopping", android_state: "idle" },
+    { state: "running", android_state: "idle", keeping: 1 }]) {
+    assert.deepEqual(waitResult(stored, "ready"), { done: false, failed: true }, JSON.stringify(stored));
+  }
+  assert.deepEqual(waitResult({ state: "running", android_state: "booting" }, "ready"), { done: false, failed: false });
+  assert.deepEqual(waitResult({ state: "running", android_state: "stopping" }, "stopped"), { done: false, failed: false });
+});
+
+test("a stopped wait is not done while a keep is about to start the codespace", () => {
+  // Seen live: right after POST /keep the phone is still stopped. phone_not_ready's fix waits for
+  // stopped, then starts, so an early done would start the phone in the middle of the keep.
+  assert.deepEqual(waitResult({ state: "stopped", android_state: "idle", keeping: 1 }, "stopped"), { done: false, failed: false });
+  assert.deepEqual(waitResult({ state: "stopped", android_state: "idle" }, "stopped"), { done: true, failed: false });
 });

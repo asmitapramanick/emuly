@@ -7,22 +7,9 @@ const at = (seconds: number) => Date.parse(START) + seconds * 1000;
 const phone = (fields: Partial<Parameters<typeof bootProgress>[0]>) =>
   ({ id: "p1", state: "running", android_state: "booting", created_at: "2026-11-01T00:00:00.000Z", last_started_at: START, ...fields });
 
-test("each stored state maps to one stage an agent can read", () => {
-  const cases: [Partial<Parameters<typeof bootProgress>[0]>, string][] = [
-    [{ state: "pending" }, "codespace_creating"],
-    [{ state: "booting", state_detail: null }, "codespace_starting"],
-    [{ state: "booting", state_detail: "Booting Android" }, "android_setup"],
-    [{ state: "booting", state_detail: "Setup failed", setup_failed: 1 }, "failed"],
-    [{ android_state: "booting" }, "emulator_booting"],
-    [{ android_state: "idle" }, "emulator_booting"],
-    [{ android_state: "ready" }, "ready"],
-    [{ android_state: "failed" }, "failed"],
-    [{ android_state: "stopping" }, "stopping"],
-    [{ state: "stopping" }, "stopping"],
-    [{ state: "stopped" }, "stopped"],
-    [{ state: "error" }, "failed"],
-  ];
-  for (const [fields, stage] of cases) assert.equal(bootProgress(phone(fields), at(10)).stage, stage, JSON.stringify(fields));
+test("the stage comes from phoneStage (its table is in phone-stage.test.ts), and only a start has a clock", () => {
+  assert.equal(bootProgress(phone({ android_state: "stopping" }), at(10)).stage, "stopping");
+  assert.deepEqual(bootProgress(phone({ keeping: 1 }), at(10)), { stage: "keeping", elapsed_s: null, ready_at: null });
 });
 
 test("a start counts from last_started_at; a new phone counts from created_at", () => {

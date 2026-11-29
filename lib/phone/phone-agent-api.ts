@@ -20,6 +20,7 @@ import { runnerUpdateMessage } from "./phone-response.ts";
 import { bootProgress } from "./boot-progress.ts";
 import { checkScreenFirst } from "../agent-help.ts";
 import { phoneNotReady } from "./phone-not-ready.ts";
+import { NOT_HEADING_TO_READY, phoneStage, type PhoneFacts } from "./phone-stage.ts";
 
 type Identity = { id: number; login?: string; authKind?: "session" | "agent"; agentKeyId?: number };
 type PhoneView = Pick<Phone, "id" | "name" | "state" | "android_state" | "idle_timeout_min"> & Partial<Pick<Phone, "codespace_name" | "last_activity_at" | "android_started_at" | "last_started_at" | "keeping" | "state_detail" | "setup_failed" | "created_at" | "android_ready_at">> & { device_preset?: string; location?: string | null };
@@ -33,23 +34,28 @@ type AdbCall = { userId: number; phoneId: string; args: string[]; agentKeyId?: n
 
 const WAIT_STATES = new Set(["stopped", "running", "ready"]);
 
-/** Did the phone reach `target`, or did it fail on the way? */
 /** The runner's error in the API shape, or undefined when the body is not an error. */
 function runnerFailure(value: unknown) {
   try { return parsePhoneError(value); } catch { return undefined; }
 }
 
-export function waitResult(stored: Pick<PhoneView, "state" | "android_state">, target: string): { done: boolean; failed: boolean } {
-  const done = target === "stopped" ? stored.state === "stopped"
+/**
+ * Did the phone reach `target`, or did it fail on the way? A ready wait fails at once while the
+ * phone stops or a keep runs: Android cannot become ready without a new start after that.
+ * A stopped wait is not done while a keep runs: the keep is about to start the codespace.
+ */
+export function waitResult(stored: PhoneFacts, target: string): { done: boolean; failed: boolean } {
+  const done = target === "stopped" ? stored.state === "stopped" && phoneStage(stored) !== "keeping"
     : target === "running" ? stored.state === "running"
     : stored.state === "running" && stored.android_state === "ready";
   const failed = !done && (stored.state === "error" || stored.state === "deleted"
     || (target === "ready" && stored.state === "running" && stored.android_state === "failed")
+    || (target === "ready" && NOT_HEADING_TO_READY.has(phoneStage(stored)))
     || (target !== "stopped" && stored.state === "stopped"));
   return { done, failed };
 }
 
-function notReady(id: string, stored: { state: string; android_state: string }) {
+function notReady(id: string, stored: PhoneFacts) {
   const { body, headers } = phoneNotReady(id, stored);
   return json(body, 409, headers);
 }

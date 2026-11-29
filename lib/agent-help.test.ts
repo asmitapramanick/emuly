@@ -48,6 +48,31 @@ test("phone_not_ready says wait, not start, while the phone boots", () => {
   assert.deepEqual([stopped.method, stopped.path], ["POST", "/v1/phones/p-1/start"]);
 });
 
+test("phone_not_ready never says starting while a stop, a keep or a failed stop runs", () => {
+  type Fix = { method: string; path: string; then?: Fix };
+  const cases: [Parameters<typeof phoneNotReady>[1], string, RegExp][] = [
+    // Seen live: a stop saves Android while the codespace state is still running.
+    [{ state: "running", android_state: "stopping" }, "GET /v1/phones/p-1?wait_for=stopped&timeout_s=60", /stopping/],
+    [{ state: "stopping", android_state: "idle" }, "GET /v1/phones/p-1?wait_for=stopped&timeout_s=60", /stopping/],
+    [{ state: "booting", android_state: "idle", keeping: 1 }, "GET /v1/phones/p-1?wait_for=stopped&timeout_s=60", /renewing/],
+    [{ state: "running", android_state: "idle", keeping: 1 }, "GET /v1/phones/p-1?wait_for=stopped&timeout_s=60", /renewing/],
+    [{ state: "running", android_state: "failed", android_error: "Stop could not be confirmed. Try Stop again." }, "POST /v1/phones/p-1/stop", /stop/i],
+  ];
+  for (const [facts, first, message] of cases) {
+    const { body } = phoneNotReady("p-1", facts);
+    const fix = body.fix as Fix;
+    assert.equal(`${fix.method} ${fix.path}`, first, JSON.stringify(facts));
+    assert.match(String(body.message), message);
+    assert.doesNotMatch(String(body.message), /starting/);
+    assertRoute(fix);
+  }
+});
+
+test("phone_not_ready waits, without a start, while setup retries after a failure", () => {
+  const { body } = phoneNotReady("p-1", { state: "booting", android_state: "idle", setup_failed: 1 });
+  assert.equal((body.fix as { method: string }).method, "GET");
+});
+
 test("unauthorized gets a reason and the device sign-in, the same for any bad key", () => {
   const missing = addAgentHelp({ error: "unauthorized" }, ctx(401, "/v1/phones", { "user-agent": "curl/8" }));
   assert.equal(missing.reason, "missing_credentials");
