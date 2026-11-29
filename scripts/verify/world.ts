@@ -47,7 +47,9 @@ export async function startWorld({ name, skipBuild, log, httpsBase = false }: { 
   };
   try {
     if (!skipBuild) await step("pnpm build", () => new Promise<void>((resolve, reject) => {
-      const child = start(process.execPath, ["node_modules/next/dist/bin/next", "build"], {});
+      // Prerendered routes (llms-full.txt) need a base URL. Set one here, so a fresh clone with no
+      // .env.local (CI, a cloud sandbox) builds too. The server gets its real base URL at start.
+      const child = start(process.execPath, ["node_modules/next/dist/bin/next", "build"], { EMULY_BASE_URL: "https://verify.localhost" });
       child.on("exit", code => code === 0 ? resolve() : reject(new Error(`next build exited ${code}:\n${child.output.slice(-20).join("\n")}`)));
     }));
     const { database, env, kind } = await startDatabase(name, start, step);
