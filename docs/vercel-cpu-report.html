@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emuly Active CPU</title>
+<style>
+:root{--bg:#fafaf9;--card:#fff;--ink:#1c1917;--mute:#78716c;--line:#e7e5e4;--a:#2563eb;--b:#f59e0b;--bad:#dc2626;--ok:#16a34a;--warn:#d97706}
+@media (prefers-color-scheme:dark){:root{--bg:#0c0a09;--card:#1c1917;--ink:#f5f5f4;--mute:#a8a29e;--line:#292524;--a:#60a5fa;--b:#fbbf24;--bad:#f87171;--ok:#4ade80;--warn:#fbbf24}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:900px;margin:0 auto;padding:32px 16px 64px}
+h1{font-size:26px;margin:0 0 4px}h2{font-size:18px;margin:0 0 4px}
+.sub{color:var(--mute);margin:0 0 24px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px;margin-bottom:20px}
+.note{color:var(--mute);font-size:13px;margin:4px 0 16px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:20px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.kpi b{display:block;font-size:24px}.kpi span{color:var(--mute);font-size:13px}
+.row{display:grid;grid-template-columns:220px 1fr 64px;gap:10px;align-items:center;margin:6px 0;font-size:13px}
+.row code{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.track{background:var(--line);border-radius:4px;height:16px;overflow:hidden}
+.fill{height:100%;background:var(--a);border-radius:4px}
+.fill.b{background:var(--b)}.fill.bad{background:var(--bad)}
+.v{text-align:right;font-variant-numeric:tabular-nums}
+.cols{display:flex;align-items:flex-end;gap:28px;height:200px;padding:0 8px;border-bottom:1px solid var(--line)}
+.col{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%}
+.stack{width:60px;display:flex;flex-direction:column-reverse}
+.lab{display:flex;gap:28px;padding:6px 8px 0;font-size:13px;color:var(--mute)}.lab div{flex:1;text-align:center}
+.legend{display:flex;gap:16px;font-size:13px;color:var(--mute);margin-top:10px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:middle}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mute);font-weight:600}
+.tag{font-size:11px;padding:2px 8px;border-radius:99px;white-space:nowrap}
+.t-no{background:color-mix(in srgb,var(--bad) 15%,transparent);color:var(--bad)}
+.t-part{background:color-mix(in srgb,var(--warn) 15%,transparent);color:var(--warn)}
+.t-ok{background:color-mix(in srgb,var(--ok) 15%,transparent);color:var(--ok)}
+@media (max-width:600px){.row{grid-template-columns:120px 1fr 52px}.cols,.lab{gap:12px}.stack{width:40px}}
+</style>
+</head>
+<body>
+<main>
+<h1>Emuly: Fluid Active CPU</h1>
+<p class="sub">Vercel project <code>paws/emuly</code>, Hobby plan, region bom1. Report date: 29 Nov 2026.</p>
+
+<div class="kpis">
+  <div class="kpi"><b>44m 45s</b><span>emuly on paws (since the move, about 2 days)</span></div>
+  <div class="kpi"><b>2h 18m</b><span>emuly 30-day total before the move (27 Nov)</span></div>
+  <div class="kpi"><b>4h</b><span>Hobby limit for each month</span></div>
+  <div class="kpi"><b>~4h / month</b><span>rate before fixes, so the limit breaks</span></div>
+</div>
+
+<div class="card">
+  <h2>Daily Active CPU on paws</h2>
+  <p class="note">Values read from the Vercel usage chart, so they are approximate.</p>
+  <div class="cols">
+    <div class="col"><div class="stack"><div class="fill" style="height:150px;border-radius:0 0 4px 4px"></div><div class="fill b" style="height:28px;border-radius:4px 4px 0 0"></div></div></div>
+    <div class="col"><div class="stack"><div class="fill" style="height:28px;border-radius:0 0 4px 4px"></div><div class="fill b" style="height:4px;border-radius:4px 4px 0 0"></div></div></div>
+  </div>
+  <div class="lab"><div>27 Nov: ~41m</div><div>28 Nov: ~7m</div></div>
+  <div class="legend"><span><i class="dot" style="background:var(--a)"></i>emuly</span><span><i class="dot" style="background:var(--b)"></i>portfolio</span></div>
+  <p class="note" style="margin-top:12px">On 27 Nov at 22:15 IST, the "SSE slows down when quiet" fix went live. On 28 Nov, CPU fell to about 1/6.</p>
+</div>
+
+<div class="card">
+  <h2>Active CPU by route (12 hours)</h2>
+  <p class="note">Measured on 26–27 Nov in Vercel Observability (<code>docs/vercel-and-response-hints-plan.md</code>). Red = an open tab keeps it running.</p>
+  <div id="routes"></div>
+</div>
+
+<div class="card">
+  <h2>Database and runner reads from one open phone tab, each minute</h2>
+  <p class="note">Calculated from the intervals in the code. "Busy" means an agent acts now. "Quiet" means no change for 30–60 s.</p>
+  <div id="reads"></div>
+  <div class="legend"><span><i class="dot" style="background:var(--bad)"></i>busy</span><span><i class="dot" style="background:var(--a)"></i>quiet</span></div>
+</div>
+
+<div class="card">
+  <h2>Suggested fixes</h2>
+  <table>
+    <tr><th>#</th><th>Fix</th><th>Target</th><th>Status</th></tr>
+    <tr><td>1</td><td>Runner pushes install state; the Apps panel drops its <code>/app-events</code> poll (runner 42)</td><td>No runner call every 1.5 s during installs</td><td><span class="tag t-ok">built, PR open</span></td></tr>
+    <tr><td>2</td><td>Merge <code>/actions</code> into <code>/app/events</code>, store <code>wm size</code> in the phone row</td><td>One SSE for each tab</td><td><span class="tag t-no">not done</span></td></tr>
+    <tr><td>3</td><td>Remove the 30 s <code>presence</code>, <code>/links</code> and <code>/proxy</code> polls</td><td>~1,700 calls / 12 h</td><td><span class="tag t-no">not done</span></td></tr>
+    <tr><td>4</td><td>Update the page from SSE data, call <code>router.refresh()</code> only on a state change</td><td>Fewer full renders and GitHub syncs</td><td><span class="tag t-no">not done</span></td></tr>
+    <tr><td>5</td><td>Close streams after 5 min with no input</td><td>Idle tabs cost 0</td><td><span class="tag t-part">hidden tabs only</span></td></tr>
+    <tr><td>6</td><td>Video and PNG go direct, relay moves to a Cloudflare Worker</td><td>CPU and transfer</td><td><span class="tag t-part">partly done</span></td></tr>
+    <tr><td>7</td><td>Boots run on the VM scheduler, not <code>/api/internal/boot</code></td><td>60–130 s for each boot</td><td><span class="tag t-no">not done</span></td></tr>
+    <tr><td>8</td><td>Function memory 2 GB → 1 GB</td><td>Memory cost, not CPU</td><td><span class="tag t-no">not done</span></td></tr>
+  </table>
+</div>
+<div class="card">
+  <h2>Fix 1 result: install push (tested 29 Nov)</h2>
+  <p class="note">A correction first: <code>/app-events</code> runs only while an install is active, not all the time. So fix 1 saves less than this page first said.</p>
+  <div class="kpis" style="margin-bottom:12px">
+    <div class="kpi"><b>&lt; 0.07 h</b><span>CPU saved each month (at most, under 2% of the 4 h limit)</span></div>
+    <div class="kpi"><b>0</b><span>runner calls from Vercel for one install (was ~10)</span></div>
+    <div class="kpi"><b>0.76 s → 0.67 s</b><span>mean delay until the panel shows a stage (same, within noise)</span></div>
+  </div>
+  <table>
+    <tr><th>Stage on a real phone</th><th>Before (poll)</th><th>After (push)</th></tr>
+    <tr><td>Checking APK</td><td>0.36 s</td><td>0.40 s</td></tr>
+    <tr><td>Installing app</td><td>0.55 s</td><td>0.44 s</td></tr>
+    <tr><td>App installed</td><td>1.36 s</td><td>1.17 s</td></tr>
+  </table>
+  <p class="note" style="margin-top:12px">Tested: all edge cases in the browser (order, duplicates, restart, network loss, forged and bad events, two tabs, dismiss, runner 41, backstop), plus a real codespace. The tests found and fixed 3 bugs: the backstop timer reset on each reconnect, an extra page render on an empty counter bump, and <code>runner_version</code> left empty after a boot (push was off on real phones).</p>
+</div>
+
+<div class="card">
+  <h2>Where the big saving is</h2>
+  <p class="note" style="margin-bottom:0">Fixes 2 to 4 run all the time while a phone tab is open: the <code>/actions</code> stream (a Turso read every 0.4 to 1.5 s), the 30 s polls (<code>presence</code>, <code>/links</code>, <code>/proxy</code>) and the full page renders. In the 12-hour sample, the routes they drive (/app/events, /app/phones/[id], /actions, /links, /timing, /proxy) used about 155 s of the ~233 s total, so they are the next work.</p>
+</div>
+<p class="note">Vercel bills Active CPU only while code runs. Waiting for Turso or the codespace is free. Memory is billed for the whole function life.</p>
+</main>
+<script>
+const routes=[["/app/events",43,1],["/app/phones/[id]",37,1],["/app/phones/[id]/actions",26,1],["/v1/phones/[id]/links",23,1],["/app/phones/[id]/timing",19,1],["/app",19,0],["/stream-ticket",14,0],["/frames",11,0],["/v1/phones/[id]/[...apps]",8,0],["/v1/phones/[id]/proxy",8,1],["/app/settings/hours",4.4,0],["/stream",4.4,0],["/screen.png",4.2,0]];
+const max=43;
+document.getElementById("routes").innerHTML=routes.map(([n,v,t])=>`<div class="row"><code>${n}</code><div class="track"><div class="fill ${t?"bad":""}" style="width:${v/max*100}%"></div></div><div class="v">${v}s</div></div>`).join("");
+const reads=[["/actions SSE",150,40],["/app-events SSE (×3 steps)",120,120],["/app/events SSE",40,15],["presence, links, proxy",6,6]];
+document.getElementById("reads").innerHTML=reads.map(([n,b,q])=>`<div class="row"><code>${n}</code><div><div class="track" style="margin-bottom:3px"><div class="fill bad" style="width:${b/150*100}%"></div></div><div class="track"><div class="fill" style="width:${q/150*100}%"></div></div></div><div class="v">${b} / ${q}</div></div>`).join("");
+</script>
+</body>
+</html>
