@@ -1,0 +1,11 @@
+import { connection } from "next/server";
+import { env } from "../../lib/env";
+import { SELF_HOST } from "../../lib/selfhost";
+import { articleMarkdown } from "../../lib/articles/article";
+import { NO_VTX } from "../../lib/articles/without-vt-x";
+
+/** The guide as Markdown, for AI agents. */
+export async function GET() {
+  if (SELF_HOST) await connection();
+  return new Response(articleMarkdown(NO_VTX, env.baseUrl), { headers: { "cache-control": "public, s-maxage=3600", "content-type": "text/markdown; charset=utf-8", vary: "Accept" } });
+}

@@ -1,6 +1,8 @@
 import { assertSelfHostEnvironment } from "./bin/selfhost-guard.mjs";
 assertSelfHostEnvironment();
 import type { NextConfig } from "next";
+// Each guide serves HTML or Markdown by Accept. Keep in step with lib/articles/index.ts.
+const GUIDE_PATHS = ["/run-android-emulator-in-the-cloud-free", "/free-cloud-android-emulator-for-ai-agents", "/android-emulator-in-github-codespaces", "/test-apk-online", "/android-emulator-for-low-ram-laptop", "/android-emulator-without-vt-x"];
 
 /** Applied to every response. Script sources are not restricted yet: that needs a per-request
     nonce, which forces dynamic rendering. frame-ancestors blocks clickjacking now. */
@@ -18,9 +20,12 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
-      // / and /self-host serve HTML or Markdown by Accept, so caches must key on it.
+      // These pages serve HTML or Markdown by Accept, so caches must key on it.
       { source: "/", headers: [{ key: "Vary", value: "Accept" }] },
       { source: "/self-host", headers: [{ key: "Vary", value: "Accept" }] },
+      { source: "/compare", headers: [{ key: "Vary", value: "Accept" }] },
+      { source: "/faq", headers: [{ key: "Vary", value: "Accept" }] },
+      ...GUIDE_PATHS.map(source => ({ source, headers: [{ key: "Vary", value: "Accept" }] })),
     ];
   },
   // AI agents that send Accept: text/markdown get the Markdown copy of the page.
@@ -30,6 +35,8 @@ const nextConfig: NextConfig = {
       { source: "/", has: md, destination: "/index.md" },
       { source: "/self-host", has: md, destination: "/self-host.md" },
       { source: "/compare", has: md, destination: "/compare.md" },
+      { source: "/faq", has: md, destination: "/faq.md" },
+      ...GUIDE_PATHS.map(source => ({ source, has: md, destination: `${source}.md` })),
     ] };
   },
   // OAuth callback URLs contain one-time codes. Never write request URLs to dev logs.

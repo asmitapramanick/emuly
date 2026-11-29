@@ -10,7 +10,7 @@ import { HeroPhone } from "@/components/marketing/hero-phone";
 import { AGENT_PROMPT } from "../../lib/agent-prompt-text";
 import { SELF_HOST } from "../../lib/selfhost";
 import { env } from "../../lib/env";
-import { FAQS, SITE_DESCRIPTION, SITE_TITLE, jsonLd } from "../../lib/site-content";
+import { FAQS, LANDING_FAQ_COUNT, SITE_DESCRIPTION, SITE_TITLE, faqId, jsonLd } from "../../lib/site-content";
 import s from "./landing.module.css";
 
 const logo = (f: string) => `/agents/${f.includes(".") ? f : `${f}.svg`}`;
@@ -52,7 +52,7 @@ const AGENTS = [
   { name: "Replit", light: "replit", dark: "replit" },
 ];
 
-const faqItem = (f: (typeof FAQS)[number]) => <details key={f.q}><summary>{f.q}</summary><p>{f.a}{f.link && <> <Link href={f.link.href}>{f.link.text}</Link>.</>}</p></details>;
+const faqItem = (f: (typeof FAQS)[number]) => <details key={f.q} id={faqId(f.q)}><summary>{f.q}</summary><p>{f.a}{f.link && <> <Link href={f.link.href}>{f.link.text}</Link>.</>}</p></details>;
 
 export default function LandingPage() {
   // Only self-host reads the base URL; with the flag off the page stays byte-for-byte as before.
@@ -86,17 +86,14 @@ export default function LandingPage() {
       </section>
       <section className={s.faq} aria-label="Common questions">
         <div className={s.faqSide}>
-          <h2>A few things to know</h2>
-          <Link href="/compare">Compare free cloud emulators →</Link>
+          <h2>Questions</h2>
+          <Link href="/faq">See all questions <span aria-hidden="true">→</span></Link>
         </div>
-        <div>
-          {FAQS.slice(0, 5).map(faqItem)}
-          <details className={s.more}><summary>More questions ({FAQS.length - 5})</summary><div>{FAQS.slice(5).map(faqItem)}</div></details>
-        </div>
+        <div className={s.faqList}>{FAQS.slice(0, LANDING_FAQ_COUNT).map(faqItem)}</div>
       </section>
     </main>
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd(env.baseUrl)).replace(/</g, "\\u003c") }} />
-    <footer className={s.footer}>Emuly — your codespace, your phone. · <Link href="/compare">Compare free cloud Android emulators</Link> · <Link href="/self-host">Self-host</Link></footer>
+    <footer className={s.footer}>Emuly — your codespace, your phone.</footer>
   </div>;
 }
 

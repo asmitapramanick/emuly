@@ -1,0 +1,35 @@
+.root { min-height: 100vh; }
+.nav { max-width: 768px; margin: auto; padding: 28px 24px; display: flex; align-items: center; justify-content: space-between; }
+.nav > div { display: flex; gap: 20px; align-items: center; font-size: 14px; font-weight: 500; }
+.nav a { color: var(--text); text-decoration: none; }
+.main { max-width: 768px; margin: auto; padding: 48px 24px 96px; }
+.main h1 { font: 800 48px/1.15 var(--font-display), sans-serif; letter-spacing: -.04em; margin: 0 0 28px; }
+
+.search { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 14px; border: 1px solid var(--line2); border-radius: 10px; background: var(--panel); color: var(--dim); transition: border-color .2s, box-shadow .2s; }
+.search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.search input { flex: 1; border: 0; outline: 0; background: none; color: var(--text); font-size: 14px; }
+.search input::placeholder { color: var(--dim); }
+
+.list { list-style: none; padding: 0; margin: 36px 0 0; }
+.list li { scroll-margin-top: 24px; }
+.row { display: flex; text-decoration: none; align-items: baseline; gap: 14px; padding: 9px 0; cursor: pointer; list-style: none; }
+.list summary::-webkit-details-marker { display: none; }
+.row::before { content: ""; flex: none; width: 4px; height: 4px; border-radius: 50%; background: var(--dim); transform: translateY(-3px); }
+.date { flex: none; font: 14px var(--mono); color: var(--dim); letter-spacing: -.02em; }
+.q { font-size: 17px; color: var(--accent); transition: opacity .15s; }
+.row:hover .q { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
+.list details[open] .q { color: var(--text); font-weight: 500; }
+.list li:target .q { text-decoration: underline; }
+.list details p { margin: 2px 0 14px 138px; padding-left: 14px; border-left: 2px solid var(--line2); color: var(--dim); font-size: 15px; line-height: 1.7; max-width: 60ch; }
+.list details p a { color: var(--accent); text-underline-offset: 3px; }
+
+.empty { color: var(--dim); font-size: 15px; margin: 24px 0 0; }
+.cta { margin: 56px 0 0; padding-top: 24px; border-top: 1px solid var(--line2); color: var(--dim); font-size: 15px; }
+.cta a { color: var(--accent); font-weight: 500; }
+
+@media (max-width: 600px) {
+  .main { padding-top: 24px; }
+  .main h1 { font-size: 38px; }
+  .date { display: none; }
+  .list details p { margin-left: 18px; }
+}
