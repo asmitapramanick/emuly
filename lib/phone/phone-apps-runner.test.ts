@@ -101,3 +101,41 @@ test("A URL install on empty staging is accepted: the staging quota holds one fu
     await apps.cancel(created.id).catch(() => {});
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("Each save raises seq, seq survives a restart, and onChange gets each stage without breaking installs", async () => {
+  const root = await mkdtemp(join(tmpdir(), "apps-seq-"));
+  const seen: { stage: string; seq: number }[] = [];
+  const deps = { root, sdk: "/unavailable-sdk", run: async () => { throw new Error("Inspection unavailable"); }, adb: async () => "",
+    booted: async () => true, exclusive: async (work: () => Promise<unknown>) => work() };
+  try {
+    const apps = await createApps({ ...deps, onChange: (view: { stage: string; seq: number }) => { seen.push({ stage: view.stage, seq: view.seq }); } });
+    const created = await apps.create({ source: "upload", key: randomUUID(), filename: "test.apk", totalBytes: 3 });
+    assert.equal(created.seq, 1);
+    await apps.content(created.id, Buffer.from("abc"), 0, createHash("sha256").update("abc").digest("hex"));
+    assert.equal((await apps.complete(created.id)).stage, "validating");
+    await apps.cancel(created.id);
+    const seqs = seen.map(item => item.seq);
+    assert.deepEqual(seqs, seqs.map((_, index) => index + 1), "seq rises by one on each save");
+    assert.deepEqual([...new Set(seen.map(item => item.stage))].slice(0, 2), ["uploading", "validating"]);
+
+    // A new runner on the same folder; restart seq is proved in the next test.
+    const throwing = await createApps({ ...deps, onChange: () => { throw new Error("push broke"); } });
+    const next = await throwing.create({ source: "upload", key: randomUUID(), filename: "next.apk", totalBytes: 3 });
+    assert.equal(next.stage, "uploading", "an onChange that throws does not break create");
+    await throwing.content(next.id, Buffer.from("abc"), 0, createHash("sha256").update("abc").digest("hex"));
+    assert.equal((await throwing.complete(next.id)).stage, "validating", "nor complete");
+    await throwing.cancel(next.id);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("seq is stored, so a restart that expires an upload raises it past the old value", async () => {
+  const root = await mkdtemp(join(tmpdir(), "apps-seq-restart-"));
+  const deps = { root, sdk: "/unavailable-sdk", run: async () => "", adb: async () => "", booted: async () => true, exclusive: async (work: () => Promise<unknown>) => work() };
+  try {
+    const apps = await createApps(deps);
+    const operation = await apps.create({ source: "upload", key: randomUUID(), filename: "test.apk", totalBytes: 5 });
+    const recovered = await createApps(deps);
+    assert.equal(recovered.status(operation.id).stage, "expired");
+    assert.equal(recovered.status(operation.id).seq, operation.seq + 1);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

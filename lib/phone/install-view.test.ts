@@ -1,0 +1,40 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { backstopDue, dashboardChanged, installForPanel, installPushOn, parseDashboardMessage } from "./install-view.ts";
+import type { AppInstall } from "./phone-apps-contract.ts";
+
+const install = (id: string): AppInstall => ({ id, source: "upload", filename: "a.apk", stage: "installing", bytesReceived: 1, totalBytes: 2, canCancel: false });
+const idA = "11111111-1111-1111-1111-111111111111";
+const idB = "22222222-2222-2222-2222-222222222222";
+
+test("install push needs runner 42 and an events URL", () => {
+  assert.equal(installPushOn(41, "https://x/events"), false);
+  assert.equal(installPushOn(42, "https://x/events"), true);
+  assert.equal(installPushOn(null, "https://x/events"), false);
+  assert.equal(installPushOn(42, undefined), false);
+});
+
+test("dashboard message drops a bad install and keeps a good one", () => {
+  const result = parseDashboardMessage({ version: 3, phones: [], installs: { p1: install(idA), p2: { id: "bad" } } });
+  assert.deepEqual(result, { version: 3, installs: { p1: install(idA) } });
+  assert.deepEqual(parseDashboardMessage({ version: 1 }).installs, {});
+  assert.throws(() => parseDashboardMessage({ installs: {} }));
+});
+
+test("only a new version after the first message is a change", () => {
+  assert.equal(dashboardChanged(undefined, 1), false);
+  assert.equal(dashboardChanged(1, 1), false);
+  assert.equal(dashboardChanged(1, 2), true);
+});
+
+test("panel install: no data, dismissed, new id", () => {
+  assert.equal(installForPanel({}, "p1", null), undefined);
+  assert.equal(installForPanel({ p1: install(idA) }, "p1", idA), null);
+  assert.deepEqual(installForPanel({ p1: install(idB) }, "p1", idA), install(idB));
+});
+
+test("backstop runs only for an unfinished install after 60 s", () => {
+  assert.equal(backstopDue(0, 120_000, "succeeded"), false);
+  assert.equal(backstopDue(0, 59_999, "installing"), false);
+  assert.equal(backstopDue(0, 60_000, "installing"), true);
+});

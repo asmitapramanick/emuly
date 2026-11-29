@@ -1,4 +1,5 @@
 "use client";
+import { dashboardChanged, parseDashboardMessage } from "@/lib/phone/install-view";
 import { phoneHref } from "@/lib/shared/keyboard";
 import { useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -148,17 +149,27 @@ export function PhoneRefresh() {
       router.refresh();
     };
     let stream: EventSource | undefined;
-    let received = false;
+    // Last seen version; installs change without it, so they alone never refresh the page.
+    let last: number | undefined;
     let healthy = false;
     const connect = () => {
       stream?.close();
       healthy = false;
       if (document.hidden) return;
       stream = new EventSource("/app/events");
-      stream.onmessage = () => {
+      stream.onmessage = event => {
         healthy = true;
-        if (received) { refresh(); window.dispatchEvent(new Event("emuly:changed")); }
-        received = true;
+        let message: ReturnType<typeof parseDashboardMessage>;
+        try { message = parseDashboardMessage(JSON.parse(event.data)); }
+        catch {
+          // An unknown message shape: refresh so nothing breaks in silence.
+          refresh(); window.dispatchEvent(new Event("emuly:changed"));
+          return;
+        }
+        const changed = dashboardChanged(last, message.version);
+        last = message.version;
+        if (changed) { refresh(); window.dispatchEvent(new Event("emuly:changed")); }
+        window.dispatchEvent(new CustomEvent("emuly:installs", { detail: message.installs }));
       };
       stream.onerror = () => { healthy = false; };
     };

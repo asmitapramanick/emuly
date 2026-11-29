@@ -12,7 +12,7 @@ import { isCodespaceName } from "./contracts.mjs";
 import { createHmac } from "node:crypto";
 import { readFile, writeFile, rename } from "node:fs/promises";
 
-export const EVENT_TYPES = ["boot.ready", "boot.failed"];
+export const EVENT_TYPES = ["boot.ready", "boot.failed", "install.state"];
 /** Wait before each try: about 2 min in total, then the sync loop is the backstop. */
 export const RETRY_MS = [0, 2_000, 5_000, 10_000, 20_000, 40_000, 60_000];
 
@@ -39,14 +39,22 @@ export function createEvents({ file, fetcher = fetch, pause = ms => new Promise(
     log(`[events] Emuly moved; the events URL is now updated`);
   }
 
-  /** Send one event and retry for about 2 min. Never throws: the sync loop is the backstop. */
-  async function send(type, attempt) {
-    if (!EVENT_TYPES.includes(type) || typeof attempt !== "string") return false;
+  /**
+   * Send one event and retry for about 2 min. Never throws: the sync loop is the backstop.
+   * `stale()` returns true when a newer event replaces this one, so an old state stops retrying.
+   */
+  async function send(type, data, { stale } = {}) {
+    if (!EVENT_TYPES.includes(type) || !data || typeof data !== "object") return false;
+    if (type.startsWith("boot.") && typeof data.attempt !== "string") return false;
     for (const wait of RETRY_MS) {
-      if (wait) await pause(wait);
+      if (wait) {
+        if (stale?.()) return false;
+        await pause(wait);
+        if (stale?.()) return false;
+      }
       const config = await read();
       if (!config) return false;
-      const body = JSON.stringify({ type, attempt });
+      const body = JSON.stringify({ type, ...data });
       try {
         const response = await fetcher(config.url, { method: "POST", body, redirect: "error", signal: AbortSignal.timeout(15_000),
           headers: { "content-type": "application/json", "x-emuly-phone": config.codespace, "x-emuly-signature": signEvent(config.key, body) } });
@@ -57,7 +65,7 @@ export function createEvents({ file, fetcher = fetch, pause = ms => new Promise(
         if (response.status >= 400 && response.status < 500 && response.status !== 429) { log(`[events] ${type} refused: ${response.status}`); return false; }
       } catch { /* A network fault: try again. */ }
     }
-    log(`[events] ${type} not delivered; Emuly's sync loop finds the boot`);
+    log(`[events] ${type} not delivered; Emuly's sync loop is the backstop`);
     return false;
   }
   return { send };

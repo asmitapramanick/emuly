@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { TimeAgo } from "@/components/ui/event-time";
 import { APK_CHUNK_BYTES, APK_MAX_BYTES, installFinished, type AppInstall, type AppInstallStage, type InstalledApp } from "@/lib/phone/phone-apps-contract";
 import { parseAppInventory, parseAppInstall, parseAppInstalls, parseAppOpened, parsePhoneError, parseRunnerUpdate, readPhoneResponse } from "@/lib/phone/phone-response";
+import { backstopDue, installForPanel } from "@/lib/phone/install-view";
 import s from "@/components/phone/phone-apps.module.css";
 
 const stages: Record<AppInstallStage, string> = { uploading: "Uploading APK", downloading: "Downloading APK", validating: "Checking APK",
@@ -51,7 +52,7 @@ function markDirectOff(id: string) {
   try { sessionStorage.setItem(directOffKey(id), String(Date.now() + DIRECT_RETRY_MS)); } catch {}
 }
 
-export function PhoneApps({ id, ready }: { id: string; ready: boolean }) {
+export function PhoneApps({ id, ready, push }: { id: string; ready: boolean; push: boolean }) {
   const base = `/v1/phones/${encodeURIComponent(id)}`;
   const [apps, setApps] = useState<InstalledApp[] | null>(null);
   const [operation, setOperation] = useState<AppInstall | null>(null);
@@ -72,6 +73,9 @@ export function PhoneApps({ id, ready }: { id: string; ready: boolean }) {
   /** A finished operation the owner dismissed; status refreshes keep ignoring it. */
   const dismissed = useRef<string | null>(null);
   const active = operation !== null && !installFinished(operation.stage);
+  /** The current operation for timers that must not restart on every stage change. */
+  const operationRef = useRef<AppInstall | null>(null);
+  operationRef.current = operation;
 
   const api = useCallback(async <T,>(path: string, parse: (value: unknown) => T, options: RequestInit = {}) => {
     const response = await fetch(`${base}/${path}`, { ...options, cache: "no-store", signal: withTimeout(options.signal, 95_000) });
@@ -111,7 +115,31 @@ export function PhoneApps({ id, ready }: { id: string; ready: boolean }) {
     return () => { alive.current = false; controller.current?.abort(); };
   }, [refresh, refreshOperation]);
   useEffect(() => {
-    if (!active || !ready) return;
+    // The runner pushes install state through the dashboard stream (PhoneRefresh), so no own SSE here.
+    if (!push || !ready) return;
+    let lastUpdateAt = Date.now();
+    let backstopRan = false;
+    const onInstalls = (event: Event) => {
+      const installs = (event as CustomEvent<Record<string, AppInstall>>).detail;
+      const latest = installForPanel(installs ?? {}, id, dismissed.current);
+      if (latest === undefined || !alive.current || transferRunning.current) return;
+      lastUpdateAt = Date.now(); backstopRan = false;
+      setOperation(latest);
+      setError("");
+      if (latest && installFinished(latest.stage)) void refresh();
+    };
+    window.addEventListener("emuly:installs", onInstalls);
+    // A lost push must not leave a stale stage: ask the server once after 60 s of silence.
+    const timer = setInterval(() => {
+      if (backstopRan || !operationRef.current || document.visibilityState !== "visible" || transferRunning.current) return;
+      if (!backstopDue(lastUpdateAt, Date.now(), operationRef.current.stage)) return;
+      backstopRan = true;
+      void refreshOperation();
+    }, 15_000);
+    return () => { clearInterval(timer); window.removeEventListener("emuly:installs", onInstalls); };
+  }, [push, ready, id, refresh, refreshOperation]);
+  useEffect(() => {
+    if (push || !active || !ready) return;
     let polling = false;
     let stream: EventSource | undefined;
     let healthy = false;
@@ -142,7 +170,7 @@ export function PhoneApps({ id, ready }: { id: string; ready: boolean }) {
       void refreshOperation().finally(() => { polling = false; });
     }, 1500);
     return () => { clearInterval(timer); stream?.close(); document.removeEventListener("visibilitychange", connect); };
-  }, [active, ready, base, refresh, refreshOperation]);
+  }, [push, active, ready, base, refresh, refreshOperation]);
 
   /** Asks the server for a new chunk ticket. Undefined means: use the Vercel path. */
   async function renewDirect(operationId: string, signal: AbortSignal) {

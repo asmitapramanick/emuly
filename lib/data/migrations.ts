@@ -481,4 +481,11 @@ export const MIGRATIONS = [
   `ALTER TABLE phones ADD COLUMN runner_version INTEGER;`,
   // When Android last became ready (lib/phone/boot-finish.ts), for the /v1 boot progress. Null: never ready.
   `ALTER TABLE phones ADD COLUMN android_ready_at TEXT;`,
+  // The latest app install the runner pushed for each phone (lib/phone/install-events.ts). A separate
+  // install_version lets the dashboard stream send installs without a full page render.
+  `
+  CREATE TABLE phone_app_installs (phone_id TEXT PRIMARY KEY REFERENCES phones(id) ON DELETE CASCADE, user_id INTEGER NOT NULL,
+    operation_id TEXT NOT NULL, seq INTEGER NOT NULL, created_at TEXT NOT NULL, state TEXT NOT NULL, received_at INTEGER NOT NULL);
+  ALTER TABLE user_changes ADD COLUMN install_version INTEGER NOT NULL DEFAULT 0;
+  `,
 ];

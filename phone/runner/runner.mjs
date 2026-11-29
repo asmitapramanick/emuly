@@ -7,6 +7,7 @@ import { createRecorder } from "./recording.mjs";
 import { gridOptions, makeGrid, scalePng, screenshotScale } from "./grid.mjs";
 import { createUiReader } from "./ui-tree.mjs";
 import { createEvents } from "./events.mjs";
+import { createInstallNotifier } from "./install-notifier.mjs";
 import { liveQualities, qualities } from "./scrcpy-protocol.mjs";
 import { createApps, CHUNK_SIZE } from "./apps.mjs";
 import { startAgentDeviceProxy } from "./agent-device-proxy.mjs";
@@ -293,7 +294,14 @@ const keyedAdb = createKeyedAdb({ replay: createAdbReplay(), digest: fileDigest 
 function adbKeyed(req) {
   return adbRoute(req, undefined, idempotencyKey(req.headers["idempotency-key"]));
 }
-const apps = await createApps({ root: join(ROOT, "data", "app-installs"), sdk: SDK, run, adb, exclusive, booted });
+// Push "boot.ready" or "boot.failed" to Emuly (events.mjs). Fire and forget: it retries on its own.
+const events = createEvents({ file: join(ROOT, ".events"), log: message => console.log(message) });
+// Push each app-install state to Emuly, so the server does not poll GET /app-installs.
+// isStale stops retries of an old state once a newer one waits.
+const notifier = createInstallNotifier({
+  send: (view, isStale) => events.send("install.state", { seq: view.seq, operation: view }, { stale: isStale }),
+});
+const apps = await createApps({ root: join(ROOT, "data", "app-installs"), sdk: SDK, run, adb, exclusive, booted, onChange: view => notifier.notify(view) });
 
 /** Waits up to 60 s for the agent's adb slot, then holds it, so a fetch push and an agent adb call never overlap. */
 async function withAdbSlot(work) {
@@ -369,11 +377,9 @@ async function egressStatus() {
 // A new runner has no links, so any reverse rule on the phone is left from the last runner.
 void links.sweep().catch(() => {});
 
-// Push "boot.ready" or "boot.failed" to Emuly (events.mjs). Fire and forget: it retries on its own.
-const events = createEvents({ file: join(ROOT, ".events"), log: message => console.log(message) });
 let bootAttempt;
 function pushBoot(ok) {
-  if (bootAttempt) void events.send(ok ? "boot.ready" : "boot.failed", bootAttempt);
+  if (bootAttempt) void events.send(ok ? "boot.ready" : "boot.failed", { attempt: bootAttempt });
 }
 
 const SCREENSHOT_REUSE_MS = 1_000;

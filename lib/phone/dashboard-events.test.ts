@@ -97,8 +97,9 @@ test("dashboard sends changes and skips payload reads for irrelevant writes", as
   }
   before = calls;
   await database.execute("DELETE FROM events WHERE id = 10");
-  assert.equal(await frame(), ": heartbeat\n\n");
-  assert.equal(calls - before, 4, "a counter bump can leave the payload identical");
+  // The message carries version, so a counter bump always sends a frame, even when the rest is the same.
+  assert.equal((await snapshot()).events[0].id, 11);
+  assert.equal(calls - before, 5);
   await database.execute("DELETE FROM phones WHERE id = 'phone-aaaa'");
   const deleted = await snapshot();
   assert.deepEqual(deleted.phones, []);
@@ -174,4 +175,36 @@ test("a failed snapshot keeps the last successfully read dashboard version", asy
   const retry = await read();
   assert.ok(retry && retry !== HEARTBEAT);
   assert.equal(retry.phones[0].id, "phone-aaaa");
+});
+
+test("an install push sends installs with the same version; a quiet poll costs one query", async t => {
+  const database = await fixture(t);
+  await database.executeMultiple(`${createPhone};
+    INSERT INTO phones (id, user_id, codespace_name, repo_full_name, machine, state, created_at)
+      VALUES ('phone-bbbb', 2, 'other-space', 'fixture/template', 'fixture-machine', 'running', '2026-11-08');`);
+  let calls = 0;
+  const read = dashboardEventReader({ execute: statement => { calls++; return database.execute(statement); } }, session);
+  const first = await read();
+  assert.ok(first && first !== HEARTBEAT);
+  assert.deepEqual(first.installs, {});
+
+  const push = async (phone: string, user: number, stage: string) => database.batch([
+    { sql: `INSERT INTO phone_app_installs (phone_id, user_id, operation_id, seq, created_at, state, received_at) VALUES (?, ?, 'op', 1, 'c', ?, 0)
+      ON CONFLICT(phone_id) DO UPDATE SET state = excluded.state`, args: [phone, user, JSON.stringify({ id: "op", stage })] },
+    { sql: `INSERT INTO user_changes (user_id, version, install_version) VALUES (?, 0, 1)
+      ON CONFLICT(user_id) DO UPDATE SET install_version = user_changes.install_version + 1`, args: [user] },
+  ], "write");
+  await push("phone-aaaa", 1, "installing");
+  await push("phone-bbbb", 2, "failed");
+  let before = calls;
+  const next = await read();
+  assert.ok(next && next !== HEARTBEAT);
+  assert.equal(next.version, first.version, "the page does not render again");
+  assert.deepEqual(next.installs, { "phone-aaaa": { id: "op", stage: "installing" } }, "never another user's install");
+  assert.equal(calls - before, 2, "only the auth query and the installs read");
+  assert.equal(next.phones, first.phones, "the phone list is reused");
+
+  before = calls;
+  assert.equal(await read(), HEARTBEAT);
+  assert.equal(calls - before, 1);
 });
