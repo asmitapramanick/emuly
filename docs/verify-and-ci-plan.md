@@ -137,11 +137,38 @@ Gaps:
    `phone_links_state` row and the stream. `RUNNER_VERSION` is 45.
 2. **Done: `--slow` flag.** It adds the 1.5 s read tier: an agent action, a 31 s wait, then heartbeat
    gaps of 1200 to 2200 ms. CI runs with `--slow`.
-3. **Open: one run in a codespace** before the merge: install `sqld`, run `pnpm verify:push --slow`
-   there, so `turso dev` gives the network hop. Ask the user before a codespace starts (it costs hours).
-   Later the Linux CI job (Part E) does this on each push.
+3. **Done: one Linux run with `turso dev`** (29 Nov 2026), in a Docker Sandboxes cloud sandbox, not a
+   codespace (see 2.8). `pnpm verify:push --slow` 24/24 and `pnpm verify:ui` 6/6 passed on
+   `turso dev (sqld over HTTP)`. The run found that the build needed `.env.local` and `.data/`; `world.ts`
+   now sets both for the build. Later the Linux CI job (Part E) does this on each push.
 
 The start code (build, database, server, seed) is now `scripts/verify/world.ts`, shared by both scripts.
+
+### 2.8 Linux runs in a cloud sandbox (use this when Linux is needed)
+
+Use a Docker Sandboxes cloud sandbox, size **xl** (16 vCPU, 32 GiB), when a check needs Linux:
+`turso dev` (sqld has no Windows build), a Linux-only runner path, or a check before a merge. It
+replaces a codespace for this work: it starts in about a minute and uses the user's sandbox credits.
+The repository is public, so the sandbox needs no GitHub token. Never put a token or a key into it.
+
+From the laptop (PowerShell; in Git Bash set `MSYS_NO_PATHCONV=1` first, else `/home/...` paths break):
+
+```sh
+sbx --cloud create shell --name emuly-verify --cpus 16 --memory 32g   # prints the sandbox id
+sbx --cloud cp scripts/verify/cloud-sandbox.sh <id>:/home/agent/cloud-sandbox.sh
+sbx --cloud exec <id> bash /home/agent/cloud-sandbox.sh <branch>        # the branch must be pushed
+sbx --cloud rm --force <id>                                             # always remove it after
+```
+
+`scripts/verify/cloud-sandbox.sh` installs xz, Node, `sqld`, the turso CLI, pnpm and Chromium, clones
+the branch, then runs `pnpm verify:push --slow` and `pnpm verify:ui`. Exit 0 only when both pass.
+A full run takes about 6 minutes. The shapes are micro, small, medium, large and xl; a wrong
+`--cpus`/`--memory` pair lists them.
+
+If `sbx` says "daemon exited unexpectedly ... containerd.sock.ttrpc: The file cannot be accessed by the
+system", a stale socket from an old daemon blocks it. Windows cannot delete that file. Rename the folder
+`%LOCALAPPDATA%\DockerSandboxes\sandboxes\state\sandboxd\containerd` (for example to `containerd.old`),
+then run `sbx ls` again.
 
 ## 3. Part B: page checks in a browser (`pnpm verify:ui`)
 

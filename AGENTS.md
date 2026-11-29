@@ -52,6 +52,8 @@ pnpm test       # node --test, lib/**/*.test.ts
 pnpm build
 ```
 
+`pnpm verify:push` (runner pushes end to end) and `pnpm verify:ui` (the phone page in Chromium) run on a production build. When a check needs Linux (`turso dev`, before a merge), run them in a Docker Sandboxes cloud sandbox, size xl: `docs/verify-and-ci-plan.md` section 2.8.
+
 Run one test file: `node --expose-gc --conditions=react-server --test --experimental-strip-types lib/phone/phones.test.ts`
 
 ## Rules
