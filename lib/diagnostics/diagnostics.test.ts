@@ -5,7 +5,7 @@ import { migrateHosted } from "../data/hosted-migrations.ts";
 import { validateStep, type Step } from "./diagnostic-contract.ts";
 import { createDiagnostics, measure } from "./diagnostics.ts";
 import { diagnosticReport } from "./diagnostic-reports.ts";
-import { phoneObservations } from "../phone/phone-observation.ts";
+import { createPhoneObservations, phoneObservations } from "../phone/phone-observation.ts";
 import { createDiagnosticBrowserApi } from "./diagnostic-browser-api.ts";
 
 const ts = "2026-11-08T00:00:00.000Z";
@@ -21,6 +21,7 @@ async function fixture() {
     VALUES ('phone-aaaa', 1, 'synthetic-private-codespace', 'private/repo', 'machine', 'running', '${ts}');`);
   const previous = process.env.EMULY_DIAGNOSTICS;
   process.env.EMULY_DIAGNOSTICS = "1";
+  process.env.EMULY_TOKEN_KEY ||= Buffer.alloc(32, 7).toString("base64");
   return { database, store: createDiagnostics(database), close() {
     if (previous === undefined) delete process.env.EMULY_DIAGNOSTICS; else process.env.EMULY_DIAGNOSTICS = previous;
     database.close();
@@ -127,6 +128,28 @@ test("browser ingestion binds milestones to an owned server attempt and exposes 
     assert.equal((await api(new Request("https://app.invalid"), "phone-aaaa")).status, 405);
     await f.store.operation(1, "phone-aaaa", "resume", true);
     assert.equal((await api(request({ code: "first_decoded" }), "phone-aaaa")).status, 400);
+  } finally { f.close(); }
+});
+
+test("a browser attempt issued on one server instance is accepted on another, and a changed id is refused", async () => {
+  const f = await fixture();
+  try {
+    // Two instances share the database but no memory, as two Vercel Fluid instances do.
+    const issuer = createPhoneObservations(f.database), other = createPhoneObservations(f.database);
+    const attemptId = (await issuer.issue({ userId: 1, id: "phone-aaaa" }))!;
+    assert.ok(attemptId.length <= 128, "the client accepts ids of at most 128 characters");
+    const body = (patch = {}) => ({ attemptId, code: "first_painted", durationMs: 37, visible: true, reason: "none", ...patch });
+    assert.equal(await other.ingest({ userId: 1, id: "phone-aaaa" }, body()), true);
+    assert.equal(await other.ingest({ userId: 1, id: "phone-aaaa" }, body({ code: "presence" })), true);
+    assert.equal(await issuer.ingest({ userId: 1, id: "phone-aaaa" }, body({ code: "presence" })), true, "each instance keeps its own presence clock");
+    assert.equal(await other.ingest({ userId: 2, id: "phone-aaaa" }, body()), false, "another user");
+    assert.equal(await other.ingest({ userId: 1, id: "phone-bbbb" }, body()), false, "another phone");
+    const [nonce, operation, expires, mac] = attemptId.split(".");
+    assert.equal(await other.ingest({ userId: 1, id: "phone-aaaa" }, body({ attemptId: [nonce, operation, (parseInt(expires!, 36) + 1).toString(36), mac].join(".") })), false, "changed expiry");
+    assert.equal(await other.ingest({ userId: 1, id: "phone-aaaa" }, body({ attemptId: [nonce, operation, (Date.now() - 1).toString(36), mac].join(".") })), false, "expired");
+    const steps = (await f.database.execute({ sql: "SELECT producer_run_id FROM diagnostic_steps WHERE producer = 'browser'", args: [] })).rows;
+    assert.equal(steps.length, 3);
+    assert.equal(new Set(steps.map(row => row.producer_run_id)).size, 2, "each instance writes with its own run id, so sequences never collide");
   } finally { f.close(); }
 });
 
