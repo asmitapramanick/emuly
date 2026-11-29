@@ -119,11 +119,14 @@ export function PhoneApps({ id, ready, push }: { id: string; ready: boolean; pus
     if (!push || !ready) return;
     let lastUpdateAt = Date.now();
     let backstopRan = false;
+    let lastSeen = "";
     const onInstalls = (event: Event) => {
       const installs = (event as CustomEvent<Record<string, AppInstall>>).detail;
       const latest = installForPanel(installs ?? {}, id, dismissed.current);
       if (latest === undefined || !alive.current || transferRunning.current) return;
-      lastUpdateAt = Date.now(); backstopRan = false;
+      // Each new stream connection repeats the stored install. Only a real change proves the push works.
+      const seen = JSON.stringify(latest);
+      if (seen !== lastSeen) { lastSeen = seen; lastUpdateAt = Date.now(); backstopRan = false; }
       setOperation(latest);
       setError("");
       if (latest && installFinished(latest.stage)) void refresh();

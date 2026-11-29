@@ -1,0 +1,72 @@
+{"t":"2026-11-29T04:47:33.858Z","scenario":"order","start":true,"codespace":"push-new-cs"}
+{"t":"2026-11-29T04:47:34.036Z","scenario":"order","raw":true,"cs":"push-new-cs","size":249,"status":200,"result":"applied"}
+{"t":"2026-11-29T04:47:34.050Z","scenario":"order","raw":true,"cs":"push-new-cs","size":250,"status":200,"result":"stale"}
+{"t":"2026-11-29T04:47:34.073Z","scenario":"order","raw":true,"cs":"push-new-cs","size":249,"status":200,"result":"already"}
+{"t":"2026-11-29T04:47:34.086Z","scenario":"order","raw":true,"cs":"push-new-cs","size":247,"status":200,"result":"stale"}
+{"t":"2026-11-29T04:47:34.107Z","scenario":"order","raw":true,"cs":"push-new-cs","size":281,"status":200,"result":"applied"}
+{"t":"2026-11-29T04:47:34.107Z","scenario":"order","end":true}
+{"t":"2026-11-29T04:48:33.346Z","scenario":"upload","start":true,"codespace":"push-new-cs"}
+{"t":"2026-11-29T04:48:33.427Z","scenario":"upload","send":"install.state","seq":1,"stage":"uploading","bytes":0,"status":200,"result":"applied"}
+{"t":"2026-11-29T04:48:38.417Z","scenario":"upload","send":"install.state","seq":17,"stage":"uploading","bytes":16384,"status":200,"result":"applied"}
+{"t":"2026-11-29T04:48:43.391Z","scenario":"upload","send":"install.state","seq":33,"stage":"uploading","bytes":32768,"status":200,"result":"applied"}
+{"t":"2026-11-29T04:48:45.922Z","scenario":"upload","send":"install.state","seq":42,"stage":"validating","bytes":40960,"status":200,"result":"applied"}
+{"t":"2026-11-29T04:48:47.421Z","scenario":"upload","send":"install.state","seq":44,"stage":"installing","bytes":40960,"status":200,"result":"applied"}
+{"t":"2026-11-29T04:48:48.887Z","scenario":"upload","final":"installing","seq":44}
+{"t":"2026-11-29T04:48:48.888Z","scenario":"upload","end":true}
+{"t":"2026-11-29T04:48:49.927Z","scenario":"upload","send":"install.state","seq":45,"stage":"succeeded","bytes":40960,"status":200,"result":"applied"}
+{"t":"2026-11-29T04:50:22.902Z","scenario":"failed","start":true,"codespace":"push-new-cs"}
+{"t":"2026-11-29T04:50:22.962Z","scenario":"failed","send":"install.state","seq":1,"stage":"uploading","bytes":0,"status":200,"result":"applied"}
+{"t":"2026-11-29T04:50:23.394Z","scenario":"failed","send":"install.state","seq":4,"stage":"validating","bytes":2048,"status":200,"result":"applied"}
+{"t":"2026-11-29T04:50:24.906Z","scenario":"failed","send":"install.state","seq":6,"stage":"installing","bytes":2048,"status":200,"result":"applied"}
+{"t":"2026-11-29T04:50:26.382Z","scenario":"failed","final":"installing"}
+{"t":"2026-11-29T04:50:26.382Z","scenario":"failed","end":true}
+{"t":"2026-11-29T04:50:26.428Z","scenario":"failed","send":"install.state","seq":7,"stage":"failed","bytes":2048,"status":200,"result":"applied"}
+{"t":"2026-11-29T04:50:49.212Z","scenario":"network","start":true,"codespace":"push-new-cs"}
+{"t":"2026-11-29T04:50:49.222Z","scenario":"network","send":"install.state","seq":1,"stage":"uploading","result":"network down"}
+{"t":"2026-11-29T04:50:51.285Z","scenario":"network","send":"install.state","seq":6,"stage":"validating","result":"network down"}
+{"t":"2026-11-29T04:50:52.793Z","scenario":"network","send":"install.state","seq":8,"stage":"installing","result":"network down"}
+{"t":"2026-11-29T04:50:54.298Z","scenario":"network","send":"install.state","seq":8,"stage":"installing","result":"network down"}
+{"t":"2026-11-29T04:50:55.296Z","scenario":"network","note":"network back"}
+{"t":"2026-11-29T04:50:55.850Z","scenario":"network","send":"install.state","seq":9,"stage":"succeeded","bytes":4096,"status":200,"result":"applied"}
+{"t":"2026-11-29T04:50:57.308Z","scenario":"network","final":"succeeded"}
+{"t":"2026-11-29T04:50:57.308Z","scenario":"network","end":true}
+{"t":"2026-11-29T04:50:57.572Z","scenario":"restart","start":true,"codespace":"push-new-cs"}
+{"t":"2026-11-29T04:50:57.643Z","scenario":"restart","send":"install.state","seq":1,"stage":"uploading","bytes":0,"status":200,"result":"applied"}
+{"t":"2026-11-29T04:51:05.626Z","scenario":"restart","start":true,"codespace":"push-new-cs"}
+{"t":"2026-11-29T04:51:05.690Z","scenario":"restart","send":"install.state","seq":1,"stage":"uploading","bytes":0,"status":200,"result":"applied"}
+{"t":"2026-11-29T04:51:16.825Z","scenario":"restart","start":true,"codespace":"push-new-cs"}
+{"t":"2026-11-29T04:51:16.899Z","scenario":"restart","send":"install.state","seq":1,"stage":"uploading","bytes":0,"status":200,"result":"applied"}
+{"t":"2026-11-29T04:51:21.860Z","scenario":"restart","send":"install.state","seq":2,"stage":"uploading","bytes":1024,"status":200,"result":"applied"}
+{"t":"2026-11-29T04:51:21.860Z","scenario":"restart","note":"runner restart","seqBefore":2}
+{"t":"2026-11-29T04:51:21.884Z","scenario":"restart","send":"install.state","seq":3,"stage":"expired","bytes":1024,"status":200,"result":"applied"}
+{"t":"2026-11-29T04:51:23.369Z","scenario":"restart","final":"expired","seqAfter":3}
+{"t":"2026-11-29T04:51:23.369Z","scenario":"restart","end":true}
+{"t":"2026-11-29T04:51:32.942Z","scenario":"refuse","start":true,"codespace":"push-new-cs"}
+{"t":"2026-11-29T04:51:32.996Z","scenario":"refuse","raw":true,"cs":"push-new-cs","size":249,"status":401,"result":"bad_signature"}
+{"t":"2026-11-29T04:51:33.009Z","scenario":"refuse","raw":true,"cs":"push-new-cs","size":249,"status":401,"result":"bad_signature"}
+{"t":"2026-11-29T04:51:33.037Z","scenario":"refuse","raw":true,"cs":"push-stop-cs","size":249,"status":200,"result":"stale"}
+{"t":"2026-11-29T04:51:33.068Z","scenario":"refuse","raw":true,"cs":"push-other-cs","size":249,"status":200,"result":"applied"}
+{"t":"2026-11-29T04:51:33.078Z","scenario":"refuse","raw":true,"cs":"no-such-cs","size":249,"status":200,"result":"stale"}
+{"t":"2026-11-29T04:51:33.092Z","scenario":"refuse","raw":true,"cs":"push-new-cs","size":243,"status":400,"result":"bad_event"}
+{"t":"2026-11-29T04:51:33.115Z","scenario":"refuse","raw":true,"cs":"push-new-cs","size":3261,"status":400,"result":"bad_event"}
+{"t":"2026-11-29T04:51:33.128Z","scenario":"refuse","raw":true,"cs":"push-new-cs","size":5258,"status":400,"result":"bad_request"}
+{"t":"2026-11-29T04:51:33.151Z","scenario":"refuse","raw":true,"cs":"push-new-cs","size":249,"status":400,"result":"bad_event"}
+{"t":"2026-11-29T04:51:33.175Z","scenario":"refuse","raw":true,"cs":"push-new-cs","size":209,"status":400,"result":"bad_event"}
+{"t":"2026-11-29T04:51:33.191Z","scenario":"refuse","raw":true,"cs":"push-new-cs","size":2044,"status":400,"result":"bad_event"}
+{"t":"2026-11-29T04:51:33.201Z","scenario":"refuse","raw":true,"cs":"push-new-cs","size":8,"status":400,"result":"bad_event"}
+{"t":"2026-11-29T04:51:33.202Z","scenario":"refuse","end":true}
+{"t":"2026-11-29T04:52:04.607Z","scenario":"silent","start":true,"codespace":"push-new-cs"}
+{"t":"2026-11-29T04:52:04.664Z","scenario":"silent","raw":true,"cs":"push-new-cs","size":250,"status":200,"result":"applied"}
+{"t":"2026-11-29T04:52:04.664Z","scenario":"silent","end":true}
+{"t":"2026-11-29T04:56:33.420Z","scenario":"post","start":true,"codespace":"push-new-cs"}
+{"t":"2026-11-29T04:56:33.474Z","scenario":"post","raw":true,"cs":"push-new-cs","size":286,"status":200,"result":"applied"}
+{"t":"2026-11-29T04:56:33.475Z","scenario":"post","end":true}
+{"t":"2026-11-29T04:56:47.374Z","scenario":"post","start":true,"codespace":"push-new-cs"}
+{"t":"2026-11-29T04:56:47.423Z","scenario":"post","raw":true,"cs":"push-new-cs","size":286,"status":200,"result":"applied"}
+{"t":"2026-11-29T04:56:47.424Z","scenario":"post","end":true}
+{"t":"2026-11-29T04:57:12.459Z","scenario":"post","start":true,"codespace":"push-new-cs"}
+{"t":"2026-11-29T04:57:12.523Z","scenario":"post","raw":true,"cs":"push-new-cs","size":252,"status":200,"result":"applied"}
+{"t":"2026-11-29T04:57:12.523Z","scenario":"post","end":true}
+{"t":"2026-11-29T04:57:33.304Z","scenario":"old","start":true,"codespace":"push-new-cs"}
+{"t":"2026-11-29T04:57:33.364Z","scenario":"old","raw":true,"cs":"push-old-cs","size":247,"status":200,"result":"applied"}
+{"t":"2026-11-29T04:57:33.365Z","scenario":"old","end":true}
