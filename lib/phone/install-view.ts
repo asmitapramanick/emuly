@@ -1,7 +1,7 @@
 import { installFinished, type AppInstall, type AppInstallStage } from "./phone-apps-contract.ts";
 import { parseAppInstall } from "./phone-response.ts";
 import { parseLinksMap, type LinksSummary } from "./links-state.ts";
-import type { LogRow } from "@/components/ui/log-feed";
+import type { LogRow } from "../shared/log-row.ts";
 import { asAgentActionEvent, asDisplay, type AgentActionEvent, type Display } from "./agent-actions-feed.ts";
 
 /** First runner that pushes install state. A literal, so the check does not follow RUNNER_VERSION. */

@@ -118,7 +118,6 @@ export function PhoneApps({ id, ready, push }: { id: string; ready: boolean; pus
     // The runner pushes install state through the dashboard stream (PhoneRefresh), so no own SSE here.
     if (!push || !ready) return;
     let lastUpdateAt = Date.now();
-    let backstopRan = false;
     let lastSeen = "";
     const onInstalls = (event: Event) => {
       const installs = (event as CustomEvent<Record<string, AppInstall>>).detail;
@@ -126,17 +125,18 @@ export function PhoneApps({ id, ready, push }: { id: string; ready: boolean; pus
       if (latest === undefined || !alive.current || transferRunning.current) return;
       // Each new stream connection repeats the stored install. Only a real change proves the push works.
       const seen = JSON.stringify(latest);
-      if (seen !== lastSeen) { lastSeen = seen; lastUpdateAt = Date.now(); backstopRan = false; }
+      if (seen !== lastSeen) { lastSeen = seen; lastUpdateAt = Date.now(); }
       setOperation(latest);
       setError("");
       if (latest && installFinished(latest.stage)) void refresh();
     };
     window.addEventListener("emuly:installs", onInstalls);
-    // A lost push must not leave a stale stage: ask the server once after 60 s of silence.
+    // A lost push must not leave a stale stage: ask the server after each 60 s of silence. It repeats,
+    // because a runner that died sends no more pushes, and one answer can still show an unfinished stage.
     const timer = setInterval(() => {
-      if (backstopRan || !operationRef.current || document.visibilityState !== "visible" || transferRunning.current) return;
+      if (!operationRef.current || document.visibilityState !== "visible" || transferRunning.current) return;
       if (!backstopDue(lastUpdateAt, Date.now(), operationRef.current.stage)) return;
-      backstopRan = true;
+      lastUpdateAt = Date.now();
       void refreshOperation();
     }, 15_000);
     return () => { clearInterval(timer); window.removeEventListener("emuly:installs", onInstalls); };

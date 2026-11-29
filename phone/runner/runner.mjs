@@ -382,6 +382,8 @@ async function egressStatus() {
 // Push the links and proxy summary to Emuly when it changes, so the Links panel does not poll.
 // The 15 s tick catches what changes with no call here: a tunnel that starts or stops listening,
 // the laptop proxy connection, and the egress fallback to direct inside egress.mjs.
+// Cost: in laptop mode each tick runs one local upstreamOpen() probe, with or without a viewer.
+// It stays on the codespace (no Emuly call unless the state changed), so the tick keeps it.
 linksNotifier = createLinksNotifier({
   read: async () => linksSummary(await links.list(), await egressStatus()),
   send: (view, isStale) => events.send("links.state", view, { stale: isStale }),

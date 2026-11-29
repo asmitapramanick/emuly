@@ -1,6 +1,6 @@
 import type { DatabaseQueries } from "../data/async-database.ts";
 import type { AgentAction } from "./agent-action.ts";
-import type { LogRow } from "@/components/ui/log-feed";
+import type { LogRow } from "../shared/log-row.ts";
 import { eventRow, type StoredEvent } from "./event-row.ts";
 
 export type AgentActionEvent = { id: number; at: string; action: AgentAction; note?: string };

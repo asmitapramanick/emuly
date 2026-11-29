@@ -1,4 +1,4 @@
-import type { LogRow } from "@/components/ui/log-feed";
+import type { LogRow } from "../shared/log-row.ts";
 import { shortMessage } from "../shared/short-message.ts";
 import { phoneEventMessage } from "./phone-status.ts";
 

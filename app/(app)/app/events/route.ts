@@ -16,8 +16,10 @@ async function readDisplay(userId: number, id: string): Promise<{ width: number;
     const response = await runnerAdb(userId, id, { args: ["shell", "wm", "size"], timeout_s: 10 });
     const result = adbResult(await response.json() as unknown);
     return result.exit_code === 0 ? parseWmSize(result.stdout) : null;
-  } catch {
+  } catch (error) {
     // A missing or unhappy runner must not stop the stream. The reader tries again later.
+    // Only the class is logged, so a code fault (a TypeError) is visible. The message can hold runner output.
+    console.warn(`[events] display read failed: ${error instanceof Error ? error.name : "unknown"}`);
     return null;
   }
 }

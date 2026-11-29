@@ -233,7 +233,11 @@ export function createPhoneService({ database, github, clock = Date.now, maxPhon
           if (state === "failed") throw new Error("Phone setup failed.");
           return state;
         }, { attempt }));
-      } catch { status = "failed"; }
+      } catch {
+        // measure() already stored the error class as a failed setup_check step. The message is not
+        // logged: it can hold a token from the SSH output.
+        status = "failed";
+      }
       // Recheck the attempt and phone inside the transaction after the remote call.
       const committed = await transaction(database, async queries => {
         const current = (await queries.execute({ sql: `SELECT p.machine, p.last_started_at FROM phone_setup_attempts a JOIN phones p ON p.id = a.phone_id

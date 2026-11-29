@@ -6,7 +6,7 @@ import type { LinksSummary } from "./links-state.ts";
 import { listPhones } from "./phones.ts";
 import { readSyncError } from "./sync-gate.ts";
 import { latestPhoneEventId, parseDisplaySize, readPhoneActions, readPhoneLog, type AgentActionEvent, type Display } from "./agent-actions-feed.ts";
-import type { LogRow } from "@/components/ui/log-feed";
+import type { LogRow } from "../shared/log-row.ts";
 import { viewVersion } from "./view-version.ts";
 
 type Snapshot = Awaited<ReturnType<typeof readSnapshot>>;
@@ -22,8 +22,13 @@ export type PhoneFeedOptions = {
 /** 400 ms for 30 s after an agent action, the old /actions speed. */
 const ACTIVE_MS = 400;
 const ACTIVE_FOR_MS = 30_000;
-/** A running phone's page reads at least this often, so the first mark after quiet shows within 1.5 s. */
+/**
+ * For 5 min after the last agent action, a running phone's page reads at least this often, so the
+ * next mark of the same agent shows within 1.5 s. After that the stream's own rules apply (4 s when
+ * quiet): a steady 1.5 s for every open phone page was a Turso read each 1.5 s with no agent there.
+ */
 const RUNNING_MS = 1500;
+const RUNNING_FOR_MS = 5 * 60_000;
 /** A runner that could not tell the display size is asked again at most this often. */
 const DISPLAY_RETRY_MS = 60_000;
 
@@ -52,22 +57,19 @@ export function dashboardEventReader(database: DatabaseQueries, session: Session
       args: [session.id, session.userId, new Date().toISOString()],
     })).rows[0];
     if (!authorized) return undefined;
-    const versionChanged = authorized.version !== previousVersion || !snapshot;
-    const pushChanged = versionChanged || authorized.install_version !== previousInstallVersion;
-    // Each adb row raises the version, so a quiet tab reads no actions.
-    const actionsDue = phone !== undefined && cursor !== undefined && (versionChanged || moreActions);
-    const logDue = phone !== undefined && logCursor !== undefined && (versionChanged || moreLog);
-    if (!pushChanged && !actionsDue && !logDue) return HEARTBEAT;
+    const plan = planReads({ version: previousVersion, installVersion: previousInstallVersion, hasSnapshot: snapshot !== undefined,
+      seeded: cursor !== undefined, moreActions, moreLog }, { version: authorized.version, installVersion: authorized.install_version }, phone !== undefined);
+    if (!plan.snapshot && !plan.pushed && !plan.actions && !plan.log) return HEARTBEAT;
 
     // An install push changes only install_version, so the costly phone reads are reused.
     // A links push changes it the same way. The reads run at once, so they add no wait.
     const [current, nextInstalls, nextLinks, seed, batch, logBatch] = await Promise.all([
-      versionChanged ? readSnapshot(database, session.userId) : Promise.resolve(snapshot!),
-      pushChanged ? readInstalls(database, session.userId) : Promise.resolve(installs),
-      pushChanged ? readLinks(database, session.userId) : Promise.resolve(links),
-      phone && cursor === undefined ? latestPhoneEventId(database, session.userId, phone.phoneId) : Promise.resolve(undefined),
-      actionsDue ? readPhoneActions(database, session.userId, phone.phoneId, cursor!) : Promise.resolve(undefined),
-      logDue ? readPhoneLog(database, session.userId, phone.phoneId, logCursor!) : Promise.resolve(undefined),
+      plan.snapshot ? readSnapshot(database, session.userId) : Promise.resolve(snapshot!),
+      plan.pushed ? readInstalls(database, session.userId) : Promise.resolve(installs),
+      plan.pushed ? readLinks(database, session.userId) : Promise.resolve(links),
+      plan.seed ? latestPhoneEventId(database, session.userId, phone!.phoneId) : Promise.resolve(undefined),
+      plan.actions ? readPhoneActions(database, session.userId, phone!.phoneId, cursor!) : Promise.resolve(undefined),
+      plan.log ? readPhoneLog(database, session.userId, phone!.phoneId, logCursor!) : Promise.resolve(undefined),
     ]);
     // Keep the versions from before the reads so a concurrent write forces another snapshot.
     snapshot = current;
@@ -118,11 +120,29 @@ export function dashboardEventReader(database: DatabaseQueries, session: Session
   /** The wait before the next read. Without a phone it keeps the stream's own rules. */
   const nextDelay = (defaultMs: number) => {
     if (!phone) return defaultMs;
-    if (now() - lastActionAt < ACTIVE_FOR_MS) return Math.min(defaultMs, ACTIVE_MS);
-    const running = snapshot?.phones.some(item => item.id === phone.phoneId && item.state === "running");
-    return running ? Math.min(defaultMs, RUNNING_MS) : defaultMs;
+    const running = snapshot?.phones.some(item => item.id === phone.phoneId && item.state === "running") ?? false;
+    return phoneReadDelay(defaultMs, now() - lastActionAt, running);
   };
   return Object.assign(read, { nextDelay });
+}
+
+export type ReadState = { version: unknown; installVersion: unknown; hasSnapshot: boolean; seeded: boolean; moreActions: boolean; moreLog: boolean };
+
+/** Which reads one tick needs. Pure, so each rule has a direct test. */
+export function planReads(state: ReadState, current: { version: unknown; installVersion: unknown }, phone: boolean) {
+  const snapshot = current.version !== state.version || !state.hasSnapshot;
+  // An install or links push changes only installVersion, so the costly phone reads are reused.
+  const pushed = snapshot || current.installVersion !== state.installVersion;
+  // Each adb row raises the version, so a quiet tab reads no actions.
+  const feed = phone && state.seeded;
+  return { snapshot, pushed, seed: phone && !state.seeded, actions: feed && (snapshot || state.moreActions), log: feed && (snapshot || state.moreLog) };
+}
+
+/** The wait before the next read of a phone page. `sinceActionMs`: time since the last agent action. */
+export function phoneReadDelay(defaultMs: number, sinceActionMs: number, running: boolean): number {
+  if (sinceActionMs < ACTIVE_FOR_MS) return Math.min(defaultMs, ACTIVE_MS);
+  if (running && sinceActionMs < RUNNING_FOR_MS) return Math.min(defaultMs, RUNNING_MS);
+  return defaultMs;
 }
 
 async function readSnapshot(database: DatabaseQueries, userId: number) {
@@ -130,9 +150,11 @@ async function readSnapshot(database: DatabaseQueries, userId: number) {
   return { phones, syncError };
 }
 
-/** The latest install of each phone. The runner pushed it and the server checked it before storing. */
+/** The latest install of each running phone. The runner pushed it and the server checked it before storing. */
 async function readInstalls(database: DatabaseQueries, userId: number) {
-  const rows = (await database.execute({ sql: "SELECT phone_id, state FROM phone_app_installs WHERE user_id = ?", args: [userId] })).rows;
+  // Only running phones, like readLinks: a stopped phone must not show the install of its last run.
+  const rows = (await database.execute({ sql: `SELECT i.phone_id, i.state FROM phone_app_installs i JOIN phones p ON p.id = i.phone_id
+    WHERE i.user_id = ? AND p.user_id = ? AND p.state = 'running'`, args: [userId, userId] })).rows;
   return Object.fromEntries(rows.map(row => [String(row.phone_id), JSON.parse(String(row.state)) as AppInstall])) as Record<string, AppInstall>;
 }
 

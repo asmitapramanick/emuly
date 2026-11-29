@@ -65,10 +65,18 @@ test("decideInstallEvent orders states by seq and operations by createdAt", () =
     ["same operation, same seq", stored, { ...stored }, "already"],
     ["same operation, lower seq (retry out of order)", stored, { ...stored, seq: 3 }, "stale"],
     ["newer operation, low seq", stored, { operationId: OP_B, seq: 1, createdAt: "2026-11-29T09:30:00.000Z" }, "apply"],
-    ["other operation, same createdAt", stored, { operationId: OP_B, seq: 1, createdAt: stored.createdAt }, "apply"],
+    ["other operation, same createdAt, higher id", stored, { operationId: OP_B, seq: 1, createdAt: stored.createdAt }, OP_B > OP_A ? "apply" : "stale"],
     ["older operation after newer", stored, { operationId: OP_B, seq: 9, createdAt: "2026-11-29T08:00:00.000Z" }, "stale"],
   ];
   for (const [name, before, incoming, expected] of cases) assert.equal(decideInstallEvent(before, incoming), expected, name);
+});
+
+test("two operations of the same millisecond: one order wins both ways, so retries cannot flip it", () => {
+  const at = "2026-11-29T09:00:00.000Z";
+  const a = { operationId: OP_A, seq: 1, createdAt: at };
+  const b = { operationId: OP_B, seq: 1, createdAt: at };
+  // Exactly one direction applies.
+  assert.notEqual(decideInstallEvent(a, b), decideInstallEvent(b, a));
 });
 
 test("a signed install.state stores the row and raises only install_version", async () => {

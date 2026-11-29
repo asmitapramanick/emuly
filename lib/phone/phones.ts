@@ -7,7 +7,7 @@ import { phoneStatus } from "./phone-status.ts";
 import { eventRow, type StoredEvent } from "./event-row.ts";
 
 import type { PhoneRow } from "@/lib/shared/fixtures";
-import type { LogRow } from "@/components/ui/log-feed";
+import type { LogRow } from "../shared/log-row.ts";
 import { regionLabel } from "../shared/regions.ts";
 
 export type Phone = {

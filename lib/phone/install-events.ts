@@ -1,6 +1,7 @@
 import type { Client } from "@libsql/client";
 import { transaction } from "../data/async-database.ts";
 import { parseAppInstall } from "./phone-response.ts";
+import { bumpPushVersion, runningPhoneOf } from "./runner-push-store.ts";
 import type { AppInstall } from "./phone-apps-contract.ts";
 
 /**
@@ -23,11 +24,16 @@ export function parseInstallEvent(value: { seq?: unknown; operation?: unknown })
   } catch { return undefined; }
 }
 
-/** Retries can arrive out of order. seq orders states of one operation; createdAt orders operations. */
+/**
+ * Retries can arrive out of order. seq orders states of one operation; createdAt orders operations.
+ * Two operations made in the same millisecond are ordered by id, so their retries cannot replace
+ * each other again and again.
+ */
 export function decideInstallEvent(stored: Stored | undefined, incoming: { operationId: string; seq: number; createdAt: string }) {
   if (!stored) return "apply";
   if (stored.operationId !== incoming.operationId) {
-    return Date.parse(incoming.createdAt) >= Date.parse(stored.createdAt) ? "apply" : "stale";
+    const order = Date.parse(incoming.createdAt) - Date.parse(stored.createdAt);
+    return order > 0 || (order === 0 && incoming.operationId > stored.operationId) ? "apply" : "stale";
   }
   if (incoming.seq > stored.seq) return "apply";
   return incoming.seq === stored.seq ? "already" : "stale";
@@ -37,9 +43,7 @@ export function decideInstallEvent(stored: Stored | undefined, incoming: { opera
 export async function applyInstallEvent(database: Client, codespace: string, event: InstallEvent, now: number): Promise<InstallResult> {
   const { operation, seq } = event;
   return transaction(database, async queries => {
-    const phone = (await queries.execute({ sql: "SELECT id, user_id FROM phones WHERE codespace_name = ? AND state = 'running'",
-      args: [codespace] })).rows[0];
-    // The user controls the codespace, so an event for any phone that is not running is dropped.
+    const phone = await runningPhoneOf(queries, codespace);
     if (!phone) return "stale";
     const row = (await queries.execute({ sql: "SELECT operation_id, seq, created_at FROM phone_app_installs WHERE phone_id = ?",
       args: [phone.id] })).rows[0];
@@ -49,10 +53,8 @@ export async function applyInstallEvent(database: Client, codespace: string, eve
     await queries.execute({ sql: `INSERT INTO phone_app_installs (phone_id, user_id, operation_id, seq, created_at, state, received_at)
       VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(phone_id) DO UPDATE SET user_id = excluded.user_id, operation_id = excluded.operation_id,
       seq = excluded.seq, created_at = excluded.created_at, state = excluded.state, received_at = excluded.received_at`,
-    args: [phone.id, phone.user_id, operation.id, seq, operation.createdAt, JSON.stringify(operation), now] });
-    // Only install_version: a version bump makes every open dashboard render the full page.
-    await queries.execute({ sql: `INSERT INTO user_changes (user_id, version, install_version) VALUES (?, 0, 1)
-      ON CONFLICT(user_id) DO UPDATE SET install_version = user_changes.install_version + 1`, args: [phone.user_id] });
+    args: [phone.id, phone.userId, operation.id, seq, operation.createdAt, JSON.stringify(operation), now] });
+    await bumpPushVersion(queries, phone.userId);
     return "applied";
   });
 }

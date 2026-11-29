@@ -60,10 +60,12 @@ function browser(t: TestContext, supported = true) {
   replace("EncodedVideoChunk", class { timestamp: number; constructor(chunk: { timestamp: number }) { this.timestamp = chunk.timestamp; } });
   replace("requestAnimationFrame", (callback: FrameRequestCallback) => { animations.set(++animation, callback); return animation; });
   replace("cancelAnimationFrame", (id: number) => animations.delete(id));
-  const beacons: { url: string; type: string; body: Record<string, unknown> }[] = [];
+  const beacons: { url: string; type: string; body: Record<string, unknown>; parsed: Promise<void> }[] = [];
   replace("navigator", { sendBeacon: (url: string, data: Blob) => {
-    const entry = { url, type: data.type, body: {} as Record<string, unknown> };
-    beacons.push(entry); void data.text().then(text => { entry.body = JSON.parse(text); }); return true;
+    const entry = { url, type: data.type, body: {} as Record<string, unknown>, parsed: Promise.resolve() };
+    // Kept, so a test awaits the parse instead of hoping it ends within one tick.
+    entry.parsed = data.text().then(text => { entry.body = JSON.parse(text); });
+    beacons.push(entry); return true;
   } });
   let ticket: () => Promise<unknown> = async () => ({ ticket: "synthetic", attemptId: "attempt" });
   let failure: { status: number; body: unknown } | undefined;
@@ -271,12 +273,12 @@ test("screenshot fallback reports presence without sockets and stops after dispo
   const before = b.requests.length;
   const timing = () => b.requests.filter(request => request.url.endsWith("/timing")).length;
   const reports = timing();
-  t.mock.timers.tick(299_999); await setImmediate(); assert.equal(timing(), reports, "no presence before 5 minutes");
-  t.mock.timers.tick(1); await setImmediate(); assert.equal(timing(), reports + 1, "presence every 5 minutes");
+  t.mock.timers.tick(239_999); await setImmediate(); assert.equal(timing(), reports, "no presence before 4 minutes");
+  t.mock.timers.tick(1); await setImmediate(); assert.equal(timing(), reports + 1, "presence every 4 minutes");
   assert.ok(b.requests.length > before);
   b.window.dispatchEvent(new Event("pagehide")); await setImmediate();
   assert.equal(b.beacons.length, 1); assert.equal(b.beacons[0].type, "application/json");
-  assert.equal(b.beacons[0].body.reason, "hidden");
+  await b.beacons[0].parsed; assert.equal(b.beacons[0].body.reason, "hidden");
   session.dispose(); const after = b.requests.length;
   b.window.dispatchEvent(new Event("pagehide")); assert.equal(b.beacons.length, 1, "dispose removes the pagehide listener");
   session.reportFallback(); b.document.dispatchEvent(new Event("visibilitychange"));
@@ -298,15 +300,16 @@ test("a live stream sends presence every 5 minutes, renews its ticket at 15 minu
     }
     await setImmediate();
   };
-  await wait(299_999); assert.equal(presence(), start, "no presence before 5 minutes");
+  await wait(239_999); assert.equal(presence(), start, "no presence before 4 minutes");
   await wait(1); assert.equal(presence(), start + 1);
-  await wait(599_999); assert.equal(presence(), start + 2); assert.equal(tickets(), 1, "no renew before 15 minutes");
+  await wait(659_999); assert.equal(presence(), start + 3, "presence at 8 and 12 minutes"); assert.equal(tickets(), 1, "no renew before 15 minutes");
   await wait(1); await setImmediate(); await setImmediate();
   assert.equal(tickets(), 2, "the ticket renews at 15 minutes on its own timer");
-  assert.equal(presence(), start + 4, "the 15 minute presence plus the renew presence");
+  assert.equal(presence(), start + 4, "the renew sends one presence");
   assert.equal(b.sockets.length, 1, "renew keeps the socket");
   b.window.dispatchEvent(new Event("pagehide")); await setImmediate();
   assert.equal(b.beacons.length, 1); assert.equal(b.beacons[0].type, "application/json");
+  await b.beacons[0].parsed;
   assert.match(b.beacons[0].url, /\/timing$/); assert.equal(b.beacons[0].body.reason, "hidden");
   assert.equal(b.beacons[0].body.code, "presence");
   session.dispose(); const after = b.requests.length;

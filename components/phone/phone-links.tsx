@@ -1,9 +1,12 @@
 "use client";
 import { useEffect, useState } from "react";
 import { Mini, type MiniRow } from "@/components/ui/mini";
-import type { LinksSummary } from "@/lib/phone/links-state";
+import type { LinkSummary, LinksSummary } from "@/lib/phone/links-state";
+import { linkOpen } from "@/phone/runner/links-protocol.mjs";
 
-type Link = { port: number; route: string; listening: boolean; relay_connected: boolean };
+/** The panel keeps the pushed shape. An old runner's GET /links rows are mapped with the runner's own rule. */
+type Link = Pick<LinkSummary, "port" | "open"> & { route: string };
+type RunnerLink = { port: number; route: string; listening?: boolean; relay_connected?: boolean };
 type Egress = { mode?: string; port?: number | null; lock?: boolean; laptop_connected?: boolean | null; udp?: string };
 
 /**
@@ -28,8 +31,9 @@ export function PhoneLinks({ id, running, push = false }: { id: string; running:
       if (document.visibilityState !== "visible") return;
       try {
         const response = await fetch(`/v1/phones/${encodeURIComponent(id)}/links`, { cache: "no-store" });
-        const body = response.ok ? await response.json() as { links?: Link[] } : {};
-        if (!cancelled && !pushed) setLinks(Array.isArray(body.links) ? body.links : []);
+        const body = response.ok ? await response.json() as { links?: RunnerLink[] } : {};
+        const rows = Array.isArray(body.links) ? body.links.map(link => ({ port: link.port, route: link.route, open: linkOpen(link) })) : [];
+        if (!cancelled && !pushed) setLinks(rows);
         // An old runner has no /egress: the proxy row stays hidden.
         if (proxyMissing) return;
         const proxy = await fetch(`/v1/phones/${encodeURIComponent(id)}/proxy`, { cache: "no-store" });
@@ -45,7 +49,7 @@ export function PhoneLinks({ id, running, push = false }: { id: string; running:
         const summary = Object.hasOwn(all, id) ? all[id] : undefined;
         if (!summary || cancelled) return;
         pushed = true;
-        setLinks(summary.links.map(link => ({ port: link.port, route: link.route, listening: link.open, relay_connected: link.open })));
+        setLinks(summary.links);
         setEgress(summary.egress);
       };
       window.addEventListener("emuly:links", onLinks);
@@ -65,7 +69,7 @@ export function PhoneLinks({ id, running, push = false }: { id: string; running:
       egress.lock ? "The proxy is locked. Run: emuly proxy <phone> off" : "The link to your computer dropped. Nothing goes out directly while it reconnects."]];
   // The proxy's own port is part of the Internet row, so it gets no row of its own.
   const ports: MiniRow[] = links.filter(link => !(laptop && link.port === egress.port)).map(link => [`Port ${link.port}`,
-    (link.route === "ssh" ? link.listening : link.relay_connected) ? "Open" : "Waiting",
+    link.open ? "Open" : "Waiting",
     link.route === "ssh" ? "Through an SSH tunnel from your computer." : "Through the Emuly relay (slower)."]);
   if (!internet.length && !ports.length) return null;
   return <Mini title="Your computer" rows={[...internet, ...ports]} />;

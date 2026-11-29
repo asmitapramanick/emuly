@@ -3,8 +3,9 @@ import { parseStreamTicket, readPhoneResponse } from "../../lib/phone/phone-resp
 import { phoneTiming } from "./phone-timing.ts";
 
 const HIDDEN_DISCONNECT_MS = 60_000;
-// Presence every 5 minutes. The server lease (PRESENCE_LEASE_MS, 330 s) covers one late report.
-const PRESENCE_INTERVAL_MS = 300_000;
+// Presence every 4 minutes. The server lease (PRESENCE_LEASE_MS, 330 s) then has a 90 s margin:
+// Chrome can delay a background tab's timer by about 1 min, and a late report must not end the lease.
+const PRESENCE_INTERVAL_MS = 240_000;
 // A stream ticket is renewed after 15 minutes. A 60 s check keeps the renew within a minute of that.
 const TICKET_RENEW_MS = 15 * 60_000;
 const RENEW_CHECK_MS = 60_000;

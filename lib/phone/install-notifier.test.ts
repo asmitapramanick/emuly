@@ -66,3 +66,36 @@ test("a failed send never throws, later views still send, and isStale reports a 
   await notifier.idle();
   assert.deepEqual(sent, [1, 2, 3]);
 });
+
+test("two parallel installs: the final state of one is kept when the other moves on", async () => {
+  const sent: string[] = [];
+  let release!: () => void;
+  const offline = new Promise<void>(resolve => { release = resolve; });
+  const stale: boolean[] = [];
+  const notifier = createInstallNotifier({ clock: () => 0, pause: async () => {}, send: async (v: View, isStale: () => boolean) => {
+    sent.push(`${v.id}:${v.stage}`);
+    if (v.id === "a") { await offline; stale.push(isStale()); }
+  } });
+  notifier.notify(view(1, "done", "a"));
+  notifier.notify(view(1, "downloading", "b"));
+  release();
+  await notifier.idle();
+  assert.deepEqual(sent.sort(), ["a:done", "b:downloading"]);
+  assert.deepEqual(stale, [false], "b's view never makes a's final state stale");
+});
+
+test("progress of two parallel installs is throttled for each one", async () => {
+  const sent: string[] = [];
+  // The throttle wait never ends by itself: only a stage change wakes it.
+  const notifier = createInstallNotifier({ clock: () => 0, throttleMs: 5000,
+    pause: () => new Promise(() => {}), send: async (v: View) => { sent.push(`${v.id}:${v.stage}`); } });
+  notifier.notify(view(1, "downloading", "a"));
+  notifier.notify(view(1, "downloading", "b"));
+  await new Promise(resolve => setImmediate(resolve));
+  for (const seq of [2, 3, 4]) { notifier.notify(view(seq, "downloading", "a")); notifier.notify(view(seq, "downloading", "b")); }
+  await new Promise(resolve => setImmediate(resolve));
+  notifier.notify(view(5, "validating", "a"));
+  notifier.notify(view(5, "validating", "b"));
+  await notifier.idle();
+  assert.deepEqual(sent.sort(), ["a:downloading", "a:validating", "b:downloading", "b:validating"]);
+});

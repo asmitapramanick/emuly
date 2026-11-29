@@ -497,4 +497,11 @@ export const MIGRATIONS = [
   // The phone's display size, "WxH", for agent marks (lib/phone/dashboard-events.ts). Null: not read yet,
   // or an agent ran `wm size`. Not a dashboard column, so a write raises no version.
   `ALTER TABLE phones ADD COLUMN display_size TEXT;`,
+  // The /app/events reads of one phone's events (lib/phone/agent-actions-feed.ts: the action and Log
+  // cursors, and the max(id) seed) and the installs read (lib/phone/dashboard-events.ts). Without them
+  // each read scanned every event of the user, or the whole installs table.
+  `
+  CREATE INDEX events_user_phone_id ON events(user_id, phone_id, id);
+  CREATE INDEX phone_app_installs_user ON phone_app_installs(user_id);
+  `,
 ];

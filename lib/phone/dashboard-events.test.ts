@@ -208,7 +208,7 @@ test("a burst over the batch limit is read again on the next tick, in order", as
   assert.equal(await read(), HEARTBEAT);
 });
 
-test("the phone stream reads fast while an agent acts and while the phone runs", async t => {
+test("the phone stream reads fast while an agent acts, then at 1.5 s for 5 min while the phone runs", async t => {
   const database = await fixture(t);
   await database.execute(createPhone);
   const { read, next, clock } = phoneReader(database);
@@ -216,7 +216,7 @@ test("the phone stream reads fast while an agent acts and while the phone runs",
   assert.equal(read.nextDelay(4000), 4000, "a stopped phone keeps the normal rules");
   await database.execute("UPDATE phones SET state = 'running'");
   await next();
-  assert.equal(read.nextDelay(4000), 1500, "a running phone is never slower than 1.5 s");
+  assert.equal(read.nextDelay(4000), 4000, "a running phone with no agent action keeps the normal rules");
   await database.execute(adb(9, tap));
   await next();
   assert.equal(read.nextDelay(1500), 400);
@@ -224,6 +224,10 @@ test("the phone stream reads fast while an agent acts and while the phone runs",
   assert.equal(read.nextDelay(4000), 400);
   clock.now = 30_000;
   assert.equal(read.nextDelay(4000), 1500);
+  clock.now = 299_999;
+  assert.equal(read.nextDelay(4000), 1500);
+  clock.now = 300_000;
+  assert.equal(read.nextDelay(4000), 4000, "5 min after the last action the quiet rules apply again");
 
   const dashboard = dashboardEventReader(database, session);
   await dashboard();
@@ -301,7 +305,7 @@ test("a failed snapshot keeps the last successfully read dashboard version", asy
 
 test("an install push sends installs with the same version; a quiet poll costs one query", async t => {
   const database = await fixture(t);
-  await database.executeMultiple(`${createPhone};
+  await database.executeMultiple(`${createPhone.replace("'stopped'", "'running'")};
     INSERT INTO phones (id, user_id, codespace_name, repo_full_name, machine, state, created_at)
       VALUES ('phone-bbbb', 2, 'other-space', 'fixture/template', 'fixture-machine', 'running', '2026-11-08');`);
   let calls = 0;
@@ -394,4 +398,17 @@ test("two streams over the same data send the same version", async t => {
   const c = await dashboardEventReader(database, session)();
   assert.ok(c && c !== HEARTBEAT);
   assert.notEqual(c.version, a.version);
+});
+
+test("a stopped phone's last install is not sent", async t => {
+  const database = await fixture(t);
+  await database.execute(createPhone);
+  await database.execute({ sql: `INSERT INTO phone_app_installs (phone_id, user_id, operation_id, seq, created_at, state, received_at)
+    VALUES ('phone-aaaa', 1, 'op', 1, 'c', ?, 0)`, args: [JSON.stringify({ id: "op", stage: "installing" })] });
+  const read = dashboardEventReader(database, session);
+  const stopped = await read() as { installs: Record<string, unknown> };
+  assert.deepEqual(stopped.installs, {});
+  await database.execute("UPDATE phones SET state = 'running'");
+  const running = await read() as { installs: Record<string, unknown> };
+  assert.deepEqual(Object.keys(running.installs), ["phone-aaaa"]);
 });

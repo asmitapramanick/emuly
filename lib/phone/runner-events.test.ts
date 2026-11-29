@@ -112,6 +112,13 @@ test("signature: another phone's key, a changed body or a bad header is refused;
   assert.equal((await rotated.json()).result, "applied");
 });
 
+test("the body limit counts bytes, not characters", async () => {
+  const client = await database();
+  // 400 three-byte characters: 400 UTF-16 units, but 1200 bytes, over the 1 KiB boot.ready limit.
+  const wide = await handleRunnerEvent(request({ type: "boot.ready", attempt: ATTEMPT, pad: "€".repeat(400) }), deps(client));
+  assert.equal(wide.status, 400);
+});
+
 test("the events URL comes from the base URL, so a new domain needs only a new EMULY_BASE_URL", () => {
   assert.equal(runnerEventsUrl("https://emuly.xyz/"), "https://emuly.xyz/api/runner/events");
   assert.equal(runnerEventsUrl("https://phones.example.com"), "https://phones.example.com/api/runner/events");

@@ -134,12 +134,18 @@ function parseEvent(body: string): ParsedEvent | undefined {
     if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
     const record = value as Record<string, unknown>;
     const kind = typeof record.type === "string" && Object.hasOwn(EVENT_TYPES, record.type) ? EVENT_TYPES[record.type] : undefined;
-    if (!kind || body.length > kind.maxBody) return undefined;
+    if (!kind || byteLength(body) > kind.maxBody) return undefined;
     return kind.parse(record);
   } catch { return undefined; /* A bad body is answered with 400. */ }
 }
 
 async function readLimited(request: Request, limit: number) {
   const text = await request.text().catch(() => undefined);
-  return text !== undefined && text.length <= limit ? text : undefined;
+  return text !== undefined && byteLength(text) <= limit ? text : undefined;
+}
+
+/** The limits are in bytes. `text.length` counts UTF-16 units, so 4096 of them could be about 12 KB. */
+const encoder = new TextEncoder();
+function byteLength(text: string): number {
+  return encoder.encode(text).length;
 }

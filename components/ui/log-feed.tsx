@@ -1,18 +1,9 @@
 import { Fragment } from "react";
 import s from "@/components/console.module.css";
-import type { LogPart } from "@/lib/shared/fixtures";
+import type { LogRow } from "@/lib/shared/log-row";
 import { utcLabel } from "@/lib/shared/relative-time";
 
-/** `at` is the ISO time used to show when the event happened. */
-export type LogRow = {
-  /** The events row id. The Log tab drops a streamed row it already shows. */
-  id?: number;
-  time: string; at?: string; ok?: boolean; error?: boolean; parts: LogPart[];
-  /** True for a call an agent made. The row starts with an [agent] tag. */
-  agent?: boolean;
-  /** The stored command. A click on the row shows it under the text. */
-  detail?: string;
-};
+export type { LogRow };
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** Rows shown before the rest folds under "View all". */
