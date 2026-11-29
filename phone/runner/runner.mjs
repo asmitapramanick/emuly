@@ -8,6 +8,7 @@ import { gridOptions, makeGrid, scalePng, screenshotScale } from "./grid.mjs";
 import { createUiReader } from "./ui-tree.mjs";
 import { createEvents } from "./events.mjs";
 import { createInstallNotifier } from "./install-notifier.mjs";
+import { createLinksNotifier, linksSummary } from "./links-notifier.mjs";
 import { liveQualities, qualities } from "./scrcpy-protocol.mjs";
 import { createApps, CHUNK_SIZE } from "./apps.mjs";
 import { startAgentDeviceProxy } from "./agent-device-proxy.mjs";
@@ -331,7 +332,9 @@ const fetches = await createFileFetches({ root: join(ROOT, "data", "file-fetches
 // The agent-device proxy runs only while this process does; its token never reaches a log.
 // The runner owns SIGTERM (see the recorder below); the proxy stops in its exit handler.
 const agentDevice = startAgentDeviceProxy({ sdk: SDK, signals: false });
-const links = createLinks({ adb, booted });
+// Set after egress is ready (below). A link change before that is caught by the first check.
+let linksNotifier;
+const links = createLinks({ adb, booted, onChange: () => { void linksNotifier?.check(); } });
 
 // Egress gateway (egress.mjs): the emulator sends all TCP here. The mode survives a stop in
 // /workspaces/.emuly/egress.json. In laptop mode, UDP other than DNS is dropped inside the
@@ -367,6 +370,8 @@ async function applyUdpRules() {
   const out = String(await adb(["shell", `su 0 sh -c '${rules}'`], { timeout: 15_000 }).catch(error => error.stdout ?? ""));
   udpBlocked = laptop && out.includes("emuly-ok");
   if (laptop && !udpBlocked) console.log("egress: could not drop UDP in the phone");
+  // Every egress set in this file is followed by applyUdpRules, so this covers a mode change too.
+  void linksNotifier?.check();
 }
 async function egressStatus() {
   const status = egress.status();
@@ -374,6 +379,15 @@ async function egressStatus() {
   return { ...status, laptop_connected: status.mode === "laptop" ? await egress.upstreamOpen() : null,
     dns: dns ? (status.mode === "laptop" ? "laptop" : "codespace") : "codespace", udp: udpBlocked ? "blocked" : "open" };
 }
+// Push the links and proxy summary to Emuly when it changes, so the Links panel does not poll.
+// The 15 s tick catches what changes with no call here: a tunnel that starts or stops listening,
+// the laptop proxy connection, and the egress fallback to direct inside egress.mjs.
+linksNotifier = createLinksNotifier({
+  read: async () => linksSummary(await links.list(), await egressStatus()),
+  send: (view, isStale) => events.send("links.state", view, { stale: isStale }),
+  log: message => console.log(message),
+});
+void linksNotifier.check();
 // A new runner has no links, so any reverse rule on the phone is left from the last runner.
 void links.sweep().catch(() => {});
 

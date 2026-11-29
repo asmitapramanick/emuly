@@ -1,5 +1,6 @@
 import { installFinished, type AppInstall, type AppInstallStage } from "./phone-apps-contract.ts";
 import { parseAppInstall } from "./phone-response.ts";
+import { parseLinksMap, type LinksSummary } from "./links-state.ts";
 
 /** First runner that pushes install state. A literal, so the check does not follow RUNNER_VERSION. */
 export const INSTALL_PUSH_RUNNER = 42;
@@ -12,9 +13,9 @@ export function installPushOn(runnerVersion: number | null | undefined, eventsUr
 }
 
 /** Reads one /app/events message. Throws when `version` is missing, so the caller refreshes. */
-export function parseDashboardMessage(value: unknown): { version: number; installs: Record<string, AppInstall> } {
+export function parseDashboardMessage(value: unknown): { version: number; installs: Record<string, AppInstall>; links: Record<string, LinksSummary> } {
   if (!value || typeof value !== "object") throw new Error("Bad dashboard message.");
-  const { version, installs } = value as { version?: unknown; installs?: unknown };
+  const { version, installs, links } = value as { version?: unknown; installs?: unknown; links?: unknown };
   if (typeof version !== "number" || !Number.isFinite(version)) throw new Error("Bad dashboard version.");
   const result: Record<string, AppInstall> = {};
   if (installs && typeof installs === "object") {
@@ -23,7 +24,7 @@ export function parseDashboardMessage(value: unknown): { version: number; instal
       try { result[phoneId] = parseAppInstall(install); } catch { /* dropped */ }
     }
   }
-  return { version, installs: result };
+  return { version, installs: result, links: parseLinksMap(links) };
 }
 
 /** The first message only sets the baseline; the page already shows that data. */

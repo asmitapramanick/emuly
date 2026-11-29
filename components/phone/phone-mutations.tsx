@@ -170,6 +170,7 @@ export function PhoneRefresh() {
         last = message.version;
         if (changed) { refresh(); window.dispatchEvent(new Event("emuly:changed")); }
         window.dispatchEvent(new CustomEvent("emuly:installs", { detail: message.installs }));
+        window.dispatchEvent(new CustomEvent("emuly:links", { detail: message.links }));
       };
       stream.onerror = () => { healthy = false; };
     };

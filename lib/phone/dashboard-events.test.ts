@@ -99,7 +99,7 @@ test("dashboard sends changes and skips payload reads for irrelevant writes", as
   await database.execute("DELETE FROM events WHERE id = 10");
   // A counter bump with the same payload keeps the shown version, so the page gets a heartbeat and no render.
   assert.equal(await frame(), ": heartbeat\n\n");
-  assert.equal(calls - before, 5, "a counter bump can leave the payload identical");
+  assert.equal(calls - before, 6, "a counter bump can leave the payload identical");
   await database.execute("DELETE FROM phones WHERE id = 'phone-aaaa'");
   const deleted = await snapshot();
   assert.deepEqual(deleted.phones, []);
@@ -201,10 +201,35 @@ test("an install push sends installs with the same version; a quiet poll costs o
   assert.ok(next && next !== HEARTBEAT);
   assert.equal(next.version, first.version, "the page does not render again");
   assert.deepEqual(next.installs, { "phone-aaaa": { id: "op", stage: "installing" } }, "never another user's install");
-  assert.equal(calls - before, 2, "only the auth query and the installs read");
+  assert.equal(calls - before, 3, "only the auth query and the installs and links reads");
   assert.equal(next.phones, first.phones, "the phone list is reused");
 
   before = calls;
   assert.equal(await read(), HEARTBEAT);
   assert.equal(calls - before, 1);
+});
+
+test("a links push sends links with the same version, only for this user's running phones", async t => {
+  const database = await fixture(t);
+  await database.executeMultiple(`${createPhone};
+    UPDATE phones SET state = 'running' WHERE id = 'phone-aaaa';
+    INSERT INTO phones (id, user_id, codespace_name, repo_full_name, machine, state, created_at)
+      VALUES ('phone-bbbb', 2, 'other-space', 'fixture/template', 'fixture-machine', 'running', '2026-11-08');`);
+  const read = dashboardEventReader(database, session);
+  const first = await read();
+  assert.ok(first && first !== HEARTBEAT);
+  assert.deepEqual(first.links, {});
+  const summary = { links: [{ port: 3000, route: "ssh", open: true }], egress: { mode: "direct", port: null, lock: false, laptop_connected: null, udp: "open" } };
+  for (const [phone, user] of [["phone-aaaa", 1], ["phone-bbbb", 2]] as const) {
+    await database.batch([
+      { sql: "INSERT INTO phone_links_state (phone_id, seq, body, updated_at) VALUES (?, 1, ?, 'now')", args: [phone, JSON.stringify(summary)] },
+      { sql: `INSERT INTO user_changes (user_id, version, install_version) VALUES (?, 0, 1)
+        ON CONFLICT(user_id) DO UPDATE SET install_version = user_changes.install_version + 1`, args: [user] },
+    ], "write");
+  }
+  const next = await read();
+  assert.ok(next && next !== HEARTBEAT);
+  assert.equal(next.version, first.version, "the page does not render again");
+  assert.deepEqual(next.links, { "phone-aaaa": summary }, "never another user's links");
+  assert.equal(await read(), HEARTBEAT);
 });

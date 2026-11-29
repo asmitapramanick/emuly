@@ -46,7 +46,8 @@ const optionalEnums = {
 };
 const numericBounds = { sequence: [1, 100000], attempt: [1, 10000], durationMs: [0, 86400000], httpStatus: [100, 599],
   retryDelayMs: [0, 86400000], exitCode: [0, 255], count: [0, 100000], idleTimeoutMin: [1, 1440],
-  consecutiveFailures: [0, 100000], sinceSuccessMs: [0, 86400000], presenceLeaseMs: [0, 75000] };
+  consecutiveFailures: [0, 100000], sinceSuccessMs: [0, 86400000], presenceLeaseMs: [0, 330000] };
+// presenceLeaseMs: old steps carry 75000 (30 s presence); new ones carry 330000 (5 min presence).
 const fields = new Set(["stepId", "parentStepId", "producer", "producerRunId", "code", "startedAt", "finishedAt", "scheduledAt", "outcome", "errorCode", "quality",
   "visible", "recentInput", "providerActivityAt", ...Object.keys(optionalEnums), ...Object.keys(numericBounds)]);
 export const diagnosticId = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{32}$/.test(value);

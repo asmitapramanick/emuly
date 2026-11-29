@@ -26,6 +26,7 @@ test("deleted phones and their rows go once their hours leave the billing month"
         ('old-deleted', 1, '2026-11-20', 'step', 'delete accepted'), ('kept', 1, '2026-11-20', 'step', 'stopped');
       INSERT INTO phone_app_installs (phone_id, user_id, operation_id, seq, created_at, state, received_at) VALUES
         ('old-deleted', 1, 'op-a', 1, '2026-11-20', '{}', 0), ('kept', 1, 'op-b', 1, '2026-11-20', '{}', 0);
+      INSERT INTO phone_links_state (phone_id, seq, body, updated_at) VALUES ('old-deleted', 1, '{}', 'now'), ('kept', 1, '{}', 'now');
       UPDATE phones SET diagnostic_run_id = 'run-1' WHERE id = 'old-deleted';
       INSERT INTO diagnostic_operations (id, run_id, kind, started_at, release, observer_id)
         VALUES ('op-1', 'run-1', 'delete', '2026-11-20', 'test', 'observer');
@@ -42,6 +43,8 @@ test("deleted phones and their rows go once their hours leave the billing month"
     assert.equal(await left("SELECT count(*) AS n FROM diagnostic_steps"), 0);
     assert.equal(await left("SELECT count(*) AS n FROM phone_app_installs WHERE phone_id = 'old-deleted'"), 0);
     assert.equal(await left("SELECT count(*) AS n FROM phone_app_installs WHERE phone_id = 'kept'"), 1);
+    assert.equal(await left("SELECT count(*) AS n FROM phone_links_state WHERE phone_id = 'old-deleted'"), 0);
+    assert.equal(await left("SELECT count(*) AS n FROM phone_links_state WHERE phone_id = 'kept'"), 1);
     assert.equal(await left("SELECT count(*) AS n FROM events WHERE phone_id = 'kept'"), 1);
     assert.equal(await left("SELECT count(*) AS n FROM runs WHERE phone_id = 'new-deleted'"), 1);
   } finally { client.close(); }

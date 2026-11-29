@@ -1,0 +1,169 @@
+// Runs the REAL runner modules (links-notifier.mjs, events.mjs) on the laptop and sends signed
+// links.state events to the local dev server. Raw scenarios post hand-made bodies.
+// Usage: node --experimental-strip-types harness.ts <scenario> [codespace] [arg]
+import { readFileSync, writeFileSync, appendFileSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+const R = "file:///C:/Users/ASUS/code/phonelink/";
+const { createLinksNotifier, linksSummary } = await import(R + "phone/runner/links-notifier.mjs");
+const { createEvents, signEvent } = await import(R + "phone/runner/events.mjs");
+const { runnerEventKey } = await import(R + "lib/phone/runner-events.ts");
+
+const LOG = new URL("./harness-log.jsonl", import.meta.url);
+const secret = /^EMULY_TOKEN_KEY=(.*)$/m.exec(readFileSync("C:/Users/ASUS/code/phonelink/.env.local", "utf8"))![1]!.trim().replace(/^"|"$/g, ""); // read locally, never logged
+const URL_HTTPS = "https://localhost:4321/api/runner/events";
+const scenario = process.argv[2]!;
+const codespace = process.argv[3] ?? "links-new-cs";
+const log = (entry: Record<string, unknown>) => {
+  const line = JSON.stringify({ t: new Date().toISOString(), ms: Date.now(), scenario, ...entry });
+  appendFileSync(LOG, line + "\n"); console.log(line);
+};
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+// The runner only accepts an https events URL; the dev server is http, so the fetcher rewrites it.
+let networkDown = false;
+const fetcher = async (url: string, init: RequestInit) => {
+  const body = JSON.parse(String(init.body));
+  const what = { send: body.type, seq: body.seq,
+    links: body.links?.map((l: any) => `${l.port}/${l.route}/${l.open ? "open" : "wait"}`).join(","),
+    egress: body.egress && `${body.egress.mode}${body.egress.lock ? "/lock" : ""}/${body.egress.laptop_connected}` };
+  if (networkDown) { log({ ...what, result: "network down" }); throw new TypeError("network down"); }
+  const response = await fetch(url.replace("https://", "http://"), init);
+  const reply = await response.clone().json().catch(() => ({}));
+  log({ ...what, status: response.status, result: reply.result ?? reply.error });
+  return response;
+};
+
+function eventsFor(cs: string) {
+  const dir = mkdtempSync(join(tmpdir(), "e2e-events-"));
+  const file = join(dir, ".events");
+  writeFileSync(file, `${URL_HTTPS}\n${runnerEventKey(cs, secret)}\n${cs}\n`);
+  return createEvents({ file, fetcher, pause: (ms: number) => sleep(Math.min(ms, 1500)), log: (m: string) => log({ runnerLog: m }) });
+}
+
+// The runner's own shapes: GET /links (links.mjs list()) and GET /egress (egressStatus() in runner.mjs).
+type Raw = { links: { port: number; route: string; listening: boolean; relay_connected: boolean }[]; egress: Record<string, unknown> };
+const DIRECT = { mode: "direct", port: null, lock: false, laptop_connected: null, udp: "open" };
+const ssh = (port: number, listening: boolean) => ({ port, route: "ssh", listening, relay_connected: false });
+const relay = (port: number, connected: boolean) => ({ port, route: "relay", listening: false, relay_connected: connected });
+const laptop = (lock: boolean, connected: boolean) => ({ mode: "laptop", port: 9050, lock, laptop_connected: connected, udp: "blocked" });
+export const STATES: Record<string, Raw> = {
+  empty: { links: [], egress: DIRECT },
+  sshWait: { links: [ssh(8081, false)], egress: DIRECT },
+  sshOpen: { links: [ssh(8081, true)], egress: DIRECT },
+  relayOpen: { links: [ssh(8081, true), relay(3000, true)], egress: DIRECT },
+  relayWait: { links: [ssh(8081, true), relay(3000, false)], egress: DIRECT },
+  removed: { links: [relay(3000, false)], egress: DIRECT },
+  proxyOn: { links: [ssh(9050, true)], egress: laptop(false, true) },
+  proxyPaused: { links: [ssh(9050, false)], egress: laptop(false, false) },
+  proxyLocked: { links: [], egress: laptop(true, false) },
+  direct: { links: [], egress: DIRECT },
+};
+
+/** The real runner stack: links-notifier.mjs -> events.mjs, as wired in runner.mjs. */
+function realRunner(cs: string, file: string, opts: { tickMs?: number; resendMs?: number } = {}) {
+  const events = eventsFor(cs);
+  const runner = { state: STATES.empty! };
+  const notifier = createLinksNotifier({ file, ...opts,
+    read: async () => linksSummary({ links: runner.state.links }, runner.state.egress),
+    send: (view: any, isStale: () => boolean) => events.send("links.state", view, { stale: isStale }),
+    log: (m: string) => log({ runnerLog: m }) });
+  const set = async (name: string) => { runner.state = STATES[name]!; log({ state: name }); await notifier.check(); await notifier.idle(); };
+  return { runner, notifier, set };
+}
+const seqFile = (cs: string) => join(tmpdir(), `e2e-links-seq-${cs}.json`);
+
+/** A raw signed POST, for bodies the real runner would never send. */
+async function raw(label: string, body: unknown, { cs = codespace, key = runnerEventKey(cs, secret), sign = true } = {}) {
+  const text = typeof body === "string" ? body : JSON.stringify(body);
+  const response = await fetch("http://localhost:4321/api/runner/events", { method: "POST", body: text,
+    headers: { "content-type": "application/json", "x-emuly-phone": cs, "x-emuly-signature": sign ? signEvent(key, text) : "0".repeat(64) } });
+  const reply = await response.json().catch(() => ({}));
+  log({ raw: label, cs, size: Buffer.byteLength(text), status: response.status, result: reply.result ?? reply.error });
+  return reply;
+}
+const ev = (seq: number, state = "sshOpen") => ({ type: "links.state", seq, ...linksSummary({ links: STATES[state]!.links }, STATES[state]!.egress) });
+
+const scenarios: Record<string, () => Promise<void>> = {
+  // L11: applied, duplicate, out of order.
+  async order() {
+    const base = 1_000_000 + Math.floor(Date.now() / 1000) % 100_000;
+    await raw("applied", ev(base, "sshWait"));
+    await raw("duplicate", ev(base, "sshWait"));
+    await raw("same body, higher seq", ev(base + 1, "sshWait"));
+    await raw("out of order", ev(base - 5, "sshOpen"));
+    await raw("newer", ev(base + 2, "empty"));
+  },
+  // L11, L13: forged, bad bodies, too large, stopped, other user's phone.
+  async refuse() {
+    const good = ev(5_000_000, "sshWait");
+    await raw("bad signature", good, { sign: false });
+    await raw("wrong key", good, { key: runnerEventKey(codespace, "x".repeat(48)) });
+    await raw("bad route", { ...good, links: [{ port: 8081, route: "ftp", open: true }] });
+    await raw("bad mode", { ...good, egress: { ...good.egress, mode: "vpn" } });
+    await raw("bad port 0", { ...good, links: [{ port: 0, route: "ssh", open: true }] });
+    await raw("bad port 70000", { ...good, links: [{ port: 70000, route: "ssh", open: true }] });
+    await raw("duplicate port", { ...good, links: [{ port: 1, route: "ssh", open: true }, { port: 1, route: "relay", open: true }] });
+    await raw("17 links", { ...good, links: Array.from({ length: 17 }, (_, i) => ({ port: 1 + i, route: "ssh", open: true })) });
+    await raw("seq 0", { ...good, seq: 0 });
+    await raw("open not boolean", { ...good, links: [{ port: 8081, route: "ssh", open: "yes" }] });
+    await raw("not JSON", "not json");
+    await raw("over 1024 bytes", { ...good, pad: "p".repeat(1100) });
+    await raw("16 links (allowed)", { ...good, seq: 5_000_001, links: Array.from({ length: 16 }, (_, i) => ({ port: 60000 + i, route: "relay", open: false })) }, { cs: "links-other-cs" });
+    await raw("stopped phone", good, { cs: "links-stop-cs" });
+    await raw("unknown codespace", good, { cs: "no-such-cs" });
+    await raw("other user's phone", { ...good, seq: 5_000_002 }, { cs: "links-other-cs" });
+  },
+  // L9: a runner restart reads seq from disk, so its first push is newer than the last one.
+  async restart() {
+    const file = seqFile(codespace);
+    const a = realRunner(codespace, file);
+    await a.set("sshWait"); await a.set("sshOpen");
+    a.notifier.stop(); log({ note: "runner restart", saved: readFileSync(file, "utf8") });
+    const b = realRunner(codespace, file);
+    await b.set("empty"); b.notifier.stop();
+    log({ final: readFileSync(file, "utf8") });
+  },
+  // L10: network down during three changes. Only the newest goes after it comes back.
+  async network() {
+    const r = realRunner(codespace, seqFile(codespace));
+    await r.set("sshWait");
+    networkDown = true; log({ note: "network down" });
+    for (const name of ["sshOpen", "relayOpen", "relayWait"]) {
+      r.runner.state = STATES[name]!; log({ state: name }); void r.notifier.check(); await sleep(2500);
+    }
+    networkDown = false; log({ note: "network back" });
+    await r.notifier.idle(); r.notifier.stop();
+    log({ final: readFileSync(seqFile(codespace), "utf8") });
+  },
+  // Resend after a send that failed for good (LINKS_RESEND_MS, small here). The state does not change.
+  async resend() {
+    const r = realRunner(codespace, seqFile(codespace), { tickMs: 1000, resendMs: 4000 });
+    networkDown = true; log({ note: "network down for the whole first send" });
+    await r.set("relayWait"); log({ note: "first send gave up" });
+    networkDown = false; log({ note: "network back, state unchanged" });
+    await sleep(7000); await r.notifier.idle();
+    log({ note: "watch 8 s for extra resends" });
+    await sleep(8000); await r.notifier.idle();
+    r.notifier.stop();
+  },
+  // Browser walk on the runner 43 phone: one state each gap.
+  async browser() {
+    const gap = Number(process.argv[4] ?? 8000);
+    const r = realRunner(codespace, seqFile(codespace));
+    for (const name of ["sshWait", "sshOpen", "relayOpen", "relayWait", "removed", "proxyOn", "proxyPaused", "proxyLocked", "direct"]) {
+      await r.set(name); await sleep(gap);
+    }
+    r.notifier.stop();
+  },
+  // L13: a fresh change on the other user's phone (seq from the clock, so it is always newest).
+  async other() { await raw("other user's phone, new", { ...ev(Math.floor(Date.now() / 1000), "sshOpen"), links: [{ port: 4444, route: "ssh", open: true }] }, { cs: "links-other-cs" }); },
+  // One state: set <cs> <state>
+  async set() { const r = realRunner(codespace, seqFile(codespace)); await r.set(process.argv[4]!); r.notifier.stop(); },
+};
+
+if (!scenarios[scenario]) { console.error("scenarios:", Object.keys(scenarios).join(", ")); process.exit(2); }
+const keepAlive = setInterval(() => {}, 1000); // Notifier timers are unref'd; the harness needs this.
+log({ start: true, codespace });
+await scenarios[scenario]();
+log({ end: true }); clearInterval(keepAlive);

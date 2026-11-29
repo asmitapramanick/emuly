@@ -8,7 +8,9 @@ type BrowserAttempt = { owner: Owner; window: Window; expires: number; runId: st
   lastPresence: number; milestones: Set<string> };
 const windows = new WeakMap<Client, ReturnType<typeof createPhoneObservations>>();
 
-/** In-memory presence expires after 75 seconds; it never affects keep-awake policy. */
+/** A browser sends presence every 5 minutes, so each presence step carries a lease of 5.5 minutes.
+ * Presence never affects keep-awake policy. */
+export const PRESENCE_LEASE_MS = 330_000;
 export function phoneObservations(database: Client) {
   let value = windows.get(database);
   if (!value) { value = createPhoneObservations(database); windows.set(database, value); }
@@ -91,7 +93,7 @@ function createPhoneObservations(database: Client) {
       const ts = new Date().toISOString();
       return store.write(a.window.operationId, { stepId: newDiagnosticId(), producer: "browser", producerRunId: a.runId, sequence: ++a.sequence,
         attempt: 1, startedAt: ts, finishedAt: ts, durationMs: r.durationMs, code: r.code, visible: r.visible,
-        outcome: r.code === "direct_path" && r.reason !== "none" ? "failed" : "succeeded", errorCode: r.reason, quality: "observed_interval", ...(r.code === "presence" ? { presenceLeaseMs: 75000 } : {}) });
+        outcome: r.code === "direct_path" && r.reason !== "none" ? "failed" : "succeeded", errorCode: r.reason, quality: "observed_interval", ...(r.code === "presence" ? { presenceLeaseMs: PRESENCE_LEASE_MS } : {}) });
     },
   };
 }

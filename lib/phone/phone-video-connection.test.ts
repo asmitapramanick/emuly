@@ -60,6 +60,11 @@ function browser(t: TestContext, supported = true) {
   replace("EncodedVideoChunk", class { timestamp: number; constructor(chunk: { timestamp: number }) { this.timestamp = chunk.timestamp; } });
   replace("requestAnimationFrame", (callback: FrameRequestCallback) => { animations.set(++animation, callback); return animation; });
   replace("cancelAnimationFrame", (id: number) => animations.delete(id));
+  const beacons: { url: string; type: string; body: Record<string, unknown> }[] = [];
+  replace("navigator", { sendBeacon: (url: string, data: Blob) => {
+    const entry = { url, type: data.type, body: {} as Record<string, unknown> };
+    beacons.push(entry); void data.text().then(text => { entry.body = JSON.parse(text); }); return true;
+  } });
   let ticket: () => Promise<unknown> = async () => ({ ticket: "synthetic", attemptId: "attempt" });
   let failure: { status: number; body: unknown } | undefined;
   replace("fetch", async (url: string, init: RequestInit) => {
@@ -86,7 +91,7 @@ function browser(t: TestContext, supported = true) {
     new Uint8Array(bytes, 17).set([0, 0, 0, 1, 0x67, 0x42, 0x80, 0x1f, 0, 0, 1, 0x68]);
     socket.onmessage?.({ data: bytes });
   }
-  return { start, direct, states, sockets, decoders, requests, document, window, animations, packet,
+  return { start, direct, states, sockets, decoders, requests, beacons, document, window, animations, packet,
     frames: () => frames, saver: () => saver, ticket: (next: typeof ticket) => { ticket = next; },
     fail: (status: number, body: unknown) => { failure = { status, body }; } };
 }
@@ -264,11 +269,49 @@ test("screenshot fallback reports presence without sockets and stops after dispo
   assert.equal(b.sockets.length, 0); assert.equal(b.states.at(-1), "fallback");
   session.reportFallback();
   const before = b.requests.length;
-  t.mock.timers.tick(30000); await setImmediate(); assert.ok(b.requests.length > before);
+  const timing = () => b.requests.filter(request => request.url.endsWith("/timing")).length;
+  const reports = timing();
+  t.mock.timers.tick(299_999); await setImmediate(); assert.equal(timing(), reports, "no presence before 5 minutes");
+  t.mock.timers.tick(1); await setImmediate(); assert.equal(timing(), reports + 1, "presence every 5 minutes");
+  assert.ok(b.requests.length > before);
+  b.window.dispatchEvent(new Event("pagehide")); await setImmediate();
+  assert.equal(b.beacons.length, 1); assert.equal(b.beacons[0].type, "application/json");
+  assert.equal(b.beacons[0].body.reason, "hidden");
   session.dispose(); const after = b.requests.length;
+  b.window.dispatchEvent(new Event("pagehide")); assert.equal(b.beacons.length, 1, "dispose removes the pagehide listener");
   session.reportFallback(); b.document.dispatchEvent(new Event("visibilitychange"));
   t.mock.timers.tick(15 * 60000); await setImmediate();
   assert.equal(b.requests.length, after);
+});
+
+test("a live stream sends presence every 5 minutes, renews its ticket at 15 minutes, and beacons once on page close", async t => {
+  const b = browser(t), session = b.start(); await setImmediate();
+  const ws = b.sockets[0]; ws.onopen?.(); b.packet(ws, 2); b.packet(ws, 1);
+  const presence = () => b.requests.filter(request => request.url.endsWith("/timing")).length;
+  const tickets = () => b.requests.filter(request => request.url.includes("/stream-ticket")).length;
+  const start = presence(); assert.ok(start >= 1, "presence on start"); assert.equal(tickets(), 1);
+  // The server answers each heartbeat, so the watchdog keeps the socket open.
+  const wait = async (ms: number) => {
+    for (let waited = 0; waited < ms; waited += 4999) {
+      t.mock.timers.tick(Math.min(4999, ms - waited));
+      ws.onmessage?.({ data: JSON.stringify({ type: "pong", server: Date.now(), time: Date.now() }) });
+    }
+    await setImmediate();
+  };
+  await wait(299_999); assert.equal(presence(), start, "no presence before 5 minutes");
+  await wait(1); assert.equal(presence(), start + 1);
+  await wait(599_999); assert.equal(presence(), start + 2); assert.equal(tickets(), 1, "no renew before 15 minutes");
+  await wait(1); await setImmediate(); await setImmediate();
+  assert.equal(tickets(), 2, "the ticket renews at 15 minutes on its own timer");
+  assert.equal(presence(), start + 4, "the 15 minute presence plus the renew presence");
+  assert.equal(b.sockets.length, 1, "renew keeps the socket");
+  b.window.dispatchEvent(new Event("pagehide")); await setImmediate();
+  assert.equal(b.beacons.length, 1); assert.equal(b.beacons[0].type, "application/json");
+  assert.match(b.beacons[0].url, /\/timing$/); assert.equal(b.beacons[0].body.reason, "hidden");
+  assert.equal(b.beacons[0].body.code, "presence");
+  session.dispose(); const after = b.requests.length;
+  b.window.dispatchEvent(new Event("pagehide")); assert.equal(b.beacons.length, 1, "dispose removes the pagehide listener");
+  t.mock.timers.tick(30 * 60_000); await setImmediate(); assert.equal(b.requests.length, after, "dispose clears both timers");
 });
 
 test("two decoder failures switch to the screenshot view instead of retrying for ever", async t => {

@@ -35,6 +35,9 @@ test("telemetry admission rejects unknown fields, free text, malformed identifie
     { producer: "private@example.invalid" }, { errorCode: "ghp_synthetic_private_token" },
     { finishedAt: "2025-01-01T00:00:00.000Z", outcome: "failed" }, { outcome: "succeeded" },
   ]) assert.equal(validateStep({ ...record, ...patch }), undefined);
+  // Old steps carry a 75000 lease and new ones 330000; both stay valid, and a longer lease does not.
+  for (const presenceLeaseMs of [75000, 330000]) assert.ok(validateStep({ ...record, presenceLeaseMs }));
+  assert.equal(validateStep({ ...record, presenceLeaseMs: 330001 }), undefined);
 });
 
 test("remote delivery commits a cursor with validated records, deduplicates completion, and cannot overwrite terminal results", async () => {
@@ -118,6 +121,9 @@ test("browser ingestion binds milestones to an owned server attempt and exposes 
     assert.equal((await api(request({ code: "direct_path", reason: "timeout" }), "phone-aaaa")).status, 204);
     const direct = (await f.database.execute({ sql: "SELECT outcome, json_extract(record, '$.errorCode') AS error FROM diagnostic_steps WHERE code = 'direct_path'", args: [] })).rows;
     assert.deepEqual(direct.map(row => [row.outcome, row.error]), [["failed", "timeout"]]);
+    assert.equal((await api(request({ code: "presence", reason: "hidden" }), "phone-aaaa")).status, 204);
+    const lease = (await f.database.execute({ sql: "SELECT json_extract(record, '$.presenceLeaseMs') AS lease FROM diagnostic_steps WHERE code = 'presence'", args: [] })).rows;
+    assert.deepEqual(lease.map(row => row.lease), [330000]);
     assert.equal((await api(new Request("https://app.invalid"), "phone-aaaa")).status, 405);
     await f.store.operation(1, "phone-aaaa", "resume", true);
     assert.equal((await api(request({ code: "first_decoded" }), "phone-aaaa")).status, 400);

@@ -488,4 +488,10 @@ export const MIGRATIONS = [
     operation_id TEXT NOT NULL, seq INTEGER NOT NULL, created_at TEXT NOT NULL, state TEXT NOT NULL, received_at INTEGER NOT NULL);
   ALTER TABLE user_changes ADD COLUMN install_version INTEGER NOT NULL DEFAULT 0;
   `,
+  // The latest links and proxy summary the runner pushed for each phone (lib/phone/links-events.ts).
+  // An applied change raises user_changes.install_version, so the stream sends it with no full render.
+  `
+  CREATE TABLE phone_links_state (phone_id TEXT PRIMARY KEY REFERENCES phones(id) ON DELETE CASCADE, seq INTEGER NOT NULL,
+    body TEXT NOT NULL, updated_at TEXT NOT NULL);
+  `,
 ];

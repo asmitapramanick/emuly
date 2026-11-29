@@ -24,6 +24,7 @@ import { Pill } from "@/components/ui/pill";
 import { streamQuality } from "../../../../../lib/shared/display-settings";
 import { PhoneApps } from "@/components/phone/phone-apps";
 import { installPushOn } from "../../../../../lib/phone/install-view";
+import { linksPushOn } from "../../../../../lib/phone/links-state";
 import { runnerEventsUrl } from "../../../../../lib/phone/runner-events";
 import { HostSpecs } from "@/components/phone/host-specs";
 import { PhoneLinks } from "@/components/phone/phone-links";
@@ -121,7 +122,7 @@ async function StoredPhone({ phone, user, search }: {
             running={tab === "log" ? `Current status: ${status.title}` : undefined} emptyMessage="No activity yet." />}
         </section>
         <HostSpecs rows={[["Screen", devicePreset(phone.device_preset)?.short ?? "Generic"], ...machineRows(phone.machine, phone.cores), ["Idle stop", idleLabel(phone.idle_timeout_min)]]} />
-        <PhoneLinks id={phone.id} running={phone.state === "running"} />
+        <PhoneLinks id={phone.id} running={phone.state === "running"} push={linksPushOn(phone.runner_version, runnerEventsUrl(process.env.EMULY_BASE_URL))} />
         <p className={s.fineprint}><a href="https://docs.github.com/en/codespaces/setting-your-user-preferences/setting-your-timeout-period-for-github-codespaces" target="_blank" rel="noreferrer">GitHub timeout settings</a></p>
       </div>
     </main>

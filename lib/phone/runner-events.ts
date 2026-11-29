@@ -3,6 +3,8 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Client } from "@libsql/client";
 import { finishBoot } from "./boot-finish.ts";
 import { applyInstallEvent, parseInstallEvent, type InstallEvent } from "./install-events.ts";
+import { applyLinksEvent } from "./links-events.ts";
+import { parseLinksEvent } from "./links-state.ts";
 
 /**
  * Runner push events: the runner tells Emuly "boot.ready" or "boot.failed" at once, so the
@@ -69,7 +71,7 @@ export async function handleRunnerEvent(request: Request, deps: RunnerEventDeps)
   try {
     return answer(200, { result: await event.apply(codespace, deps) });
   } catch (error) {
-    // Install state is only a hint, so a failed write answers 503 and the runner retries.
+    // Install and links state are only hints, so a failed write answers 503 and the runner retries.
     if (event.retryable) return answer(503, { error: "unavailable" });
     throw error;
   }
@@ -85,6 +87,11 @@ const EVENT_TYPES: Record<string, { maxBody: number; parse: (value: Record<strin
   "install.state": { maxBody: 4096, parse: value => {
     const event = parseInstallEvent(value);
     return event && { retryable: true, apply: (codespace, deps) => applyInstall(codespace, event, deps) };
+  } },
+  // The links and proxy summary (runner 43+). 16 links fit well under 1 KB.
+  "links.state": { maxBody: 1024, parse: value => {
+    const event = parseLinksEvent(value);
+    return event && { retryable: true, apply: (codespace, deps) => applyLinksEvent(deps.database, codespace, event, (deps.clock ?? Date.now)()) };
   } },
 };
 
