@@ -41,3 +41,24 @@ Both stay inside the 1.5 s and 400 ms read rules. The difference during work (0.
 - A real phone through the Funnel (needs your OK).
 - The `wm size` clear in `recordPhoneAdb` on a real runner. The rule is unit tested.
 - Production is not migrated. It needs `phones.display_size` before this code goes live.
+
+## 6. Real phone (29 Nov 2026, about 12:20 to 12:35 IST)
+
+**Setup:** `phone-bright-fox` (runner 43), a real codespace. The local dev server ran with `EMULY_BASE_URL` set to the Tailscale Funnel URL and `EMULY_DIAGNOSTICS=1`. Real agent calls went to `POST /v1/phones/phone-bright-fox/adb`. The video was live. The Funnel was closed and the phone was stopped after the test.
+
+### Delay: mark shown minus the event row time
+
+| Action | Delay |
+|---|---|
+| Home, first action after the page opened | 1.19 s |
+| Tap after 70 s of quiet (includes the one-time `wm size` runner call) | 1.49 s |
+| Swipe, Back, Typing, Home, Tap during work | 0.12, 0.34, 0.28, 0.25, 0.22 s (mean 0.24 s) |
+
+These numbers include the delay that the overlay adds on purpose, so that each mark lines up with the video.
+
+### Display size
+
+- The first tap filled `phones.display_size = 720x1440` with one runner call. The marks were placed exactly: tap 540, 1200 → 183, 406.7 px on a 244 x 488 px layer.
+- **Bug found and fixed:** after an agent ran `wm size 600x1200`, the column was cleared, but the reader did not read the size again for 60 s. That wait was meant only for a runner that failed. So taps showed as chips for up to 60 s. Fix: the wait is reset after a successful read (`lib/phone/dashboard-events.ts`), with a unit test.
+- After the fix: `wm size 600x1200` → null → the next tap stores `600x1200` → `wm size reset` → null → the next tap stores `720x1440`. All three tap marks landed at the exact centre of the screen.
+- Requests to `/actions`: 0. One `/app/events?phone=` stream for each page view.

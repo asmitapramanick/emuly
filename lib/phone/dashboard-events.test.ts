@@ -257,6 +257,13 @@ test("the display size is read from the runner once, stored, and retried at most
   assert.deepEqual((await next()).display, size);
   assert.equal((await database.execute("SELECT display_size FROM phones")).rows[0]!.display_size, "1080x2400");
 
+  // An agent ran `wm size 600x1200`: the column is cleared, and the next tap reads at once (no 60 s wait).
+  size = { width: 600, height: 1200 };
+  clock.now = 61_000;
+  await database.execute("UPDATE phones SET display_size = NULL");
+  await database.execute(adb(26, tap));
+  assert.deepEqual((await next()).display, size);
+
   const fresh = phoneReader(database, { display: async () => { throw new Error("must not call"); } });
   await fresh.next();
   await database.execute(adb(24, tap));

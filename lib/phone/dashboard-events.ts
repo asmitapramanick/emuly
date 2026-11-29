@@ -94,6 +94,8 @@ export function dashboardEventReader(database: DatabaseQueries, session: Session
     displayTriedAt = now();
     const value = await readDisplay(session.userId, phoneId);
     if (!value) return null;
+    // The 60 s wait is only for a runner that failed. After an agent changes `wm size`, the next tap reads at once.
+    displayTriedAt = -Infinity;
     // display_size is not a dashboard column, so this write raises no version and causes no render.
     // A failed write only costs a runner call on the next stream.
     try {
