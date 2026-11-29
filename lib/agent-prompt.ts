@@ -84,8 +84,8 @@ Keep every message to me at 3 short lines or fewer. Put the next action first.
 ## 3. Do the task
 
 Follow the skill to choose or start a phone, to show it to me, and to fix errors yourself.
-Start, create and phone read replies have \`open_phone\`. When Android is ready, follow its
-\`tell_user\`: offer the scrcpy window first, with only the \`window\` command for my OS, then \`browser_url\`.
+Start replies and the \`wait_for=ready\` reply with \`done: true\` start with \`tell_user\`.
+When Android is ready, show me that text as written. It has both window commands and the browser link.
 The skill lists the critical actions that need my yes. Follow that list exactly.
 
 ## 4. Tell me what you can do

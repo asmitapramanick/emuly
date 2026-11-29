@@ -18,7 +18,7 @@ import type { RecordingAction } from "./phone-link.ts";
 import { notesVtt, type RecordingNote } from "./recording-notes.ts";
 import { runnerUpdateMessage } from "./phone-response.ts";
 import { bootProgress } from "./boot-progress.ts";
-import { browserUrl, openPhone } from "./open-phone.ts";
+import { browserUrl, openPhone, tellUser } from "./open-phone.ts";
 import { checkScreenFirst } from "../agent-help.ts";
 import { phoneNotReady } from "./phone-not-ready.ts";
 import { NOT_HEADING_TO_READY, phoneStage, type PhoneFacts, type PhoneStage } from "./phone-stage.ts";
@@ -238,11 +238,13 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
       const stored = await phone(identity.id, id);
       const done = stored ? alreadyThere(id, operation, phoneStage(stored)) : null;
       // A start reply shows how to open the phone, so an agent with no skill still offers it.
+      // tell_user goes first: agents often cut long replies, and the end gets lost.
       const open = operation === "start" ? { open_phone: openPhone(baseUrl(), id) } : {};
-      if (done) return json({ ...done, ...open });
+      const tell = operation === "start" ? { tell_user: tellUser(baseUrl(), id) } : {};
+      if (done) return json({ ...tell, ...done, ...open });
       if (operation === "stop") await (service.requestStop ?? service.stop)(identity.id, id);
       else await service.start(identity.id, id);
-      return json({ ...changeAccepted(id, operation), ...open }, 202);
+      return json({ ...tell, ...changeAccepted(id, operation), ...open }, 202);
     } catch (error) {
       return fail(identity, error, `The ${operation} request could not be confirmed. Check the phone before retrying.`);
     }
@@ -285,7 +287,9 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
           if (waitFor === null) return json(one);
           const result = waitResult(stored, waitFor);
           if (result.done || result.failed || Date.now() >= deadline || request.signal.aborted) {
-            return json({ ...one, wait: { for: waitFor, ...result, timed_out: !result.done && !result.failed } });
+            // The ready reply is when the agent tells the user, so it repeats tell_user first.
+            const tell = waitFor === "ready" && result.done ? { tell_user: tellUser(baseUrl(), stored.id) } : {};
+            return json({ ...tell, ...one, wait: { for: waitFor, ...result, timed_out: !result.done && !result.failed } });
           }
           await new Promise(resolve => setTimeout(resolve, Math.min(waitStepMs, Math.max(0, deadline - Date.now()))));
         }

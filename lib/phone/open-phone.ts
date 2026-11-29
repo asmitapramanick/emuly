@@ -11,16 +11,34 @@ export function browserUrl(baseUrl: string, id: string) {
   return `${trim(baseUrl)}/app/phones/${encodeURIComponent(id)}`;
 }
 
-export function openPhone(baseUrl: string, id: string) {
+function windowCommands(baseUrl: string, id: string) {
   const base = trim(baseUrl);
   const phone = encodeURIComponent(id);
   return {
+    windows: `powershell -ExecutionPolicy Bypass -c "irm ${base}/open/${phone}.ps1 | iex"`,
+    unix: `curl -fsSL ${base}/open/${phone}.sh | sh`,
+  };
+}
+
+/**
+ * The exact text an agent shows the user, with both ways to open the phone, native window first.
+ * It holds both window commands because the agent's machine is often not the user's machine
+ * (an agent on a Linux VM, a user on Windows), so the agent cannot pick one.
+ * Replies put it first, because agents often cut long replies and the end gets lost.
+ * TODO: ship an `emuly` package with `emuly open <phone>` (Node picks the OS itself), or a
+ * /open/<phone> page that reads the browser's OS. Then this text holds one command or one link.
+ */
+export function tellUser(baseUrl: string, id: string) {
+  const window = windowCommands(baseUrl, id);
+  return `Show the user this text as written. Phone ${id}: `
+    + `1 (recommended) native window, run on your computer. Windows PowerShell: ${window.windows} | macOS/Linux: ${window.unix} `
+    + `2 browser, nothing to install: ${browserUrl(baseUrl, id)}`;
+}
+
+export function openPhone(baseUrl: string, id: string) {
+  return {
+    tell_user: tellUser(baseUrl, id),
     browser_url: browserUrl(baseUrl, id),
-    window: {
-      windows: `powershell -ExecutionPolicy Bypass -c "irm ${base}/open/${phone}.ps1 | iex"`,
-      unix: `curl -fsSL ${base}/open/${phone}.sh | sh`,
-    },
-    tell_user: "When Android is ready, offer both ways to see the phone. 1 (recommended, faster): run the window command for the user's OS "
-      + "on the user's computer. It installs scrcpy if needed and opens the phone. 2: browser_url, nothing to install.",
+    window: windowCommands(baseUrl, id),
   };
 }
