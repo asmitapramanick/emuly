@@ -81,8 +81,8 @@ th{color:var(--mute);font-weight:600}
   <table>
     <tr><th>#</th><th>Fix</th><th>Target</th><th>Status</th></tr>
     <tr><td>1</td><td>Runner pushes install state; the Apps panel drops its <code>/app-events</code> poll (runner 42)</td><td>No runner call every 1.5 s during installs</td><td><span class="tag t-ok">built, PR open</span></td></tr>
-    <tr><td>2</td><td>Merge <code>/actions</code> into <code>/app/events</code>, store <code>wm size</code> in the phone row</td><td>One SSE for each tab</td><td><span class="tag t-no">not done</span></td></tr>
-    <tr><td>3</td><td>Remove the 30 s <code>presence</code>, <code>/links</code> and <code>/proxy</code> polls</td><td>~1,700 calls / 12 h</td><td><span class="tag t-no">not done</span></td></tr>
+    <tr><td>2</td><td>Merge <code>/actions</code> into <code>/app/events</code>, store <code>wm size</code> in the phone row</td><td>One SSE for each tab</td><td><span class="tag t-ok">built, PR open</span></td></tr>
+    <tr><td>3</td><td>Remove the 30 s <code>presence</code>, <code>/links</code> and <code>/proxy</code> polls</td><td>~1,700 calls / 12 h</td><td><span class="tag t-ok">built, PR open</span></td></tr>
     <tr><td>4</td><td>Update the page from SSE data, call <code>router.refresh()</code> only on a state change</td><td>Fewer full renders and GitHub syncs</td><td><span class="tag t-no">not done</span></td></tr>
     <tr><td>5</td><td>Close streams after 5 min with no input</td><td>Idle tabs cost 0</td><td><span class="tag t-part">hidden tabs only</span></td></tr>
     <tr><td>6</td><td>Video and PNG go direct, relay moves to a Cloudflare Worker</td><td>CPU and transfer</td><td><span class="tag t-part">partly done</span></td></tr>
@@ -108,8 +108,32 @@ th{color:var(--mute);font-weight:600}
 </div>
 
 <div class="card">
+  <h2>Fix 3 result: links push and 5 min presence (tested 29 Nov)</h2>
+  <div class="kpis" style="margin-bottom:12px">
+    <div class="kpi"><b>~0.75 h</b><span>CPU saved each month (estimate, 19% of the limit)</span></div>
+    <div class="kpi"><b>0 / 0</b><span><code>/links</code> and <code>/proxy</code> calls in 7 min on a real phone (was 14 + 14)</span></div>
+    <div class="kpi"><b>1.75 s</b><span>push shown in the Links panel on a real phone</span></div>
+  </div>
+  <p class="note">Runner 43 pushes the links and proxy state only when it changes. Presence goes every 5 min with a 330 s lease, so diagnostics stay correct. Runner 42 phones keep the old 30 s poll. Locally, the panel text matched the old poll path in 9 of 9 states.</p>
+</div>
+<div class="card">
+  <h2>Fix 2 result: one live stream for each phone tab (tested 29 Nov)</h2>
+  <div class="kpis" style="margin-bottom:12px">
+    <div class="kpi"><b>~0.2–0.3 h</b><span>CPU saved each month (estimate)</span></div>
+    <div class="kpi"><b>0</b><span><code>/actions</code> streams (was 1 for each open phone tab)</span></div>
+    <div class="kpi"><b>1 call</b><span><code>wm size</code> for each phone, stored (was 1 each 270 s)</span></div>
+  </div>
+  <table>
+    <tr><th>Delay until the agent mark shows</th><th>Before</th><th>After</th></tr>
+    <tr><td>First action after quiet (local)</td><td>1.26 s</td><td>1.08 s</td></tr>
+    <tr><td>Mean during agent work (local)</td><td>0.18 s</td><td>0.23 s</td></tr>
+    <tr><td>Mean during agent work (real phone)</td><td>–</td><td>0.24 s</td></tr>
+  </table>
+  <p class="note" style="margin-top:12px">The phone page reads every 1.5 s while the phone runs, and every 400 ms for 30 s after an agent action, so the user sees the same speed. The real-phone test found one bug (after <code>wm size</code> changed, taps showed as chips for up to 60 s), and it is fixed.</p>
+</div>
+<div class="card">
   <h2>Where the big saving is</h2>
-  <p class="note" style="margin-bottom:0">Fixes 2 to 4 run all the time while a phone tab is open: the <code>/actions</code> stream (a Turso read every 0.4 to 1.5 s), the 30 s polls (<code>presence</code>, <code>/links</code>, <code>/proxy</code>) and the full page renders. In the 12-hour sample, the routes they drive (/app/events, /app/phones/[id], /actions, /links, /timing, /proxy) used about 155 s of the ~233 s total, so they are the next work.</p>
+  <p class="note" style="margin-bottom:0">Fixes 2 and 3 are built. Fix 4 is next. These fixes run all the time while a phone tab is open: the <code>/actions</code> stream (a Turso read every 0.4 to 1.5 s), the 30 s polls (<code>presence</code>, <code>/links</code>, <code>/proxy</code>) and the full page renders. In the 12-hour sample, the routes they drive (/app/events, /app/phones/[id], /actions, /links, /timing, /proxy) used about 155 s of the ~233 s total, so they are the next work.</p>
 </div>
 <p class="note">Vercel bills Active CPU only while code runs. Waiting for Turso or the codespace is free. Memory is billed for the whole function life.</p>
 </main>
