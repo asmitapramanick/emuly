@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createClient } from "../data/async-database.ts";
 import { migrateHosted } from "../data/hosted-migrations.ts";
-import { apiUsageReport, authOf, clientOf, createApiUsage, routeTemplate } from "./api-usage.ts";
+import { apiUsageReport, createApiUsage } from "./api-usage.ts";
 
 const PHONE = "phone-private-otter", KEY = "Bearer emk_private_secret";
 
@@ -12,23 +12,35 @@ async function fixture() {
   return { database, usage: createApiUsage(() => database) };
 }
 
-test("paths become route templates, never real ids", () => {
-  assert.equal(routeTemplate("POST", `/v1/phones/${PHONE}/adb`), "POST /v1/phones/{id}/adb");
-  assert.equal(routeTemplate("GET", `/v1/phones/${PHONE}/recording/grid`), "GET /v1/phones/{id}/recording/{status|file|grid|notes}");
-  assert.equal(routeTemplate("GET", "/v1/phones"), "GET /v1/phones");
-  assert.equal(routeTemplate("GET", `/v1/nope/${PHONE}`), "GET unknown");
+/** Records one call and returns the stored row's route, client, client_version and auth. */
+async function rowOf(method: string, pathname: string, headers: Record<string, string> = {}) {
+  const { database, usage } = await fixture();
+  try {
+    usage.record({ method, pathname, headers: new Headers(headers), status: 200, durationMs: 1 });
+    await usage.settled();
+    const row = (await database.execute("SELECT route, client, client_version, auth FROM diagnostic_api")).rows[0]!;
+    return { route: row.route, client: row.client, version: row.client_version, auth: row.auth };
+  } finally { database.close(); }
+}
+
+test("stored rows hold route templates, never real ids", async () => {
+  assert.equal((await rowOf("POST", `/v1/phones/${PHONE}/adb`)).route, "POST /v1/phones/{id}/adb");
+  assert.equal((await rowOf("GET", `/v1/phones/${PHONE}/recording/grid`)).route, "GET /v1/phones/{id}/recording/{status|file|grid|notes}");
+  assert.equal((await rowOf("GET", "/v1/phones")).route, "GET /v1/phones");
+  assert.equal((await rowOf("GET", `/v1/nope/${PHONE}`)).route, "GET unknown");
 });
 
-test("client and auth come from headers only", () => {
-  assert.deepEqual(clientOf(new Headers({ "x-emuly-client": "cli" })), { client: "cli", version: "unknown" });
-  assert.deepEqual(clientOf(new Headers({ "x-emuly-client": "cli/ab12cd3" })), { client: "cli", version: "ab12cd3" });
-  assert.deepEqual(clientOf(new Headers({ "x-emuly-client": "cli/not-hex" })), { client: "cli", version: "unknown" });
-  assert.deepEqual(clientOf(new Headers({ "x-emuly-skill": "2026-11-25.2" })), { client: "skill", version: "2026-11-25.2" });
-  assert.deepEqual(clientOf(new Headers({ "x-emuly-skill": "private text" })), { client: "skill", version: "unknown" });
-  assert.equal(clientOf(new Headers({ "user-agent": "curl/8.4.0" })).client, "curl");
-  assert.equal(authOf(new Headers({ authorization: KEY })), "agent_key");
-  assert.equal(authOf(new Headers({ cookie: "__Host-emuly_session=abc" })), "session");
-  assert.equal(authOf(new Headers()), "none");
+test("stored client and auth come from headers only", async () => {
+  const client = async (headers: Record<string, string>) => { const r = await rowOf("GET", "/v1/me", headers); return [r.client, r.version]; };
+  assert.deepEqual(await client({ "x-emuly-client": "cli" }), ["cli", "unknown"]);
+  assert.deepEqual(await client({ "x-emuly-client": "cli/ab12cd3" }), ["cli", "ab12cd3"]);
+  assert.deepEqual(await client({ "x-emuly-client": "cli/not-hex" }), ["cli", "unknown"]);
+  assert.deepEqual(await client({ "x-emuly-skill": "2026-11-25.2" }), ["skill", "2026-11-25.2"]);
+  assert.deepEqual(await client({ "x-emuly-skill": "private text" }), ["skill", "unknown"]);
+  assert.equal((await rowOf("GET", "/v1/me", { "user-agent": "curl/8.4.0" })).client, "curl");
+  assert.equal((await rowOf("GET", "/v1/me", { authorization: KEY })).auth, "agent_key");
+  assert.equal((await rowOf("GET", "/v1/me", { cookie: "__Host-emuly_session=abc" })).auth, "session");
+  assert.equal((await rowOf("GET", "/v1/me")).auth, "none");
 });
 
 test("counts are anonymous: no id, key, path or time of day is stored", async () => {

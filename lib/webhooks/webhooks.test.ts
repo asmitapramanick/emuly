@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { openDatabase } from "../data/database.ts";
 import { seal, open, contexts } from "../auth/crypto-core.ts";
 import { createWebhookService } from "./webhooks.ts";
-import { createWebhookOutbox, WEBHOOK_TIMEOUT_MS } from "./webhook-outbox.ts";
+import { createWebhookOutbox } from "./webhook-outbox.ts";
 import { createWebhookApi } from "./webhook-api.ts";
 import { signWebhook, verifyWebhook, webhookTarget, type ResolveHost, type SendWebhook } from "./webhook-security.ts";
 import { createStatePoller } from "../phone/poller.ts";
@@ -75,7 +75,11 @@ test("SSRF refuses private literals, private/mixed DNS answers and HTTP except c
     [{ address: "93.184.216.34", family: 4 }, { address: "::1", family: 6 }], []]) {
     await assert.rejects(webhookTarget("https://receiver.example", "https://app.example", async () => answers));
   }
-  for (const url of ["http://receiver.example", "ftp://receiver.example", "https://user:password@receiver.example", "https://receiver.example/#fragment",
+  for (const [value, message] of [["ftp://example.com/h", /cannot use ftp:/], ["http://example.com/h", /^Use HTTPS/]] as const) {
+    await assert.rejects(webhookTarget(value, "https://emuly.dev", publicDns),
+      (error: Error & { field?: string }) => message.test(error.message) && error.field === "url", "the error names the url field");
+  }
+  for (const url of ["https://user:password@receiver.example", "https://receiver.example/#fragment",
     "http://localhost", "https://localhost"]) await assert.rejects(webhookTarget(url, "https://app.example", async () => [{ address: "127.0.0.1", family: 4 }]));
   const localDns: ResolveHost = async () => [{ address: "127.0.0.1", family: 4 }];
   assert.equal((await webhookTarget("http://localhost:9999/hook", "http://localhost:4321", localDns)).url.port, "9999");
@@ -455,14 +459,3 @@ test("delete removes delivery rows, disable cancels pending ones, and finished r
   } finally { await f.close(); }
 });
 
-test("a webhook delivery gets 10 s by default", () => {
-  assert.equal(WEBHOOK_TIMEOUT_MS, 10_000);
-});
-
-test("a webhook URL error names the url field and says what is wrong with the scheme", async () => {
-  const resolve: ResolveHost = async () => [{ address: "93.184.216.34", family: 4 }];
-  for (const [value, message] of [["ftp://example.com/h", /cannot use ftp:/], ["http://example.com/h", /^Use HTTPS/]] as const) {
-    await assert.rejects(webhookTarget(value, "https://emuly.dev", resolve),
-      (error: Error & { field?: string }) => message.test(error.message) && error.field === "url");
-  }
-});

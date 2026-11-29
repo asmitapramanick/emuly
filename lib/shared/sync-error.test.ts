@@ -9,25 +9,13 @@ test("sync maps expired GitHub sign-in to reconnect", () => {
   });
 });
 
-test("sync maps payment status and quota messages to GitHub billing", () => {
-  for (const [status, message] of [[402, "Payment required"], [403, "QUOTA exhausted"],
-    [422, "Billing unavailable"], [403, "Spending limit exceeded"]] as const) {
-    assert.deepEqual(syncError(new GitHubError(message, status)), {
-      kind: "quota", message: "Your Codespaces hours or spending limit ran out.",
-    });
-  }
-});
-
-test("sync maps rate limits to busy and preserves the delay or defaults to one minute", () => {
-  for (const error of [new GitHubError("Slow down", 429), new GitHubError("Rate limit exceeded", 403),
-    new GitHubError("Forbidden", 403, undefined, true)]) {
-    assert.deepEqual(syncError(error), { kind: "busy", message: "GitHub is busy.", retryAfter: 60 });
-  }
-  for (const seconds of [0, 15, 120]) {
-    assert.deepEqual(syncError(new GitHubError("Forbidden", 403, seconds)), {
-      kind: "busy", message: "GitHub is busy.", retryAfter: seconds > 0 ? seconds : 60,
-    });
-  }
+test("sync maps billing to quota and rate limits to busy, with the delay or one minute", () => {
+  // lib/github/github-reason.test.ts owns which errors count as billing or busy.
+  assert.deepEqual(syncError(new GitHubError("Payment required", 402)), {
+    kind: "quota", message: "Your Codespaces hours or spending limit ran out.",
+  });
+  assert.deepEqual(syncError(new GitHubError("Slow down", 429)), { kind: "busy", message: "GitHub is busy.", retryAfter: 60 });
+  assert.deepEqual(syncError(new GitHubError("Forbidden", 403, 15)), { kind: "busy", message: "GitHub is busy.", retryAfter: 15 });
 });
 
 test("sync shortens and redacts other GitHub errors and keeps the non-GitHub fallback", () => {

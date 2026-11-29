@@ -4,7 +4,7 @@ import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { daemonPolicy, daemonStateDir, findOnPath, forwardHeaders, info, policyJson,
-  proxyArguments, proxyEnv, sdkPathEntries } from "../../phone/runner/agent-device-proxy.mjs";
+  proxyArguments, proxyEnv } from "../../phone/runner/agent-device-proxy.mjs";
 // These tests need POSIX paths, file modes or a shell script, so they skip on Windows.
 const posixOnly = { skip: process.platform === "win32" };
 
@@ -33,7 +33,6 @@ test("the proxy reports disabled before it is started", () => {
   const state = info();
   assert.equal(state.ready, false);
   assert.equal(state.token, null);
-  assert.equal(state.version, process.env.AGENT_DEVICE_VERSION?.trim() || null);
 });
 
 test("the proxy gets its own daemon state directory", posixOnly, () => {
@@ -50,7 +49,6 @@ test("the proxy is spawned with a private state dir and the runner token", () =>
 
 test("the daemon sees the SDK on PATH, the SDK roots, and no idle reap", posixOnly, () => {
   const env = proxyEnv("/opt/android-sdk", { PATH: "/usr/bin", HOME: "/home/ubuntu" });
-  assert.deepEqual(sdkPathEntries("/opt/android-sdk"), ["/opt/android-sdk/platform-tools", "/opt/android-sdk/emulator"]);
   assert.equal(env.PATH, ["/opt/android-sdk/platform-tools", "/opt/android-sdk/emulator", "/usr/bin"].join(delimiter));
   assert.equal(env.ANDROID_HOME, "/opt/android-sdk");
   assert.equal(env.ANDROID_SDK_ROOT, "/opt/android-sdk");

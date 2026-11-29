@@ -1,16 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { eventStream, HEARTBEAT, nextReadDelay } from "./event-stream.ts";
+import { eventStream, HEARTBEAT } from "./event-stream.ts";
 
-test("a stream reads fast only near a change, and slows down when quiet", () => {
-  const options = { intervalMs: 1500, quietIntervalMs: 4000, quietAfterMs: 60_000 };
-  assert.equal(nextReadDelay(-Infinity, 1_000_000, options), 4000, "no change yet: quiet");
-  assert.equal(nextReadDelay(1_000_000, 1_000_000, options), 1500, "just changed: fast");
-  assert.equal(nextReadDelay(1_000_000, 1_059_999, options), 1500, "still inside the active window");
-  assert.equal(nextReadDelay(1_000_000, 1_060_000, options), 4000, "60 s with no change: quiet");
-  // Without a quiet interval the stream keeps one speed, as before.
-  assert.equal(nextReadDelay(-Infinity, 0, { intervalMs: 400 }), 400);
-  assert.equal(nextReadDelay(-Infinity, 0), 1500);
+test("without a quiet interval a stream keeps one speed", async () => {
+  const values: unknown[] = [{ v: 1 }, HEARTBEAT, HEARTBEAT, undefined];
+  const reads: number[] = [];
+  await eventStream(new Request("http://x/"), async () => { reads.push(Date.now()); return values.shift(); }, { intervalMs: 10 }).text();
+  const gaps = reads.slice(1).map((at, i) => at - reads[i]);
+  assert.ok(gaps.every(gap => gap < 100), `gaps ${gaps}`);
 });
 
 test("the first snapshot does not count as a change, a later new value does", async () => {

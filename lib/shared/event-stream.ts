@@ -14,7 +14,7 @@ export type EventStreamOptions = {
  * tabs see no change for minutes. So a stream reads fast only near a change. The first snapshot
  * is not a change: a new connection (each 270 s rotation) starts quiet.
  */
-export function nextReadDelay(lastChangeAt: number, now: number, options: EventStreamOptions = {}) {
+function nextReadDelay(lastChangeAt: number, now: number, options: EventStreamOptions = {}) {
   const fast = options.intervalMs ?? 1500;
   const quiet = options.quietIntervalMs ?? fast;
   return now - lastChangeAt < (options.quietAfterMs ?? 60_000) ? fast : quiet;

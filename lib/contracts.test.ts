@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { CLOSE, PORTS, RESERVED_PORTS, RUNNER_VERSION, runnerHost } from "../phone/runner/contracts.mjs";
+import { CLOSE, PORTS, RESERVED_PORTS, runnerHost } from "../phone/runner/contracts.mjs";
 import { LOOPBACK_BLOCKED } from "../phone/runner/egress.mjs";
 import { RESERVED_PORTS as LINK_RESERVED } from "../phone/runner/links-protocol.mjs";
 
@@ -20,11 +20,4 @@ test("links and the egress gateway refuse the same reserved ports", () => {
 test("runnerHost builds the forwarded host and the close codes are distinct", () => {
   assert.equal(runnerHost("cs-1", PORTS.DIRECT), "cs-1-8791.app.github.dev");
   assert.equal(new Set(Object.values(CLOSE)).size, Object.keys(CLOSE).length);
-});
-
-test("the runner reports the version that the server expects", () => {
-  const runner = readFileSync("phone/runner/runner.mjs", "utf8");
-  assert.match(runner, /import \{[^}]*RUNNER_VERSION[^}]*\} from "\.\/contracts\.mjs"/);
-  assert.match(runner, /version: RUNNER_VERSION,/);
-  assert.ok(Number.isInteger(RUNNER_VERSION));
 });

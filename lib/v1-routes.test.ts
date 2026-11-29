@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { nearRoutes, routeMethods, unknownRouteBody, v1Refusal, V1_ROUTES } from "./v1-routes.ts";
+import { unknownRouteBody, v1Refusal, V1_ROUTES } from "./v1-routes.ts";
 
 function routeFiles(dir: string): string[] {
   return readdirSync(dir).flatMap(name => {
@@ -26,20 +26,22 @@ test("the route list covers every method that each app/v1 route file exports", (
 });
 
 test("a wrong path names the nearest real routes", () => {
-  assert.equal(nearRoutes("/v1/phones/phone-a1b2/screenshoot")[0], "GET /v1/phones/{id}/screenshot");
-  assert.equal(nearRoutes("/v1/phone")[0].split(" ")[1], "/v1/phones");
-  assert.ok(nearRoutes("/v1/phones/phone-a1b2/adb/uplod").includes("POST /v1/phones/{id}/adb/upload"));
+  const near = (path: string) => unknownRouteBody("GET", path).near;
+  assert.equal(near("/v1/phones/phone-a1b2/screenshoot")[0], "GET /v1/phones/{id}/screenshot");
+  assert.equal(near("/v1/phone")[0].split(" ")[1], "/v1/phones");
+  assert.ok(near("/v1/phones/phone-a1b2/adb/uplod").includes("POST /v1/phones/{id}/adb/upload"));
   const body = unknownRouteBody("POST", "/v1/nope");
   assert.equal(body.error, "not_found");
   assert.equal(body.routes, V1_ROUTES);
 });
 
-test("routeMethods matches ids and fixed choices from V1_ROUTES", () => {
-  assert.deepEqual(routeMethods("/v1/me"), ["GET"]);
-  assert.deepEqual(routeMethods("/v1/phones/phone-a").sort(), ["DELETE", "GET"]);
-  assert.deepEqual(routeMethods("/v1/phones/phone-a/recording/stop"), ["POST"]);
-  assert.deepEqual(routeMethods("/v1/phones/phone-a/recording/notes"), ["GET"]);
-  assert.deepEqual(routeMethods("/v1/phones/phone-a/agent-device-proxy/x"), []);
+test("a wrong method gets the methods that V1_ROUTES lists, with ids and fixed choices matched", () => {
+  const allowed = (path: string) => (v1Refusal("PATCH", path)?.body as { allowed?: string[] } | undefined)?.allowed?.sort();
+  assert.deepEqual(allowed("/v1/me"), ["GET"]);
+  assert.deepEqual(allowed("/v1/phones/phone-a"), ["DELETE", "GET"]);
+  assert.deepEqual(allowed("/v1/phones/phone-a/recording/stop"), ["POST"]);
+  assert.deepEqual(allowed("/v1/phones/phone-a/recording/notes"), ["GET"]);
+  assert.equal(allowed("/v1/phones/phone-a/agent-device-proxy/x"), undefined, "a catch-all path is not refused");
 });
 
 test("v1Refusal answers JSON where Next would send HTML or an empty body, and nothing else", () => {

@@ -6,7 +6,7 @@ export type RecordingNote = { t_s: number; text: string };
 const DEFAULT_CUE_S = 3;
 
 /** 61.5 -> "00:01:01.500" */
-export function vttTime(seconds: number) {
+function vttTime(seconds: number) {
   const ms = Math.max(0, Math.round(seconds * 1000));
   const pad = (value: number, size = 2) => String(value).padStart(size, "0");
   return `${pad(Math.floor(ms / 3_600_000))}:${pad(Math.floor(ms / 60_000) % 60)}:${pad(Math.floor(ms / 1000) % 60)}.${pad(ms % 1000, 3)}`;

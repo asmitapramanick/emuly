@@ -36,7 +36,7 @@ function distance(a: string, b: string): number {
 }
 
 /** The routes nearest to a wrong path. Segments after a known parent count as ids. */
-export function nearRoutes(path: string, limit = 5): string[] {
+function nearRoutes(path: string, limit = 5): string[] {
   const asked = path.split("?")[0].replace(/\/+$/, "").split("/");
   const score = (route: string) => {
     const known = route.split(" ")[1].split("/");
@@ -62,7 +62,7 @@ function segmentMatches(pattern: string, part: string): boolean {
 }
 
 /** Pure: the methods that V1_ROUTES lists for a path. Empty means no listed route has this path. */
-export function routeMethods(path: string): string[] {
+function routeMethods(path: string): string[] {
   const asked = path.replace(/\/+$/, "").split("/");
   const methods = V1_ROUTES.filter(route => {
     const known = route.split(" ")[1].split("/");

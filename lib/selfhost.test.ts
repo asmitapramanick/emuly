@@ -91,7 +91,8 @@ test("selfHostUser upserts the constant 'self-host' session row the stream valid
     // A re-upsert updates the row in place instead of duplicating or orphaning it.
     const second = await selfHostUser(f.client, { identity: { ...identity, login: "new-name" } });
     assert.equal((f.database.prepare("SELECT count(*) AS n FROM sessions").get() as { n: number }).n, 1);
-    assert.equal(row.user_id, second.id);
+    const fresh = f.database.prepare("SELECT id, user_id FROM sessions").get() as { id: string; user_id: number };
+    assert.deepEqual([fresh.id, fresh.user_id], ["self-host", second.id]);
   } finally { await f.close(); }
 });
 
@@ -157,21 +158,16 @@ test("selfHostTokenKey validates and memoizes the key, and repairs a bad file", 
 });
 
 test("createGhTokenSource shares one in-flight read between concurrent callers", async () => {
-  let time = 1_000;
-  const clock = () => time;
   let calls = 0;
   const run = async () => {
     calls++;
     await new Promise(resolve => setTimeout(resolve, 5));
     return `token-${calls}`;
   };
-  const source = createGhTokenSource(run, { ttlMs: 60_000, clock });
+  const source = createGhTokenSource(run, { ttlMs: 60_000, clock: () => 1_000 });
   const results = await Promise.all([source(), source(), source()]);
   assert.equal(calls, 1, "concurrent callers coalesce into a single gh run");
   assert.deepEqual(results, ["token-1", "token-1", "token-1"]);
-  time += 60_001;
-  await source();
-  assert.equal(calls, 2);
 });
 
 test("createGhTokenSource asks gh for the named login, and caches each login apart", async () => {

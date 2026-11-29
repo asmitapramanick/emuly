@@ -40,6 +40,9 @@ test("typed text is reported as a bare action and never retains its payload", ()
   assert.equal(action !== null && "text" in action, false);
   assert.equal(JSON.stringify(action).includes("secret"), false);
   assert.equal(parseAdbAction(["shell", "input", "text"]), null);
+  const meta = adbEventMeta(["shell", "input", "text", "hello%sworld"], 0)!;
+  assert.deepEqual(JSON.parse(meta), { action: { type: "text" } });
+  assert.equal(meta.includes("hello"), false, "event meta never stores typed text");
 });
 
 test("a single joined shell string is split on whitespace", () => {
@@ -56,24 +59,25 @@ test("installs and screenshots become labelled commands", () => {
   assert.deepEqual(parseAdbAction(["exec-out", "screencap", "-p"]), { type: "command", label: "Taking screenshot" });
 });
 
-test("event meta carries the action only, merged with the agent key", () => {
-  assert.deepEqual(JSON.parse(adbEventMeta(["shell", "input", "tap", "540", "1200"], 0)!),
-    { action: { type: "tap", x: 540, y: 1200 } });
-  assert.deepEqual(JSON.parse(adbEventMeta(["shell", "input", "tap", "540", "1200"], 0, 7)!),
-    { agent_key_id: 7, action: { type: "tap", x: 540, y: 1200 } });
-  assert.deepEqual(JSON.parse(adbEventMeta(["shell", "dumpsys", "battery"], 0, 7)!), { agent_key_id: 7 });
-  assert.equal(adbEventMeta(["shell", "dumpsys", "battery"], 0), null);
-});
-
-test("failed adb calls keep attribution but never claim an action", () => {
-  assert.equal(adbEventMeta(["shell", "input", "tap", "540", "1200"], 1), null);
-  assert.deepEqual(JSON.parse(adbEventMeta(["shell", "input", "tap", "540", "1200"], 1, 7)!), { agent_key_id: 7 });
-});
-
-test("event meta never stores typed text", () => {
-  const meta = adbEventMeta(["shell", "input", "text", "hello%sworld"], 0)!;
-  assert.deepEqual(JSON.parse(meta), { action: { type: "text" } });
-  assert.equal(meta.includes("hello"), false);
+test("event meta keeps the action only on success, with the agent key and note", () => {
+  const tap = ["shell", "input", "tap", "540", "1200"];
+  const battery = ["shell", "dumpsys", "battery"];
+  const cases: [string[], number, number | undefined, string | null | undefined, unknown][] = [
+    [tap, 0, undefined, undefined, { action: { type: "tap", x: 540, y: 1200 } }],
+    [tap, 0, 7, undefined, { agent_key_id: 7, action: { type: "tap", x: 540, y: 1200 } }],
+    [tap, 0, 7, "Tap Save", { agent_key_id: 7, action: { type: "tap", x: 540, y: 1200 }, note: "Tap Save" }],
+    [battery, 0, 7, undefined, { agent_key_id: 7 }],
+    [battery, 0, undefined, "Read the battery", { note: "Read the battery" }],
+    [battery, 0, undefined, undefined, null],
+    [battery, 0, undefined, null, null],
+    // A failed call keeps attribution but never claims an action.
+    [tap, 1, undefined, undefined, null],
+    [tap, 1, 7, undefined, { agent_key_id: 7 }],
+  ];
+  for (const [args, exit, key, note, want] of cases) {
+    const meta = adbEventMeta(args, exit, key, note);
+    assert.deepEqual(meta === null ? null : JSON.parse(meta), want, JSON.stringify([args, exit, key, note]));
+  }
 });
 
 test("wm size prefers an override over the physical panel", () => {
@@ -97,13 +101,6 @@ test("unrelated adb commands are not agent actions", () => {
   for (const args of [[], ["shell"], ["shell", "dumpsys", "battery"], ["logcat", "-d"],
     ["exec-out", "cat", "/sdcard/x.png"], ["uninstall", "com.example.app"], ["get-state"], ["push", "@file0", "/sdcard/x"]])
     assert.equal(parseAdbAction(args), null, args.join(" "));
-});
-
-test("the agent note goes into meta, even with no action", () => {
-  assert.deepEqual(JSON.parse(adbEventMeta(["shell", "dumpsys", "battery"], 0, undefined, "Read the battery")!), { note: "Read the battery" });
-  assert.deepEqual(JSON.parse(adbEventMeta(["shell", "input", "tap", "1", "2"], 0, 7, "Tap Save")!),
-    { agent_key_id: 7, action: { type: "tap", x: 1, y: 2 }, note: "Tap Save" });
-  assert.equal(adbEventMeta(["shell", "dumpsys", "battery"], 0, undefined, null), null);
 });
 
 test("adbCommandLabel keeps command names and never an argument value", () => {

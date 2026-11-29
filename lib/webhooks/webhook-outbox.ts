@@ -11,7 +11,7 @@ const FAILURE_WINDOW = 3 * 86_400_000;
 export const DELIVERY_RETENTION_MS = 30 * 86_400_000;
 const PRUNE_EVERY_MS = 3_600_000;
 /** A delivery, DNS included, is aborted after this long. */
-export const WEBHOOK_TIMEOUT_MS = 10_000;
+const WEBHOOK_TIMEOUT_MS = 10_000;
 
 export function createWebhookOutbox({ database, decrypt, baseUrl, resolve, send = sendWebhook, clock = Date.now, timeoutMs = WEBHOOK_TIMEOUT_MS }: {
   database: Client; decrypt: (cipher: Uint8Array, context: string) => string; baseUrl: string;

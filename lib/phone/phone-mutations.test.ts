@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDatabase } from "../data/database.ts";
 import { createGitHubClient, GitHubError, PHONE_MACHINE, type Codespace } from "../github/github.ts";
-import { createPhoneService, PhoneInputError, UNCONFIRMED_CREATION_EXPIRY_MS, USER_LOCK_WAIT_MS } from "./phone-mutations.ts";
+import { createPhoneService, PhoneInputError, UNCONFIRMED_CREATION_EXPIRY_MS } from "./phone-mutations.ts";
 import { RateLimitError } from "../data/rate-limit.ts";
 import { updateSettings, userSettings } from "../data/settings.ts";
 import { readUsage, saveAllowance } from "../data/usage.ts";
@@ -1155,8 +1155,4 @@ test("the per-phone lease lets only one server instance change a phone, and an e
     assert.ok(lock, "an expired lease can be taken again");
     await lock!.release();
   } finally { await f.close(); }
-});
-
-test("user actions wait 20 s for the phone lock by default", () => {
-  assert.equal(USER_LOCK_WAIT_MS, 20_000);
 });

@@ -77,7 +77,7 @@ export function daemonStateDir(home = homedir()) {
 }
 
 /** SDK directories the daemon must find on PATH: adb and the emulator console binary. */
-export function sdkPathEntries(sdk) {
+function sdkPathEntries(sdk) {
   return [join(sdk, "platform-tools"), join(sdk, "emulator")];
 }
 

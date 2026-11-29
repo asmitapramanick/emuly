@@ -40,14 +40,14 @@ const templates = V1_ROUTES.map(route => {
 });
 
 /** The route template for a request, or "unknown". Never the real path, which holds ids. */
-export function routeTemplate(method: string, pathname: string): string {
+function routeTemplate(method: string, pathname: string): string {
   const upper = method.toUpperCase();
   const match = templates.find(t => (t.method === upper || (upper === "HEAD" && t.method === "GET")) && t.pattern.test(pathname));
   return match ? match.route : `${upper} unknown`;
 }
 
 /** The kind of client, from headers only. The CLI sends X-Emuly-Client, the skill sends X-Emuly-Skill. */
-export function clientOf(headers: Headers): { client: typeof apiClients[number]; version: string } {
+function clientOf(headers: Headers): { client: typeof apiClients[number]; version: string } {
   const skill = headers.get("x-emuly-skill"), cli = headers.get("x-emuly-client");
   // The CLI sends cli/<first 7 hex of its own SHA-256>, the same hash it uses to update itself.
   if (cli?.startsWith("cli")) return { client: "cli", version: /^cli\/([a-f0-9]{7})$/.exec(cli)?.[1] ?? "unknown" };
@@ -61,7 +61,7 @@ export function clientOf(headers: Headers): { client: typeof apiClients[number];
   return { client: "other", version: "unknown" };
 }
 
-export function authOf(headers: Headers): typeof apiAuth[number] {
+function authOf(headers: Headers): typeof apiAuth[number] {
   if (/^Bearer\s+\S/i.test(headers.get("authorization") ?? "")) return "agent_key";
   return /(^|;\s*)(__Host-)?emuly_session=/.test(headers.get("cookie") ?? "") ? "session" : "none";
 }

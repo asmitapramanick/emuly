@@ -607,12 +607,33 @@ test("agent commands give the runner helpers the codespace of the phone row they
   assert.equal(reads, 5, "one phone read for each command");
 });
 
-test("each runner helper skips its own phone read when it gets the codespace", () => {
-  const source = readFileSync("lib/phone/phone-runner.ts", "utf8");
-  assert.match(source, /export async function runnerRequest\([^)]*known\?: string\) \{\s+if \(known\) return links\(\)\.request/);
-  assert.match(source, /export async function runnerAdb\([^)]*known\?: string\) \{\s+const codespaceName = known \?\? await readyCodespace/);
-  assert.match(source, /export async function runnerRecording\([^)]*known\?: string\) \{\s+if \(known\) return links\(\)\.recording/);
-  assert.match(source, /export async function runnerAgentDevice\([^)]*known\?: string\) \{\s+const codespaceName = known \?\? await readyCodespace/);
+test("each runner helper skips its own phone read when it gets the codespace", async () => {
+  const sqls: string[] = [];
+  const seen: string[] = [];
+  const g = globalThis as Record<string, unknown>;
+  const saved = { db: g.__emulyAsyncDb, links: g.__emulyLinks, version: g.__emulyLinksVersion, activity: g.__emulyActivity };
+  g.__emulyAsyncDb = { execute: async (query: { sql: string }) => { sqls.push(query.sql); return { rows: [] }; } };
+  const reply = (codespaceName: string) => { seen.push(codespaceName); return Response.json({ ready: false }); };
+  g.__emulyLinksVersion = 10;
+  g.__emulyLinks = { request: async (t: { codespaceName: string }) => reply(t.codespaceName),
+    adb: async (t: { codespaceName: string }) => reply(t.codespaceName),
+    recording: async (t: { codespaceName: string }) => reply(t.codespaceName) };
+  g.__emulyActivity = { mark: () => {} };
+  try {
+    const { runnerRequest, runnerAdb, runnerRecording, runnerAgentDevice } = await import("./phone-runner.ts");
+    await runnerRequest(7, "phone-aaaa", "/screenshot" as never, undefined, undefined, "cs-known");
+    await runnerAdb(7, "phone-aaaa", { args: ["shell", "id"], timeout_s: 30 }, "cs-known");
+    await runnerRecording(7, "phone-aaaa", "status" as never, undefined, "cs-known");
+    await runnerAgentDevice(7, "phone-aaaa", "cs-known");
+    assert.deepEqual(seen, ["cs-known", "cs-known", "cs-known", "cs-known"]);
+    assert.ok(sqls.every(sql => !/SELECT/.test(sql)), "no helper reads the phone row again");
+  } finally {
+    Object.assign(g, { __emulyAsyncDb: saved.db, __emulyLinks: saved.links, __emulyLinksVersion: saved.version, __emulyActivity: saved.activity });
+  }
+});
+
+test("the screenshot and ui wiring passes the codespace on to runnerRequest", () => {
+  // lib/api.ts imports all of Next's dependencies, so this one stays a source check.
   const wiring = readFileSync("lib/api.ts", "utf8");
   assert.match(wiring, /screenshot: \(userId, id, scale, codespaceName\) => runnerRequest\([^\n]*, codespaceName\)/);
   assert.match(wiring, /ui: \(userId, id, all, codespaceName\) => runnerRequest\([^\n]*, codespaceName\)/);

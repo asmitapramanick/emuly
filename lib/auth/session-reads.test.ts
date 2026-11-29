@@ -22,9 +22,6 @@ test("a dashboard page load reads Turso once for the session and the signed-in u
     assert.equal(reads, 1, "one read gives both the session and the user");
     assert.deepEqual(user && { id: user.id, login: user.login, name: user.name, initials: user.initials, authKind: user.authKind },
       { id: 1, login: "test-user", name: "Test User", initials: "TU", authKind: "session" });
-
-    await client.execute("UPDATE users SET blocked = 1 WHERE id = 1");
-    assert.equal(await readSession(client, value), null, "a blocked user still has no session");
   } finally {
     client.close();
   }

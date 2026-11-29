@@ -129,3 +129,20 @@ test("agent deletions keep the phone name and agent key name after the phone is 
     assert.equal(rows[0]!.deleted_at, new Date(NOW).toISOString());
   } finally { client.close(); }
 });
+
+test("another user's token cannot claim or deny a delete request and leaves it pending", async () => {
+  const { client, keyId } = await fixture();
+  try {
+    await client.execute(`INSERT INTO users (id, github_id, login, token_cipher, token_scopes, created_at, last_seen_at)
+      VALUES (2, 456, 'other-user', X'00', 'codespace', '2026-01-01', '2026-01-01')`);
+    const created = await createPhoneDeleteRequest(client, { userId: 1, phoneId: "phone-quiet-falcon", agentKeyId: keyId }, NOW);
+    const claim = await claimPhoneDeleteRequest(client, created.token, 2, NOW + 1000);
+    assert.deepEqual(claim, { status: "invalid", claimed: false });
+    assert.equal(await denyPhoneDeleteRequest(client, created.token, 2, NOW + 1000), "invalid");
+    const row = (await client.execute("SELECT status FROM phone_delete_requests")).rows[0]!;
+    assert.equal(row.status, "pending");
+    assert.equal((await claimPhoneDeleteRequest(client, created.token, 1, NOW + 2000)).claimed, true, "the owner can still approve");
+  } finally {
+    client.close();
+  }
+});

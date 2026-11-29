@@ -44,7 +44,7 @@ export const STOP_WATCH_MS = 3_000;
 export const STOP_WATCH_DEADLINE_MS = 5 * 60_000;
 
 /** A user action waits this long for a sync or another action to release the phone lock. */
-export const USER_LOCK_WAIT_MS = 20_000;
+const USER_LOCK_WAIT_MS = 20_000;
 /** A Keep it request (start, then stop) that has not finished after this long is dropped. A normal one takes a few minutes. */
 const KEEP_MAX_MS = 30 * 60_000;
 /** Each runner /stop call answers within 80 s, so three calls cover stop.sh's 120 s qemu wait. */

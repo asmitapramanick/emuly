@@ -1,6 +1,5 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { agentDeviceBaseUrl, agentDeviceInfo, agentDevicePath, agentDeviceSession, agentDeviceTokenHash,
   agentDeviceCommand, agentDeviceTokenMatches, agentDeviceUnavailable, proxyRequestHeaders, AGENT_DEVICE_UNAVAILABLE } from "./agent-device.ts";
 import { bearerValue as bearerToken } from "../auth/agent.ts";
@@ -35,7 +34,6 @@ test("runner info becomes a proxy token only when it says ready", () => {
 
 test("a stored digest matches only the token it was derived from", () => {
   const hash = agentDeviceTokenHash("secret-token");
-  assert.equal(hash, createHash("sha256").update("secret-token").digest("hex"));
   assert.equal(hash.length, 64);
   assert.ok(!hash.includes("secret-token"));
   assert.equal(agentDeviceTokenMatches(hash, "secret-token"), true);

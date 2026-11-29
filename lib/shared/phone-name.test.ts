@@ -6,7 +6,6 @@ test("phone names stay stable so existing phones keep their name", () => {
   assert.equal(phoneName("phone-c3f5872b3f2235e3"), "phone-swift-whale");
   assert.equal(phoneName("phone-7f2a"), "phone-frosty-robin");
   assert.equal(phoneName("phone-quiet-falcon"), "phone-quiet-falcon");
-  assert.equal(phoneName("phone-aaaa"), phoneName("phone-aaaa"));
 });
 
 test("validation accepts readable and legacy ids but rejects paths", () => {

@@ -56,6 +56,10 @@ test("setup codes exchange once, store only hashes and reject reused or expired 
     const used = (await client.execute({ sql: "SELECT last_used_at FROM agent_keys WHERE id = ?", args: [identity!.keyId] })).rows[0]!;
     assert.equal(used.last_used_at, new Date(NOW + 1_000).toISOString());
 
+    await client.execute(`INSERT INTO users (id, github_id, login, token_cipher, token_scopes, created_at, last_seen_at)
+      VALUES (2, 456, 'other-user', X'00', 'codespace', '2026-01-01', '2026-01-01')`);
+    assert.equal(await revokeAgentKey(client, 2, identity!.keyId, NOW + 1_500), false, "another user cannot revoke the key");
+    assert.equal((await findAgentKey(client, exchanged.key, NOW + 1_600))?.userId, 1, "the key still works");
     assert.equal(await revokeAgentKey(client, 1, identity!.keyId, NOW + 2_000), true);
     assert.equal(await findAgentKey(client, exchanged.key, NOW + 3_000), null, "revoked keys stop working");
 
