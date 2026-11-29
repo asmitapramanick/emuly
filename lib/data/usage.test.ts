@@ -1,6 +1,27 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { estimateUsage, quotaBlocked, reconcileUsage, type Run } from "./usage.ts";
+import { estimateUsage, quotaBlocked, readUsage, reconcileUsage, type Run } from "./usage.ts";
+import { createClient } from "./async-database.ts";
+import { migrateHosted } from "./hosted-migrations.ts";
+import { updateSettings } from "./settings.ts";
+
+test("readUsage counts an open run up to the clock, uses the saved allowance, and counts only the owner's phones", async () => {
+  const database = createClient({ url: "file::memory:" });
+  try {
+    await migrateHosted(database);
+    for (const id of [1, 2]) await database.execute({ sql: `INSERT INTO users
+      (id, github_id, login, token_cipher, token_scopes, created_at, last_seen_at)
+      VALUES (?, ?, 'fixture', X'00', 'codespace', '2026-11-01', '2026-11-01')`, args: [id, id] });
+    await database.execute(`INSERT INTO phones (id, user_id, codespace_name, repo_full_name, machine, state, created_at)
+      VALUES ('phone-aaaa', 1, 'space-a', 'fixture/template', 'fixture', 'running', '2026-11-01')`);
+    await database.execute(`INSERT INTO runs (phone_id, cores, started_at, source) VALUES ('phone-aaaa', 4, '2026-11-01T00:00:00.000Z', 'synthetic')`);
+    await updateSettings(database, 1, { allowance_core_hours: 50 });
+    const clock = () => Date.parse("2026-11-01T02:00:00.000Z");
+    assert.equal((await readUsage(database, 1, clock)).used_core_hours, 8);
+    assert.equal((await readUsage(database, 1, clock)).allowance_core_hours, 50);
+    assert.equal((await readUsage(database, 2, clock)).used_core_hours, 0);
+  } finally { database.close(); }
+});
 
 const run = (cores: number, started_at: string, stopped_at: string | null): Run =>
   ({ phone_id: `phone-${cores}`, cores, started_at, stopped_at });

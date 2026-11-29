@@ -7,6 +7,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDatabase } from "./database.ts";
+import { migrateHosted } from "./hosted-migrations.ts";
 import { choosePlan, chosenPlan, clearAllowanceOverride, userSettings, updateSettings, SettingsInputError, saveHoursSetting } from "./settings.ts";
 import { createSettingsApi } from "./settings-api.ts";
 
@@ -132,4 +133,27 @@ test("Hours field saves validate runtime input and preserve other controls and u
     globalThis.gc?.();
     await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
+});
+
+test("a settings save that fails on billing_settings rolls back the user_settings write too", async () => {
+  const database = createClient({ url: "file::memory:" });
+  try {
+    await migrateHosted(database);
+    for (const id of [1, 2]) await database.execute({ sql: `INSERT INTO users
+      (id, github_id, login, token_cipher, token_scopes, created_at, last_seen_at)
+      VALUES (?, ?, 'fixture', X'00', 'codespace', '2026-11-01', '2026-11-01')`, args: [id, id] });
+    const other = await userSettings(database, 2);
+    await updateSettings(database, 1, { default_idle_min: 45 });
+    const saved = await userSettings(database, 1);
+    await database.execute(`CREATE TRIGGER reject_allowance BEFORE INSERT ON billing_settings
+      BEGIN SELECT RAISE(ABORT, 'synthetic billing failure'); END`);
+    await assert.rejects(updateSettings(database, 1, { allowance_core_hours: 50, default_idle_min: 60 }));
+    assert.deepEqual(await userSettings(database, 1), saved);
+    assert.equal(Number((await database.execute("SELECT allowance_core_hours FROM user_settings WHERE user_id = 1")).rows[0].allowance_core_hours), 120);
+    await database.execute("DROP TRIGGER reject_allowance");
+    await updateSettings(database, 1, { allowance_core_hours: 50 });
+    assert.equal((await userSettings(database, 1)).allowance_core_hours, 50);
+    assert.equal((await userSettings(database, 1)).default_idle_min, 45);
+    assert.deepEqual(await userSettings(database, 2), other);
+  } finally { database.close(); }
 });

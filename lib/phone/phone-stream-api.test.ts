@@ -1,6 +1,6 @@
 ﻿import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { streamSessionUser } from "./stream-session-user.ts";
 import { createPhoneStreamApi } from "./phone-stream-api.ts";
 import { takeStreamTicket } from "./phone-stream-ticket.ts";
 
@@ -65,8 +65,10 @@ test("the ticket, observation and direct steps start together, and a direct fail
   assert.deepEqual(await fallback.json(), { ticket: "t1", attemptId: "a1" }, "the browser falls back to the Vercel ticket");
 });
 
-test("the stream-ticket route reads the session once", () => {
-  const source = readFileSync("app/(app)/app/phones/[id]/stream-ticket/route.ts", "utf8");
-  assert.doesNotMatch(source, /getUser/);
-  assert.equal(source.match(/getSession\(\)/g)?.length, 1);
+test("the stream-ticket route reads the session once for the user and the session", async () => {
+  let reads = 0;
+  const user = streamSessionUser(async () => { reads += 1; return { userId: 7, id: "s1" }; });
+  assert.deepEqual(await user(), { id: 7, sessionId: "s1" });
+  assert.equal(reads, 1);
+  assert.equal(await streamSessionUser(async () => null)(), null, "no session, no user");
 });

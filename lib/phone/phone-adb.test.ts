@@ -198,7 +198,10 @@ test("text takes exactly one Unicode argument and no line breaks", () => {
 
 test("the server and the runner check the same Idempotency-Key rule", async () => {
   const { IDEMPOTENCY_KEY } = await import("./phone-adb-contract.ts");
-  const { readFile } = await import("node:fs/promises");
-  const runner = await readFile(new URL("../../phone/runner/runner.mjs", import.meta.url), "utf8");
-  assert.ok(runner.includes(`${IDEMPOTENCY_KEY.source}/.test(key)`), "runner.mjs adbKeyed must use the same pattern as IDEMPOTENCY_KEY");
+  const { idempotencyKey } = await import("../../phone/runner/routes.mjs");
+  const good = ["a", "retry-1", "op:42.x_y", "k".repeat(100)];
+  const bad = ["", "k".repeat(101), "a b", "a/b", "a\nb", "ключ", "a;b"];
+  for (const key of good) assert.deepEqual([IDEMPOTENCY_KEY.test(key), idempotencyKey(key)], [true, key], key);
+  for (const key of bad) assert.deepEqual([IDEMPOTENCY_KEY.test(key), idempotencyKey(key)], [false, undefined], key);
+  assert.equal(idempotencyKey(["a"]), undefined, "a repeated header is not a key");
 });

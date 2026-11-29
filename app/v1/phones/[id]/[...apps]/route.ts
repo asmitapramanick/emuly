@@ -8,7 +8,7 @@ import { asyncDb } from "../../../../../lib/data/async-db";
 import { sharedAppAdmission } from "../../../../../lib/phone/app-admission";
 import { withLease } from "../../../../../lib/data/coordination";
 import { recordPhoneAgentAction } from "../../../../../lib/phone/phone-activity";
-import { runnerUpdateMessage } from "@/lib/phone/phone-response";
+import { appsRunnerGate } from "@/lib/phone/apps-runner-gate";
 import { withApiUsage } from "@/lib/diagnostics/api-usage-route";
 import { createRunnerCapabilities } from "@/lib/phone/runner-capabilities";
 import { directChunks } from "@/lib/phone/direct-stream";
@@ -23,13 +23,7 @@ const handle = createPhoneAppsApi({ user: getUser, phone: findPhone, action: rec
   current: (...args) => sharedAppAdmission(asyncDb()).current(...args),
   claim: (...args) => sharedAppAdmission(asyncDb()).claim(...args),
   release: (...args) => sharedAppAdmission(asyncDb()).release(...args),
-}, runner: async (userId, id, path, options) => {
-  const can = await capabilities.get(userId, id);
-  if (!can.includes("apkUpload")) return Response.json({ error: runnerUpdateMessage(id, "Apps"), errorCode: "runner_update_required" }, { status: 503 });
-  if (path.startsWith("/file-fetches") && !can.includes("fileFetch"))
-    return Response.json({ error: runnerUpdateMessage(id, "File fetch"), errorCode: "runner_update_required" }, { status: 503 });
-  return runnerApps(userId, id, path, options);
-}, upgrade: async (userId, id) => {
+}, runner: appsRunnerGate(capabilities, runnerApps), upgrade: async (userId, id) => {
   const key = `${userId}:${id}`;
   const current = upgrades.get(key);
   if (current) return current;

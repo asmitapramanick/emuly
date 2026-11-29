@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { createAdbReplay } from "../../phone/runner/adb-replay.mjs";
+import { createKeyedAdb } from "../../phone/runner/routes.mjs";
 
 test("a retry key replays only the same adb command, and file bytes are not kept", async () => {
   const replay = createAdbReplay();
@@ -20,9 +20,18 @@ test("a retry key replays only the same adb command, and file bytes are not kept
   assert.equal(replay.size, sizeBefore, "no entry holds the file bytes");
 });
 
-test("the runner sends keyed /adb calls through the replay cache with the parsed arguments and upload digests", () => {
-  const source = readFileSync("phone/runner/runner.mjs", "utf8");
-  assert.match(source, /adbReplay\.run\(key, replayArgs,/);
-  assert.ok(source.includes("[...request.args, ...await Promise.all(request.paths.map(fileDigest))]"), "the key covers upload bytes");
-  assert.doesNotMatch(source, /const adbResults = new Map/);
+test("a keyed /adb push with the same key and paths runs again for new bytes and replays the same bytes", async () => {
+  const bytes = new Map([["/tmp/x/file0", "one"]]);
+  const keyed = createKeyedAdb({ replay: createAdbReplay(), digest: async (path: string) => bytes.get(path)! });
+  let runs = 0;
+  const work = async () => ({ exit_code: 0, stdout: `run ${++runs}`, stderr: "" });
+  const request = { args: ["push", "@file0", "/sdcard/a"], paths: ["/tmp/x/file0"] };
+  assert.equal((await keyed("k", request, work)).stdout, "run 1");
+  const same = await keyed("k", request, work);
+  assert.deepEqual([same.stdout, same.replayed, runs], ["run 1", true, 1]);
+  bytes.set("/tmp/x/file0", "two");
+  const changed = await keyed("k", request, work);
+  assert.deepEqual([changed.stdout, changed.replayed, runs], ["run 2", undefined, 2]);
+  // No key: it always runs.
+  assert.equal((await keyed(undefined, request, work)).stdout, "run 3");
 });

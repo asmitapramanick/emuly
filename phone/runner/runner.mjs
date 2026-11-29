@@ -10,10 +10,11 @@ import { createEvents } from "./events.mjs";
 import { liveQualities, qualities } from "./scrcpy-protocol.mjs";
 import { createApps, CHUNK_SIZE } from "./apps.mjs";
 import { startAgentDeviceProxy } from "./agent-device-proxy.mjs";
-import { inputTextArg, pullSize, ADB_DOWNLOAD_MAX_BYTES, ADB_FILES_MAX, ADB_OUTPUT_MAX_BYTES, ADB_UPLOAD_MAX_BYTES,
+import { pullSize, ADB_DOWNLOAD_MAX_BYTES, ADB_FILES_MAX, ADB_OUTPUT_MAX_BYTES, ADB_UPLOAD_MAX_BYTES,
   adbArguments, adbTimeout, isDownload, isScreencap } from "./adb-protocol.mjs";
 import { AppError } from "./apk-download.mjs";
 import { createAdbReplay } from "./adb-replay.mjs";
+import { HttpError, createKeyedAdb, createTextRoute, idempotencyKey } from "./routes.mjs";
 import { createFileFetches } from "./file-fetch.mjs";
 import { createLinks } from "./links.mjs";
 import { createEgress } from "./egress.mjs";
@@ -58,11 +59,6 @@ function exclusive(work) {
   const result = lifecycle.then(work).finally(() => { lifecycleWork--; });
   lifecycle = result.catch(() => {});
   return result;
-}
-
-class HttpError extends Error {
-  /** ran (adb errors only): false = adb did not start, true = it ran, "unknown" = it may have run. */
-  constructor(status, message, ran) { super(message); this.status = status; if (ran !== undefined) this.ran = ran; }
 }
 
 function run(cmd, args, { timeout = 60_000, binary = false, env = process.env } = {}) {
@@ -228,9 +224,7 @@ async function adbRoute(req, ticket, key) {
     const request = await readAdbRequest(req, ticket);
     directory = request.directory;
     if (!directory && isDownload(request.args)) directory = await mkdtemp(join(tmpdir(), "emuly-adb-"));
-    // The replay key covers the uploaded bytes too, so a second push of a new file to the same path runs again.
-    const replayArgs = key && request.paths.length ? [...request.args, ...await Promise.all(request.paths.map(fileDigest))] : request.args;
-    return key ? await adbReplay.run(key, replayArgs, () => runAdb(request, directory)) : await runAdb(request, directory);
+    return await keyedAdb(key, request, () => runAdb(request, directory));
   } catch (error) {
     // A request that did not parse did not run.
     if (error instanceof HttpError) error.ran ??= false;
@@ -295,10 +289,9 @@ async function runAdb(request, directory) {
 }
 
 // Retry key: see adb-replay.mjs. The key counts only with the same adb arguments.
-const adbReplay = createAdbReplay();
+const keyedAdb = createKeyedAdb({ replay: createAdbReplay(), digest: fileDigest });
 function adbKeyed(req) {
-  const key = req.headers["idempotency-key"];
-  return adbRoute(req, undefined, typeof key === "string" && /^[\w.:-]{1,100}$/.test(key) ? key : undefined);
+  return adbRoute(req, undefined, idempotencyKey(req.headers["idempotency-key"]));
 }
 const apps = await createApps({ root: join(ROOT, "data", "app-installs"), sdk: SDK, run, adb, exclusive, booted });
 
@@ -470,12 +463,7 @@ const routes = {
     return { ok: true };
   },
 
-  "POST /text": async ({ text }) => {
-    let arg;
-    try { arg = inputTextArg(text); } catch (error) { throw new HttpError(400, error.message); }
-    await adb(["shell", "input", "text", arg]);
-    return { ok: true };
-  },
+  "POST /text": createTextRoute({ adb }),
 
   "GET /apps": () => apps.inventory(),
   "POST /apps/open": ({ packageId }) => apps.open(packageId),

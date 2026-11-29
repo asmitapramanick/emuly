@@ -9,6 +9,7 @@ import { createPhoneAgentApi } from "./phone/phone-agent-api";
 import { clientIp } from "./auth/agent";
 import { findPhone, listPhones } from "./phone/phones";
 import { runnerAdb, runnerAgentDevice, runnerLinks, runnerRecording, runnerRequest } from "./phone/phone-runner";
+import { runnerReads } from "./phone/runner-reads";
 import { createPhoneLinksApi } from "./phone/phone-links-api";
 import { issueLinkTicket } from "./phone/link-ticket";
 import { directUploadTicket } from "./phone/direct-upload";
@@ -32,9 +33,7 @@ export function phoneApi() {
 export function agentPhoneApi() {
   return createPhoneAgentApi({ user: getUser, phones: listPhones, phone: findPhone, service: phoneControl(),
     adb: runnerAdb, uploadTicket: directUploadTicket, agentDevice: runnerAgentDevice, recording: runnerRecording,
-    // The handlers pass the codespace of the phone row they just checked, so the helpers do not read it again.
-    screenshot: (userId, id, scale, codespaceName) => runnerRequest(userId, id, "/screenshot", undefined, scale === undefined ? undefined : { scale: String(scale) }, codespaceName),
-    ui: (userId, id, all, codespaceName) => runnerRequest(userId, id, "/ui", undefined, all ? { all: "1" } : undefined, codespaceName),
+    ...runnerReads(runnerRequest),
     baseUrl: () => env.baseUrl, log: recordPhoneAdb, action: recordPhoneAgentAction,
     update: () => updateCheck().hint(env.baseUrl),
     skillUpdate: request => skillUpdate(request, skillVersion(), env.baseUrl, SKILL_NAME),

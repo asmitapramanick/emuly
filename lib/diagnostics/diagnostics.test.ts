@@ -57,6 +57,26 @@ test("remote delivery commits a cursor with validated records, deduplicates comp
   } finally { f.close(); }
 });
 
+test("a cursor write that fails rolls back its steps, and two concurrent deliveries count once", async () => {
+  const f = await fixture();
+  try {
+    const op = (await f.store.operation(1, "phone-aaaa", "create"))!;
+    const done = { ...record, finishedAt: ts, durationMs: 17, outcome: "succeeded" };
+    const count = async (table: string) => Number((await f.database.execute(`SELECT count(*) AS n FROM ${table}`)).rows[0].n);
+    await f.database.execute(`CREATE TRIGGER reject_cursor BEFORE INSERT ON diagnostic_cursors
+      BEGIN SELECT RAISE(ABORT, 'synthetic cursor failure'); END`);
+    await f.store.collect(op, { records: [done], cursor: 200, dropped: 0 });
+    assert.equal(await count("diagnostic_steps"), 0);
+    assert.equal(await count("diagnostic_daily"), 0);
+    assert.equal(await f.store.cursor(op), 0);
+    await f.database.execute("DROP TRIGGER reject_cursor");
+    await Promise.all([f.store.collect(op, { records: [done], cursor: 200, dropped: 0 }),
+      f.store.collect(op, { records: [done], cursor: 200, dropped: 0 })]);
+    assert.equal(await f.store.cursor(op), 200);
+    assert.equal(Number((await f.database.execute("SELECT sum(samples) AS n FROM diagnostic_daily")).rows[0].n), 1);
+  } finally { f.close(); }
+});
+
 test("measurement executes work once, survives unavailable telemetry storage, and disabling collection stops writes", async () => {
   const f = await fixture();
   try {

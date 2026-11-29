@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { createRunnerCapabilities, CAPABILITIES_TTL_MS } from "./runner-capabilities.ts";
+import { appsRunnerGate } from "./apps-runner-gate.ts";
 
 const FULL = ["apkUpload", "fileFetch", "urlInstall"];
 
@@ -37,9 +37,17 @@ test("Apps calls ask the runner for /health once, not once per upload chunk", as
   assert.deepEqual(await capabilities.get(7, "p1"), FULL, "a failed /health is not kept");
 });
 
-test("the Apps route uses the capability cache, not a /health call per request", () => {
-  const source = readFileSync("app/v1/phones/[id]/[...apps]/route.ts", "utf8");
-  assert.doesNotMatch(source, /const health = await runnerRequest/);
-  assert.match(source, /capabilities\.get\(userId, id\)/);
-  assert.match(source, /capabilities\.forget\(userId, id\)/);
+test("the Apps runner call asks /health once over 3 upload chunks", async () => {
+  let health = 0;
+  const paths: string[] = [];
+  let answer = FULL;
+  const capabilities = createRunnerCapabilities(async () => { health += 1; return Response.json({ ok: true, capabilities: answer }); }, () => 0);
+  const runner = appsRunnerGate(capabilities, async (_userId, _id, path: string) => { paths.push(path); return new Response("ok"); });
+  for (let chunk = 0; chunk < 3; chunk++) assert.equal((await runner(7, "p1", "/apks/u1", undefined)).status, 200);
+  assert.equal(health, 1);
+  answer = ["apkUpload"];
+  const refused = await runner(7, "p2", "/file-fetches", undefined);
+  assert.equal(refused.status, 503, "a runner without fileFetch is told to update");
+  assert.equal((await refused.json()).errorCode, "runner_update_required");
+  assert.deepEqual(paths, ["/apks/u1", "/apks/u1", "/apks/u1"]);
 });

@@ -2,6 +2,25 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { directKeyFile, issueDirectTicket, phoneDirectKey, runnerKeyFingerprint, runnerSecret } from "./direct-ticket.ts";
 import { createNonceStore, createRateLimiter, signTicket, verifyTicket } from "../../phone/runner/direct-ticket.mjs";
+import { createClient } from "../data/async-database.ts";
+import { migrateHosted } from "../data/hosted-migrations.ts";
+import { issueSharedStreamTicket, takeSharedStreamTicket } from "./shared-stream-ticket.ts";
+
+test("a shared stream ticket refuses the wrong cookie and two concurrent redeems let only one through", async () => {
+  const database = createClient({ url: "file::memory:" });
+  try {
+    await migrateHosted(database);
+    await database.executeMultiple(`INSERT INTO users (id, github_id, login, token_cipher, token_scopes, created_at, last_seen_at)
+        VALUES (1, 1, 'fixture', X'00', 'codespace', '2026-11-01', '2026-11-01');
+      INSERT INTO phones (id, user_id, codespace_name, repo_full_name, machine, state, created_at)
+        VALUES ('phone-aaaa', 1, 'space-a', 'fixture/template', 'fixture', 'running', '2026-11-01');`);
+    const origin = "https://fixture.example";
+    const ticket = await issueSharedStreamTicket(database, { userId: 1, phoneId: "phone-aaaa", sessionId: "synthetic-session", origin, cookie: "fixture-cookie" });
+    assert.equal(await takeSharedStreamTicket(database, ticket, "phone-aaaa", origin, "wrong-cookie"), undefined);
+    const redeemed = await Promise.all([0, 1].map(() => takeSharedStreamTicket(database, ticket, "phone-aaaa", origin, "fixture-cookie")));
+    assert.equal(redeemed.filter(Boolean).length, 1, "a shared ticket can only be redeemed once");
+  } finally { database.close(); }
+});
 
 const SECRET = "s".repeat(40);
 const NOW = 1_800_000_000_000;

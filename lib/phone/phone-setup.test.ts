@@ -22,7 +22,14 @@ function generatedScript() {
   });
 }
 
-test("the setup check waits for runner health instead of returning working at once", () => {
+/** Decodes run.sh from the setup script's upload payload. */
+function runScript(script: string) {
+  const encoded = script.match(/echo '([A-Za-z0-9+/=]+)' \| base64 -d > "run\.sh"/)?.[1];
+  assert.ok(encoded, "run.sh is part of the upload payload");
+  return Buffer.from(encoded, "base64").toString("utf8");
+}
+
+test("the setup check loops 75 times and can report ready, working or failed", () => {
   const script = generatedScript();
   assert.match(script, /for i in \$\(seq 1 75\)/);
   assert.match(script, /EMULY_READY/);
@@ -32,9 +39,7 @@ test("the setup check waits for runner health instead of returning working at on
 
 test("RUN starts an early emulator boot before setup when the AVD already exists", () => {
   const script = generatedScript();
-  const encoded = script.match(/echo '([A-Za-z0-9+/=]+)' \| base64 -d > "run\.sh"/)?.[1];
-  assert.ok(encoded, "run.sh is part of the upload payload");
-  const run = Buffer.from(encoded, "base64").toString("utf8");
+  const run = runScript(script);
   const avdCheck = run.indexOf('[ -d "$HOME/.android/avd/t.avd" ]');
   const earlyBoot = run.indexOf("bash scripts/boot.sh cold");
   const setup = run.indexOf("bash scripts/setup.sh");
@@ -48,9 +53,7 @@ test("run.sh and the launcher export the pinned agent-device version", () => {
   const line = `export AGENT_DEVICE_VERSION=${AGENT_DEVICE_VERSION}`;
   assert.match(AGENT_DEVICE_VERSION, /^\d+\.\d+\.\d+$/);
   assert.ok(script.includes(`${line}\n`), "the setup launcher exports the pinned version");
-  const encoded = script.match(/echo '([A-Za-z0-9+/=]+)' \| base64 -d > "run\.sh"/)?.[1];
-  assert.ok(encoded, "run.sh is part of the upload payload");
-  const run = Buffer.from(encoded, "base64").toString("utf8");
+  const run = runScript(script);
   assert.ok(run.includes(`${line}\n`), "run.sh exports the same pinned version");
 });
 
@@ -80,8 +83,7 @@ test("setup uploads autostart.sh and a scripts version, and run.sh marks a finis
   // A runner with old files is replaced even when its version number did not change.
   const hash = script.match(/echo '([a-f0-9]{16})' > \.scripts-version/)![1];
   assert.ok(script.includes(`grep -q '"scripts":"${hash}"'`));
-  const encoded = script.match(/echo '([A-Za-z0-9+/=]+)' \| base64 -d > "run\.sh"/)?.[1];
-  assert.match(Buffer.from(encoded!, "base64").toString("utf8"), /touch \.setup-done/);
+  assert.match(runScript(script), /touch \.setup-done/);
 });
 
 test("the quick check skips SSH only for a runner with this server's scripts", () => {

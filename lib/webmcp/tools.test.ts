@@ -79,8 +79,10 @@ test("create_phone creates the phone and waits until Android is ready", async ()
 });
 
 test("create_phone stops waiting after 10 minutes", async () => {
-  const { run } = setup({ "POST /v1/phones": ok({ id: "p1" }, 201), "GET /v1/phones/p1": ok(phone("booting", "booting")) });
+  const { run, deps } = setup({ "POST /v1/phones": ok({ id: "p1" }, 201), "GET /v1/phones/p1": ok(phone("booting", "booting")) });
   assert.equal((await run("create_phone")).status, "not_ready");
+  // The fake clock moves only in sleep, so it shows how long the tool waited.
+  assert.ok(deps.now() >= 10 * 60_000 && deps.now() <= 10 * 60_000 + 5_000, `waited ${deps.now()} ms`);
 });
 
 test("manage_phone finds the only phone and starts it", async () => {

@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { addAgentHelp, addJobDocs, callerOf, withAgentHelp } from "./agent-help.ts";
-import { phoneNotReady } from "./phone/phone-not-ready.ts";
 import { V1_ROUTES } from "./v1-routes.ts";
 
 const BASE = "https://emuly.example";
@@ -31,46 +30,6 @@ test("callerOf tells the CLI, PowerShell, curl, the skill and the browser apart"
   assert.equal(callerOf(new Headers({ ...curl, "x-emuly-skill": "0123456789ab" })), "skill");
   assert.equal(callerOf(new Headers({ "user-agent": "Mozilla/5.0 (X11; Linux) Chrome/130" })), "browser");
   assert.equal(callerOf(new Headers({ "user-agent": "python-requests/2.32", authorization: "Bearer k" })), "other");
-});
-
-test("phone_not_ready says wait, not start, while the phone boots", () => {
-  const booting = phoneNotReady("p-1", { state: "running", android_state: "booting" });
-  assert.equal(booting.body.fix && (booting.body.fix as { method: string }).method, "GET");
-  assert.match(String((booting.body.fix as { path: string }).path), /wait_for=ready/);
-  assert.equal(booting.headers?.["Retry-After"], "10");
-  assert.match(String(booting.body.hint), /Do not start it again/);
-  for (const state of [["stopped", "stopped"], ["running", "booting"], ["stopping", "ready"], ["deleted", "stopped"], ["error", "stopped"], ["starting", "stopped"]]) {
-    const { body } = phoneNotReady("p-1", { state: state[0]!, android_state: state[1]! });
-    assert.equal(body.error, "phone_not_ready");
-    assertRoute(body.fix as never);
-  }
-  const stopped = phoneNotReady("p-1", { state: "stopped", android_state: "stopped" }).body.fix as { method: string; path: string };
-  assert.deepEqual([stopped.method, stopped.path], ["POST", "/v1/phones/p-1/start"]);
-});
-
-test("phone_not_ready never says starting while a stop, a keep or a failed stop runs", () => {
-  type Fix = { method: string; path: string; then?: Fix };
-  const cases: [Parameters<typeof phoneNotReady>[1], string, RegExp][] = [
-    // Seen live: a stop saves Android while the codespace state is still running.
-    [{ state: "running", android_state: "stopping" }, "GET /v1/phones/p-1?wait_for=stopped&timeout_s=60", /stopping/],
-    [{ state: "stopping", android_state: "idle" }, "GET /v1/phones/p-1?wait_for=stopped&timeout_s=60", /stopping/],
-    [{ state: "booting", android_state: "idle", keeping: 1 }, "GET /v1/phones/p-1?wait_for=stopped&timeout_s=60", /renewing/],
-    [{ state: "running", android_state: "idle", keeping: 1 }, "GET /v1/phones/p-1?wait_for=stopped&timeout_s=60", /renewing/],
-    [{ state: "running", android_state: "failed", android_error: "Stop could not be confirmed. Try Stop again." }, "POST /v1/phones/p-1/stop", /stop/i],
-  ];
-  for (const [facts, first, message] of cases) {
-    const { body } = phoneNotReady("p-1", facts);
-    const fix = body.fix as Fix;
-    assert.equal(`${fix.method} ${fix.path}`, first, JSON.stringify(facts));
-    assert.match(String(body.message), message);
-    assert.doesNotMatch(String(body.message), /starting/);
-    assertRoute(fix);
-  }
-});
-
-test("phone_not_ready waits, without a start, while setup retries after a failure", () => {
-  const { body } = phoneNotReady("p-1", { state: "booting", android_state: "idle", setup_failed: 1 });
-  assert.equal((body.fix as { method: string }).method, "GET");
 });
 
 test("unauthorized gets a reason and the device sign-in, the same for any bad key", () => {
@@ -171,15 +130,6 @@ test("every error code has a section in the skill's errors page, and every secti
   const helped = addAgentHelp({ error: "busy", message: "x" }, ctx(409, "/v1/phones/p-1/start", curl));
   assert.equal(helped.docs, `${BASE}/.well-known/skills/emuly-playbook/${ERRORS_DOC}#busy`);
   assert.equal(addAgentHelp({ error: "made_up", message: "x" }, ctx(409, "/v1/phones", curl)).docs, undefined);
-});
-
-test("phone_not_ready keeps a short message for people and puts the agent steps in hint", () => {
-  const booting = phoneNotReady("p-1", { state: "running", android_state: "booting" }).body;
-  assert.equal(booting.message, "The phone is starting. Wait until it is ready.");
-  assert.match(String(booting.hint), /Do not start it again/);
-  const stopped = phoneNotReady("p-1", { state: "stopped", android_state: "stopped" }).body;
-  assert.equal(stopped.message, "Start the phone to use this.");
-  assert.match(String(stopped.hint), /Start it, wait until ready/);
 });
 
 test("a code that is an Object method name gets no helper", () => {

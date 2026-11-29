@@ -21,7 +21,7 @@ test("request connections require explicit migrations and never advance the sche
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
-test("migrate applies a migration added after the connection was opened", () => {
+test("migrate upgrades a v11 schema to the latest version on the same connection", () => {
   const dir = mkdtempSync(join(tmpdir(), "emuly-db-"));
   const database = new DatabaseSync(join(dir, "app.db"));
   try {
@@ -125,6 +125,9 @@ test("migrations preserve v1 phones, credentials, sessions and history; defaults
     const { idle_timeout_min, cores, retention_min, stop_reason, android_state, android_started_at, android_error, agent_device_token_hash, last_activity_at, device_preset, provider_idle_min, location, diagnostic_run_id, runner_version, android_ready_at, ...preserved } = database.prepare("SELECT * FROM phones WHERE id = 'phone-aaaa'").get()!;
     assert.deepEqual([android_state, android_started_at, android_error, agent_device_token_hash, last_activity_at, device_preset, provider_idle_min, location, diagnostic_run_id, runner_version, android_ready_at], ["idle", null, null, null, null, "generic", null, null, null, null, null]);
     assert.equal(stop_reason, null);
+    const tokenColumn = database.prepare("PRAGMA table_info(phones)").all().find(row => row.name === "agent_device_token_hash");
+    assert.deepEqual({ type: tokenColumn?.type, notnull: tokenColumn?.notnull, dflt_value: tokenColumn?.dflt_value },
+      { type: "TEXT", notnull: 0, dflt_value: null });
     const { runner_secret: dropped, ...kept } = { ...phone };
     assert.ok(dropped);
     assert.deepEqual(preserved, kept);
@@ -160,31 +163,6 @@ test("migrations preserve v1 phones, credentials, sessions and history; defaults
     for (const table of ["phones", "phone_creations", "runs", "phone_keeps", "user_settings", "webhooks", "webhook_deliveries"]) {
       assert.equal(database.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.n, 0);
     }
-  } finally {
-    database.close();
-    rmSync(directory, { recursive: true, force: true });
-  }
-});
-
-test("the agent-device token digest is a nullable column added to existing phones", () => {
-  const directory = mkdtempSync(join(tmpdir(), "emuly-agent-device-token-"));
-  const filename = join(directory, "test.db");
-  let database = new DatabaseSync(filename);
-  try {
-    database.exec(v1);
-    database.exec(`INSERT INTO users (id, github_id, login, token_cipher, token_scopes, created_at, last_seen_at)
-      VALUES (1, 11, 'synthetic-user', x'00', 'codespace', '2026-11-01', '2026-11-01');
-      INSERT INTO phones (id, user_id, codespace_name, repo_full_name, machine, state, created_at, runner_secret)
-      VALUES ('phone-aaaa', 1, 'github-generated', 'fixture/template', 'fixture-machine', 'running', '2026-11-01', x'00');`);
-    database.close();
-    database = openDatabase(filename);
-    const column = database.prepare("PRAGMA table_info(phones)").all().find(row => row.name === "agent_device_token_hash");
-    assert.deepEqual({ type: column?.type, notnull: column?.notnull, dflt_value: column?.dflt_value },
-      { type: "TEXT", notnull: 0, dflt_value: null });
-    // A phone created before the migration has no digest, so the proxy refuses it until the agent asks again.
-    assert.equal(database.prepare("SELECT agent_device_token_hash FROM phones WHERE id = 'phone-aaaa'").get()?.agent_device_token_hash, null);
-    database.prepare("UPDATE phones SET agent_device_token_hash = ? WHERE id = 'phone-aaaa'").run("a".repeat(64));
-    assert.equal(database.prepare("SELECT agent_device_token_hash FROM phones WHERE id = 'phone-aaaa'").get()?.agent_device_token_hash, "a".repeat(64));
   } finally {
     database.close();
     rmSync(directory, { recursive: true, force: true });

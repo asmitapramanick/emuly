@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { runnerReads } from "./runner-reads.ts";
 import { createPhoneAgentApi, waitResult } from "./phone-agent-api.ts";
 import { PhoneInputError } from "./phone-mutations.ts";
 import { RunnerTimeoutError } from "./runner-errors.ts";
@@ -632,11 +632,12 @@ test("each runner helper skips its own phone read when it gets the codespace", a
   }
 });
 
-test("the screenshot and ui wiring passes the codespace on to runnerRequest", () => {
-  // lib/api.ts imports all of Next's dependencies, so this one stays a source check.
-  const wiring = readFileSync("lib/api.ts", "utf8");
-  assert.match(wiring, /screenshot: \(userId, id, scale, codespaceName\) => runnerRequest\([^\n]*, codespaceName\)/);
-  assert.match(wiring, /ui: \(userId, id, all, codespaceName\) => runnerRequest\([^\n]*, codespaceName\)/);
+test("the screenshot and ui reads pass the known codespace on to the runner", async () => {
+  const seen: unknown[][] = [];
+  const reads = runnerReads(async (...args) => { seen.push(args); return new Response(); });
+  await reads.screenshot(7, "p1", 0.5, "cs-1");
+  await reads.ui(7, "p1", true, "cs-1");
+  assert.deepEqual(seen, [[7, "p1", "/screenshot", undefined, { scale: "0.5" }, "cs-1"], [7, "p1", "/ui", undefined, { all: "1" }, "cs-1"]]);
 });
 
 test("a ready wait ends as failed while the phone stops or a keep runs, not after a timeout", () => {
