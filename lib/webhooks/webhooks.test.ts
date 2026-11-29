@@ -238,7 +238,7 @@ test("API enforces authentication, origin, ownership and validation; secrets app
     identity = { id: 2 };
     for (const response of [await api(request("DELETE"), hook.id), await api(request(), hook.id, "deliveries"),
       await api(request("POST"), hook.id, "test"), await api(request("POST"), hook.id, "deliveries", delivery.id),
-      await api(request("PATCH", { roll_secret: true }), hook.id)]) assert.equal(response.status, 400);
+      await api(request("PATCH", { roll_secret: true }), hook.id)]) assert.equal(response.status, 404, "another account gets not_found");
     assert.equal((await f.service().list(1)).length, 1);
   } finally { await f.close(); }
 });
@@ -457,4 +457,12 @@ test("delete removes delivery rows, disable cancels pending ones, and finished r
 
 test("a webhook delivery gets 10 s by default", () => {
   assert.equal(WEBHOOK_TIMEOUT_MS, 10_000);
+});
+
+test("a webhook URL error names the url field and says what is wrong with the scheme", async () => {
+  const resolve: ResolveHost = async () => [{ address: "93.184.216.34", family: 4 }];
+  for (const [value, message] of [["ftp://example.com/h", /cannot use ftp:/], ["http://example.com/h", /^Use HTTPS/]] as const) {
+    await assert.rejects(webhookTarget(value, "https://emuly.dev", resolve),
+      (error: Error & { field?: string }) => message.test(error.message) && error.field === "url");
+  }
 });

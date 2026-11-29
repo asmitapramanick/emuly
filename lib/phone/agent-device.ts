@@ -42,9 +42,13 @@ export function agentDeviceTokenMatches(hash: string | null | undefined, token: 
   return timingSafeEqual(createHash("sha256").update(token).digest(), Buffer.from(hash, "hex"));
 }
 
+/** `error` is a stable code, as on every /v1 route. The sentence goes in `message`. */
+export const AGENT_DEVICE_UNAVAILABLE = { error: "not_available",
+  message: "agent-device is not available on this phone. Check that the phone exists, is ready, and runs a current setup." } as const;
+
 /** The same answer for a missing phone, a stopped phone and a runner without the route. */
 export function agentDeviceUnavailable() {
-  return Response.json({ error: "agent-device is not available on this phone" },
+  return Response.json(AGENT_DEVICE_UNAVAILABLE,
     { status: 404, headers: { "Cache-Control": "no-store" } });
 }
 

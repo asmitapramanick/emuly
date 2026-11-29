@@ -1,4 +1,4 @@
-import { json, readJsonObject } from "../../../../../lib/http";
+import { InputError, inputReply, json, readJsonObject, requireString } from "../../../../../lib/http";
 import { asyncDb } from "../../../../../lib/data/async-db";
 import { DEVICE_POLL_INTERVAL_MS, pollDeviceCode } from "../../../../../lib/data/agents";
 import { agentKeyCommands } from "../../../../../lib/auth/agent";
@@ -8,10 +8,10 @@ const POLL_S = DEVICE_POLL_INTERVAL_MS / 1000;
 
 /** The agent polls this route until the browser approves or denies the device login. */
 async function handlePOST(request: Request) {
-  const body = await readJsonObject(request);
+  const body = await readJsonObject(request, { keys: ["device_code"] });
   if (body.response) return body.response;
   try {
-    const result = await pollDeviceCode(asyncDb(), body.value.device_code);
+    const result = await pollDeviceCode(asyncDb(), requireString(body.value, "device_code"));
     switch (result.status) {
       case "pending":
         return json({ error: "authorization_pending", message: "Waiting for the user to approve. Poll again after interval seconds.",
@@ -29,6 +29,7 @@ async function handlePOST(request: Request) {
         return json({ error: "invalid_grant", message: "This sign-in request is invalid or was already used." }, 400);
     }
   } catch (error) {
+    if (error instanceof InputError) return inputReply(error);
     return json({ error: "request_failed", message: "The sign-in request could not be checked. Try again." }, 500);
   }
 }

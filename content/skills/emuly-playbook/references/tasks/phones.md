@@ -15,9 +15,12 @@ Use the first rule that fits:
 2. **A phone exists but is stopped.** Start it with `POST /v1/phones/<id>/start`, then wait
    until Android is ready (see below).
 3. **No phone exists.** Create one with `POST /v1/phones` and body `{"idle_timeout_min":30}`
-   (or `240` for a long task), then wait until Android is ready (see below).
+   (or `240` for a long task), then wait until Android is ready (see below). The body takes only
+   `idle_timeout_min` and `device_preset`. Any other key, such as `location`, gets **400**
+   `invalid_input` with that `field`. Emuly picks the region from your IP address.
 
-A start returns **202** with `status: "starting"` and a `wait` path. Call
+A start returns **202** with `status: "starting"` and a `wait` path. If the phone is already
+ready, it returns **200** with `status: "ready"`, and nothing changes. Call
 `GET /v1/phones/<id>?wait_for=ready&timeout_s=60`. The server holds the request and answers
 when Android is ready, when the start fails, or after 60 s. The answer has
 `wait: {for, done, failed, timed_out}`:
@@ -40,7 +43,8 @@ Booting can take several minutes. Do not create a second phone while the first o
 
 `POST /v1/phones/<id>/stop` returns **202** at once with `status: "stopping"`. Android then
 saves its state, and GitHub stops the codespace. This takes about 1-2 minutes. To know when
-it ends, call `GET /v1/phones/<id>?wait_for=stopped&timeout_s=120`. Tell the user that the stop
+it ends, call `GET /v1/phones/<id>?wait_for=stopped&timeout_s=120`. If the phone is already
+stopped, the stop returns **200** with `status: "stopped"`, and nothing changes. Tell the user that the stop
 started, and do not wait for it unless the next step needs a stopped phone. A webhook gets
 `phone.stopped` when it ends (see `references/tasks/delete-and-errors.md`).
 

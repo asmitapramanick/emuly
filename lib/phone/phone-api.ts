@@ -1,4 +1,4 @@
-import { errorResponse, json, readJsonObject } from "../http.ts";
+import { errorResponse, json, readJsonObject, type BodyFields } from "../http.ts";
 import { crossOrigin } from "../auth/origin.ts";
 import { DEFAULT_DEVICE_PRESET, DEVICE_PRESETS, devicePreset } from "../shared/device-presets.ts";
 import type { createPhoneService } from "./phone-mutations.ts";
@@ -7,6 +7,12 @@ import { phoneInputReply } from "./phone-errors.ts";
 import { PHONE_MACHINE } from "../github/github.ts";
 import { IDLE_MAX, IDLE_MIN, validIdle } from "../shared/idle.ts";
 import type { Usage } from "../data/usage.ts";
+
+/** What POST /v1/phones takes. Emuly picks the region from the caller's IP, so `location` is refused, not ignored. */
+export const CREATE_FIELDS: BodyFields = {
+  keys: ["idle_timeout_min", "device_preset"],
+  refused: { location: "Emuly picks the region from your IP address, so location cannot be set." },
+};
 
 /** HTTP boundary shared by route handlers. Identity always comes from the session. */
 export function createPhoneApi({ user, service, template, usage, defaults, clientIp }: {
@@ -49,7 +55,7 @@ export function createPhoneApi({ user, service, template, usage, defaults, clien
       if (crossOrigin(request, identity.authKind)) {
         return json({ error: "forbidden", message: "This request is not allowed from this origin." }, 403);
       }
-      const read = await readJsonObject(request);
+      const read = await readJsonObject(request, CREATE_FIELDS);
       if (read.response) return read.response;
       try {
         const body = read.value;

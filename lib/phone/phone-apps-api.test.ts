@@ -190,3 +190,22 @@ test("Apps gives a direct chunk ticket only to a signed-in browser upload, and a
   assert.deepEqual((await (await make()(get("?direct=1"), "one", ["app-installs", operation.id])).json()).direct, ticket);
   assert.equal((await (await make()(get("?direct=1", "cross-site"), "one", ["app-installs", operation.id])).json()).direct, undefined);
 });
+
+test("Apps input errors name the field the agent must fix", async () => {
+  const api = createPhoneAppsApi({ user: async () => ({ id: 1, authKind: "agent" }),
+    phone: () => ({ state: "running", android_state: "ready" }), runner: async () => Response.json({ ok: true }) });
+  const cases: [string[], unknown, string][] = [
+    [["apps", "open"], { packageId: "nope" }, "packageId"],
+    [["app-installs"], { source: "disk", key: "00000000-0000-0000-0000-000000000000" }, "source"],
+    [["app-installs"], { source: "url", key: "x" }, "key"],
+    [["app-installs"], { source: "url", key: "00000000-0000-0000-0000-000000000000", url: "http://example.com/a.apk" }, "url"],
+    [["file-fetches"], { key: "00000000-0000-0000-0000-000000000000", url: "https://example.com/a", dest: "/etc/x" }, "dest"],
+  ];
+  for (const [route, body, field] of cases) {
+    const response = await api(request("POST", JSON.stringify(body)), "one", route);
+    assert.equal(response.status, 400, field);
+    const answer = await response.json();
+    assert.equal(answer.error, "invalid_input");
+    assert.equal(answer.field, field);
+  }
+});

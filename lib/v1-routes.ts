@@ -53,3 +53,41 @@ export function unknownRouteBody(method: string, path: string) {
   return { error: "not_found", message: `No route ${method} ${path}. The nearest routes are in near, and every route is in routes.`,
     near: nearRoutes(path), routes: V1_ROUTES };
 }
+
+/** One segment of a route: `{a|b}` is a fixed choice, any other `{name}` matches one segment. */
+function segmentMatches(pattern: string, part: string): boolean {
+  if (!pattern.startsWith("{")) return pattern === part;
+  const inner = pattern.slice(1, -1);
+  return inner.includes("|") ? inner.split("|").includes(part) : part !== "";
+}
+
+/** Pure: the methods that V1_ROUTES lists for a path. Empty means no listed route has this path. */
+export function routeMethods(path: string): string[] {
+  const asked = path.replace(/\/+$/, "").split("/");
+  const methods = V1_ROUTES.filter(route => {
+    const known = route.split(" ")[1].split("/");
+    return known.length === asked.length && known.every((pattern, i) => segmentMatches(pattern, asked[i]));
+  }).map(route => route.split(" ")[0]);
+  return [...new Set(methods)];
+}
+
+/** HEAD and OPTIONS are answered by Next itself, so the guard leaves them alone. */
+const UNGUARDED = new Set(["HEAD", "OPTIONS"]);
+
+/**
+ * Pure: the JSON refusal for a /v1 request that Next would answer before any route runs, or null.
+ * Next sends an HTML 400 for a path with bad percent-encoding and an empty 405 for a method that
+ * a route file does not export. An agent needs JSON with a code in both cases.
+ */
+export function v1Refusal(method: string, rawPath: string):
+  { status: number; body: Record<string, unknown>; headers?: Record<string, string> } | null {
+  try { decodeURIComponent(rawPath); }
+  catch {
+    return { status: 400, body: { error: "invalid_input", message: "The path has bad percent-encoding. Encode each id with encodeURIComponent.", field: "path" } };
+  }
+  if (UNGUARDED.has(method)) return null;
+  const allowed = routeMethods(rawPath);
+  if (!allowed.length || allowed.includes(method)) return null;
+  return { status: 405, headers: { Allow: allowed.join(", ") },
+    body: { error: "method_not_allowed", message: `${method} is not allowed on ${rawPath}. Use ${allowed.join(" or ")}.`, allowed } };
+}

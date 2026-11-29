@@ -25,13 +25,14 @@ function deleteFixture(overrides: Partial<Parameters<typeof createPhoneDeleteApi
 const del = (path = `/v1/phones/${stored.id}`, headers: Record<string, string> = {}) =>
   new Request(`${base}${path}`, { method: "DELETE", headers });
 
-test("switch OFF rejects an agent DELETE with manage_url and never deletes", async () => {
+test("switch OFF points an agent DELETE at the approval flow and never deletes", async () => {
   const { api, calls } = deleteFixture();
   const response = await api(del(), stored.id);
   assert.equal(response.status, 403);
   const body = await response.json();
   assert.equal(body.error, "forbidden");
-  assert.match(body.message, /Open manage_url/);
+  assert.match(body.message, /delete-requests/);
+  assert.deepEqual(body.fix, { method: "POST", path: `/v1/phones/${stored.id}/delete-requests` });
   assert.equal(body.manage_url, `${base}/app/settings/agents`);
   assert.deepEqual(calls, ["switch:7"]);
 });

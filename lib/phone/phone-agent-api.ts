@@ -1,6 +1,6 @@
 import { parsePhoneError } from "./phone-response.ts";
 import "server-only";
-import { NO_STORE, errorResponse, json } from "../http.ts";
+import { NO_STORE, InputError, bad, errorResponse, inputReply, json, withField } from "../http.ts";
 import { INLINE_MAX } from "../../phone/runner/contracts.mjs";
 import { idleStopAt } from "./idle-stop.ts";
 import { crossOrigin } from "../auth/origin.ts";
@@ -20,7 +20,7 @@ import { runnerUpdateMessage } from "./phone-response.ts";
 import { bootProgress } from "./boot-progress.ts";
 import { checkScreenFirst } from "../agent-help.ts";
 import { phoneNotReady } from "./phone-not-ready.ts";
-import { NOT_HEADING_TO_READY, phoneStage, type PhoneFacts } from "./phone-stage.ts";
+import { NOT_HEADING_TO_READY, phoneStage, type PhoneFacts, type PhoneStage } from "./phone-stage.ts";
 
 type Identity = { id: number; login?: string; authKind?: "session" | "agent"; agentKeyId?: number };
 type PhoneView = Pick<Phone, "id" | "name" | "state" | "android_state" | "idle_timeout_min"> & Partial<Pick<Phone, "codespace_name" | "last_activity_at" | "android_started_at" | "last_started_at" | "keeping" | "state_detail" | "setup_failed" | "created_at" | "android_ready_at">> & { device_preset?: string; location?: string | null };
@@ -60,13 +60,14 @@ function notReady(id: string, stored: PhoneFacts) {
   return json(body, 409, headers);
 }
 
-class InputError extends Error {
-  readonly status: number;
-  /** `field` (the key the caller sent, never its value) and `allowed` (a fixed list from our code). */
-  readonly extra: { field?: string; header?: string; allowed?: unknown };
-  constructor(status: number, message: string, extra: InputError["extra"] = {}) { super(message); this.status = status; this.extra = extra; }
+/**
+ * adbArguments and adbTimeout come from the runner contract and throw a bare AdbError.
+ * This names the field that failed, so the agent knows which key to fix.
+ */
+function adbInput(args: unknown, timeout: unknown, fileCount: number) {
+  const parsed = withField("args", () => adbArguments(args, fileCount), AdbError);
+  return { args: parsed, timeout_s: withField("timeout_s", () => adbTimeout(timeout, parsed), AdbError) };
 }
-function bad(status: number, message: string, extra?: InputError["extra"]): never { throw new InputError(status, message, extra); }
 class InlineLimitError extends Error {}
 const inlineLimitBody = (id: string) => ({ error: "upload_too_large", limit_bytes: ADB_INLINE_MAX_BYTES,
   message: `This route takes at most ${ADB_INLINE_MAX_BYTES / (1024 * 1024)} MB of files. For larger files (up to ${ADB_UPLOAD_MAX_BYTES / (1024 * 1024)} MB), `
@@ -141,6 +142,27 @@ async function readAdbMultipart(request: Request): Promise<{ args: unknown; time
   return { args, timeout, files };
 }
 
+/** The stage that each change ends at. */
+const CHANGE_TARGET = { start: "ready", stop: "stopped" } as const satisfies Record<"start" | "stop", PhoneStage>;
+const changeWait = (id: string, operation: "start" | "stop") =>
+  `/v1/phones/${encodeURIComponent(id)}?wait_for=${CHANGE_TARGET[operation]}&timeout_s=60`;
+
+/** Pure: the 200 body when the phone is already at the change's target stage, else null. */
+export function alreadyThere(id: string, operation: "start" | "stop", stage: PhoneStage) {
+  if (stage !== CHANGE_TARGET[operation]) return null;
+  return { id, status: stage, wait: changeWait(id, operation),
+    message: operation === "start" ? "The phone is already ready. Nothing changed." : "The phone is already stopped. Nothing changed." };
+}
+
+/** Pure: the 202 body for a change that Emuly accepted. */
+function changeAccepted(id: string, operation: "start" | "stop") {
+  const wait = changeWait(id, operation);
+  return { id, status: operation === "start" ? "starting" : "stopping", wait,
+    message: operation === "start"
+      ? `Start accepted. GET ${wait} answers when Android is ready, or after 60 s. Repeat it until done is true.`
+      : `Stop accepted. Android saves its state, then GitHub stops the codespace. GET ${wait} answers when the phone is stopped, or after 60 s.` };
+}
+
 /** The agent-facing phone routes: list/read plus lifecycle and adb. Both auth kinds may use them. */
 /** Grid options from the query. The runner checks the ranges and names them in a 400. */
 function gridQuery(query: URLSearchParams) {
@@ -203,7 +225,7 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
       retry_after: error.retryAfter }, 504, { "Retry-After": String(error.retryAfter) });
     if (error instanceof PhoneInputError) { const reply = phoneInputReply(error); return json(reply.body, reply.status, reply.headers); }
     if (error instanceof AdbError) return json({ error: "invalid_input", message: error.message }, 400);
-    if (error instanceof InputError) return json({ error: "invalid_input", message: error.message, ...error.extra }, error.status);
+    if (error instanceof InputError) return inputReply(error);
     return errorResponse(error, identity.login, fallback);
   };
   async function change(request: Request, id: string, operation: "start" | "stop") {
@@ -211,14 +233,13 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
     if (!identity) return json({ error: "unauthorized" }, 401);
     if (crossOrigin(request, identity.authKind)) return json({ error: "forbidden", message: "This request is not allowed from this origin." }, 403);
     try {
+      // A phone already at the target stage needs no GitHub call: say so with 200, not a 202 that promises a change.
+      const stored = await phone(identity.id, id);
+      const done = stored ? alreadyThere(id, operation, phoneStage(stored)) : null;
+      if (done) return json(done);
       if (operation === "stop") await (service.requestStop ?? service.stop)(identity.id, id);
       else await service.start(identity.id, id);
-      const target = operation === "start" ? "ready" : "stopped";
-      const wait = `/v1/phones/${encodeURIComponent(id)}?wait_for=${target}&timeout_s=60`;
-      return json({ id, status: operation === "start" ? "starting" : "stopping", wait,
-        message: operation === "start"
-          ? `Start accepted. GET ${wait} answers when Android is ready, or after 60 s. Repeat it until done is true.`
-          : `Stop accepted. Android saves its state, then GitHub stops the codespace. GET ${wait} answers when the phone is stopped, or after 60 s.` }, 202);
+      return json(changeAccepted(id, operation), 202);
     } catch (error) {
       return fail(identity, error, `The ${operation} request could not be confirmed. Check the phone before retrying.`);
     }
@@ -449,8 +470,9 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
           argsValue = body.args;
           timeoutValue = body.timeout_s;
         }
-        args = adbArguments(argsValue, uploaded.length);
-        const timeout_s = adbTimeout(timeoutValue, args);
+        const input = adbInput(argsValue, timeoutValue, uploaded.length);
+        args = input.args;
+        const timeout_s = input.timeout_s;
         loggable = true;
         const download = isDownload(args);
         const binary = download || request.headers.get("accept")?.includes("image/png") === true || isScreencap(args);
@@ -555,9 +577,8 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
           return json({ error: "upload_too_large", limit_bytes: ADB_UPLOAD_MAX_BYTES,
             message: `Attach at most ${ADB_UPLOAD_MAX_BYTES / (1024 * 1024)} MB in total.` }, 413);
         }
-        const args = adbArguments(body.args, files.length);
+        const { args, timeout_s } = adbInput(body.args, body.timeout_s, files.length);
         if (!FILE_COMMANDS.has(args[0])) bad(400, "adb/upload runs only install, install-multiple or push. Send other commands to /adb.", { field: "args", allowed: ["install", "install-multiple", "push"] });
-        const timeout_s = adbTimeout(body.timeout_s, args);
         const stored = await phone(identity.id, id);
         if (!stored) return json({ error: "not_found", message: "Phone not found." }, 404);
         if (stored.state !== "running" || stored.android_state !== "ready") {

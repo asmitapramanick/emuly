@@ -5,7 +5,13 @@ import { request as httpsRequest } from "node:https";
 import { request as httpRequest } from "node:http";
 import { publicOnly } from "../../phone/runner/ip-policy.mjs";
 
-export class WebhookInputError extends Error {}
+/** A bad webhook setting. `field` names the key the caller sent, as InputError does in lib/http.ts. */
+export class WebhookInputError extends Error {
+  readonly field?: string;
+  constructor(message: string, field?: string) { super(message); this.field = field; }
+}
+/** A webhook or delivery id that this account does not have: 404, not 400. */
+export class WebhookNotFoundError extends WebhookInputError {}
 export type ResolveHost = (host: string) => Promise<{ address: string; family: number }[]>;
 export type WebhookTarget = { url: URL; addresses: { address: string; family: number }[] };
 export const resolveHost: ResolveHost = host => lookup(host, { all: true, verbatim: true });
@@ -15,21 +21,22 @@ export const publicAddress = (address: string): boolean => publicOnly(address);
 
 /** Validate all DNS answers at registration and immediately before each send. */
 export async function webhookTarget(value: unknown, baseUrl: string, resolve: ResolveHost = resolveHost): Promise<WebhookTarget> {
-  if (typeof value !== "string" || value.length > 2048) throw new WebhookInputError("Enter an HTTPS URL.");
+  if (typeof value !== "string" || value.length > 2048) throw new WebhookInputError("Enter an HTTPS URL.", "url");
   let url: URL;
-  try { url = new URL(value); } catch { throw new WebhookInputError("Enter an HTTPS URL."); }
-  if (url.username || url.password || url.hash) throw new WebhookInputError("URL credentials and fragments are not allowed.");
+  try { url = new URL(value); } catch { throw new WebhookInputError("Enter an HTTPS URL.", "url"); }
+  if (url.username || url.password || url.hash) throw new WebhookInputError("URL credentials and fragments are not allowed.", "url");
   const host = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
   const local = new URL(baseUrl).hostname === "localhost" && host === "localhost";
   if (url.protocol !== "https:" && !(local && url.protocol === "http:")) {
-    throw new WebhookInputError("Use HTTPS. HTTP localhost requires Emuly itself to use localhost.");
+    throw new WebhookInputError(url.protocol === "http:" ? "Use HTTPS. HTTP works only for localhost, and only when Emuly itself runs on localhost."
+      : `Use an https:// URL. Webhooks cannot use ${url.protocol}`, "url");
   }
   let addresses: WebhookTarget["addresses"];
   try { addresses = isIP(host) ? [{ address: host, family: isIP(host) }] : await resolve(host); }
-  catch { throw new WebhookInputError("The webhook hostname could not be resolved."); }
+  catch { throw new WebhookInputError("The webhook hostname could not be resolved.", "url"); }
   if (!addresses.length || addresses.some(({ address }) => local
     ? !(address === "::1" || /^127\./.test(address)) : !publicAddress(address))) {
-    throw new WebhookInputError("The webhook must resolve to public addresses.");
+    throw new WebhookInputError("The webhook must resolve to public addresses.", "url");
   }
   return { url, addresses };
 }

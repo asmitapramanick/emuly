@@ -84,7 +84,9 @@ ffmpeg is not in this codespace. Follow `fix`: stop the phone, then start it. Th
 
 ## forbidden
 The request is not allowed: a cross-site call, or an agent key without this right. If the body has
-`manage_url`, give the user that link. Do not work around a 403.
+`fix`, call it: for a phone delete, `fix` is `POST /v1/phones/<id>/delete-requests`, and the user
+approves at `approve_url`. If the body has `manage_url`, the user can change the right there.
+Do not work around a 403.
 
 ## github_refused
 GitHub said no. `reason` says why:
@@ -132,8 +134,10 @@ The setup code or device code is wrong. Check it, or start the sign-in again.
 The sign-in grant is not valid any more. Start the sign-in again with `POST /v1/agent/device`.
 
 ## invalid_input
-Your request is wrong. `field` names the bad key (or `header` the bad header). `allowed` lists the
-values or gives `{min, max}`. Fix the request. Do not send it again unchanged.
+Your request is wrong. `field` names the bad key (or `header` the bad header, or `path` a path with
+bad percent-encoding). `allowed` lists the values or gives `{min, max}`. A body key that the route
+does not take is also `invalid_input`, and then `allowed` lists the keys that it takes. Fix the
+request. Do not send it again unchanged.
 
 ## invalid_package
 The package ID is not valid. Use a `packageId` from `GET /v1/phones/<id>/apps`.
@@ -175,7 +179,8 @@ The account has its most phones. List them (`fix`) and reuse one. Ask the user b
 The phone could not set up the link. Read `message`. Retry once, then tell the user.
 
 ## method_not_allowed
-This path does not take this HTTP method. Check the method in `references/tasks/phones.md`.
+This path does not take this HTTP method. `allowed` (and the `Allow` header) lists the methods
+that it takes. Send the request again with one of them.
 
 ## no_launcher
 The app has no launcher screen, so it cannot open. Use adb (`am start`) with a named activity.
@@ -184,7 +189,8 @@ The app has no launcher screen, so it cannot open. Use adb (`am start`) with a n
 No recording exists. Start one with `POST /v1/phones/<id>/recording/start`.
 
 ## not_available
-This feature is not on for this server or phone. Do not retry.
+This feature is not on for this server or phone. For `agent-device`, the phone must exist, be
+ready, and run a current setup. Do not retry the same call unchanged.
 
 ## not_found
 No such phone (or webhook, or request) on this account. List with `GET /v1/phones` and use a real id.
