@@ -114,16 +114,27 @@ async function main() {
       const file = option("--apk") ?? await fetchApk(UPLOAD_PACKAGE);
       const operation = await uploadApk(id, file);
       const done = await finish(id, operation.id);
-      check(done.stage === "succeeded", `stage ${done.stage}: ${done.error_message ?? ""}`);
-      return `${done.package_id ?? UPLOAD_PACKAGE}, ${statSync(file).size} bytes`;
+      check(done.stage === "succeeded", `stage ${done.stage}: ${done.message ?? ""}`);
+      return `${done.packageId ?? UPLOAD_PACKAGE}, ${statSync(file).size} bytes`;
     });
-    await step("apps: 2 URL installs at the same time, both succeeded", async () => {
+    await step("apps: 2 URL installs sent at once: one runs, one gets 409 operation_active; then both succeed", async () => {
+      // The runner runs one install at a time per phone (phone/runner/apps.mjs). The second request
+      // must get 409 operation_active with a fix that reads the installs; it then runs after the first.
       const urls = await Promise.all(URL_PACKAGES.map(fdroidUrl));
-      const [a, b] = await Promise.all(urls.map(url => api("POST", `/v1/phones/${id}/app-installs`, { source: "url", key: randomUUID(), url })));
+      const sent = await Promise.all(urls.map(url => call("POST", `/v1/phones/${id}/app-installs`, { source: "url", key: randomUUID(), url })
+        .then(async response => ({ url, status: response.status, body: await response.json() as Json }))));
+      const ran = sent.filter(item => item.status < 300);
+      const refused = sent.filter(item => item.status === 409);
+      check(ran.length === 1 && refused.length === 1, `statuses ${sent.map(item => item.status).join(", ")}`);
+      check(refused[0]!.body.error === "operation_active", `error ${refused[0]!.body.error}`);
+      check(String(refused[0]!.body.fix?.path ?? "").endsWith("/app-installs"), `fix ${JSON.stringify(refused[0]!.body.fix)}`);
       if (page) await page.goto(`${BASE}/app/phones/${id}?tab=apps`);
-      const done = await Promise.all([finish(id, a.id), finish(id, b.id)]);
-      for (const item of done) check(item.stage === "succeeded", `${item.url ?? item.id}: stage ${item.stage}: ${item.error_message ?? ""}`);
-      return done.map(item => item.package_id).join(", ");
+      const first = await finish(id, ran[0]!.body.id);
+      check(first.stage === "succeeded", `${ran[0]!.url}: stage ${first.stage}: ${first.message ?? ""}`);
+      const again = await api("POST", `/v1/phones/${id}/app-installs`, { source: "url", key: randomUUID(), url: refused[0]!.url });
+      const second = await finish(id, again.id);
+      check(second.stage === "succeeded", `${refused[0]!.url}: stage ${second.stage}: ${second.message ?? ""}`);
+      return `409 with fix; then ${first.packageId}, ${second.packageId}`;
     });
     if (page) await step("browser: Apps panel shows the installs", async () => {
       const panel = page.getByRole("region", { name: "Apps" });
@@ -137,7 +148,7 @@ async function main() {
       const done = await finish(id, op.id);
       check(done.stage === "failed", `stage ${done.stage}`);
       if (page) await page.getByText(new URL(BASE).host).first().waitFor({ timeout: 15_000 }).catch(() => {});
-      return `${done.error_code ?? ""} ${done.error_message ?? ""}`.trim();
+      return `${done.errorCode ?? ""} ${done.message ?? ""}`.trim();
     });
     await step("apps: a large URL install is cancelled", async () => {
       const op = await api("POST", `/v1/phones/${id}/app-installs`, { source: "url", key: randomUUID(), url: await fdroidUrl(BIG_PACKAGE) });
@@ -145,7 +156,7 @@ async function main() {
       await api("POST", `/v1/phones/${id}/app-installs/${op.id}/cancel`);
       const done = await finish(id, op.id);
       check(done.stage === "cancelled", `stage ${done.stage}`);
-      return `cancelled at ${done.bytes_received ?? 0} bytes`;
+      return `cancelled at ${done.bytesReceived ?? 0} bytes`;
     });
     await step("apps: the inventory lists the 3 installed apps", async () => {
       const inventory = JSON.stringify(await api("GET", `/v1/phones/${id}/apps`));
@@ -166,8 +177,8 @@ async function main() {
       const links = await api("GET", `/v1/phones/${id}/links`);
       check(JSON.stringify(links).includes(String(LINK_PORT)), "the port is not in GET /links");
       const reach = (await until(async () => {
-        const reply = await api("POST", `/v1/phones/${id}/adb`, { args: ["shell", `nc -w 3 127.0.0.1 ${LINK_PORT} </dev/null`] }, { "X-Emuly-Note": "verify: read the link" });
-        check(String(reply.stdout).includes(LINK_REPLY), `phone read: ${String(reply.stdout).slice(0, 80)}`);
+        const reply = await api("POST", `/v1/phones/${id}/adb`, { args: ["shell", `(sleep 2) | toybox nc -w 3 127.0.0.1 ${LINK_PORT} 2>&1; echo exit=$?`] }, { "X-Emuly-Note": "verify: read the link" });
+        check(String(reply.stdout).includes(LINK_REPLY), `phone read: ${JSON.stringify(String(reply.stdout).slice(0, 120))} stderr ${JSON.stringify(String(reply.stderr ?? "").slice(0, 120))}`);
         return reply;
       }, 30_000)) as Json;
       if (page) {
