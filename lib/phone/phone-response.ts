@@ -1,4 +1,5 @@
 import { PORTS } from "../../phone/runner/contracts.mjs";
+import { canonicalCode } from "../error-codes.ts";
 import { APK_MAX_BYTES, isAppInstallStage, type AppInstall, type InstalledApp } from "./phone-apps-contract.ts";
 
 /** A response failed its runtime contract. Never include the received payload in errors. */
@@ -45,6 +46,7 @@ export function parseAppInstall(value: unknown): AppInstall {
   requireField(result.versionCode === undefined || version(result.versionCode));
   requireField(result.errorCode === undefined || code(result.errorCode));
   requireField(result.message === undefined || text(result.message, 2048));
+  if (result.errorCode !== undefined) result.errorCode = canonicalCode(result.errorCode as string);
   return result as AppInstall;
 }
 
@@ -63,10 +65,10 @@ export function parsePhoneError(value: unknown): { error: string; message: strin
   const result = object(value);
   if (result.message !== undefined) {
     requireField(code(result.error) && text(result.message, 2048));
-    return { error: result.error as string, message: result.message as string };
+    return { error: canonicalCode(result.error as string), message: result.message as string };
   }
   requireField(text(result.error, 2048) && (result.errorCode === undefined || code(result.errorCode)));
-  return { error: (result.errorCode as string | undefined) ?? "request_failed", message: result.error as string };
+  return { error: canonicalCode((result.errorCode as string | undefined) ?? "request_failed"), message: result.error as string };
 }
 
 export function parseAppOpened(value: unknown): { ok: true } {
@@ -132,7 +134,7 @@ export function parseFileFetch(value: unknown): FileFetch {
     can_cancel: r.can_cancel };
   if (r.sha256 !== undefined) out.sha256 = r.sha256 as string;
   if (r.content_type !== undefined) out.content_type = r.content_type as string | null;
-  if (r.error_code !== undefined) out.error_code = r.error_code as string;
+  if (r.error_code !== undefined) out.error_code = canonicalCode(r.error_code as string);
   if (r.message !== undefined) out.message = r.message as string;
   return out;
 }

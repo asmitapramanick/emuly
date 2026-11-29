@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addAgentHelp, callerOf, withAgentHelp } from "./agent-help.ts";
+import { addAgentHelp, addJobDocs, callerOf, withAgentHelp } from "./agent-help.ts";
 import { phoneNotReady } from "./phone/phone-not-ready.ts";
 import { V1_ROUTES } from "./v1-routes.ts";
 
@@ -188,4 +188,63 @@ test("a code that is an Object method name gets no helper", () => {
     assert.equal(out.error, code);
     assert.equal(out.fix, undefined);
   }
+});
+
+test("every code the runner throws is a known code or an alias, so it gets its docs", async () => {
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const { CODE_ALIASES, isErrorCode } = await import("./error-codes.ts");
+  const dir = new URL("../phone/runner/", import.meta.url);
+  // Error codes: fail(status, code), new XError(status, code), and errorCode / error_code fields of failed jobs.
+  const pattern = /(?:fail|Error)\(\s*\d{3},\s*"([a-z_]+)"|(?:errorCode|error_code): *(?:[^"{}]*\? *)?"([a-z_]+)"(?: *: *"([a-z_]+)")?/g;
+  const codes = new Set<string>();
+  for (const name of readdirSync(dir).filter(file => file.endsWith(".mjs") && !file.includes(".test."))) {
+    for (const match of readFileSync(new URL(name, dir), "utf8").matchAll(pattern)) for (const code of match.slice(1)) if (code) codes.add(code);
+  }
+  assert.ok(codes.size > 40, `only ${codes.size} codes found: the scan pattern is broken`);
+  const unknown = [...codes].filter(code => !isErrorCode(code) && !Object.hasOwn(CODE_ALIASES, code));
+  assert.deepEqual(unknown, []);
+  for (const target of Object.values(CODE_ALIASES)) assert.ok(isErrorCode(target));
+});
+
+test("old runner names become the API code where runner replies enter", async () => {
+  const { parsePhoneError, parseFileFetch } = await import("./phone/phone-response.ts");
+  assert.equal(parsePhoneError({ error: "Too many.", errorCode: "rate_limit" }).error, "rate_limited");
+  assert.equal(parsePhoneError({ error: "Start it.", errorCode: "not_ready" }).error, "phone_not_ready");
+  assert.equal(parsePhoneError({ error: "Phone operation failed.", errorCode: "runner_error" }).error, "request_failed");
+  assert.equal(parsePhoneError({ error: "x", errorCode: "not_installed" }).error, "not_installed");
+  const fetch = parseFileFetch({ id: "00000000-0000-0000-0000-000000000000", url_host: "a.example", dest: "/sdcard/a", stage: "failed",
+    bytes_received: 0, total_bytes: null, error_code: "rate_limit", created_at: "x", updated_at: "x", can_cancel: false });
+  assert.equal(fetch.error_code, "rate_limited");
+});
+
+test("runner codes get a next step where one helps", () => {
+  const apps = addAgentHelp({ error: "not_installed", message: "x" }, ctx(404, "/v1/phones/p-1/apps/open", curl));
+  assert.deepEqual(apps.fix, { method: "GET", path: "/v1/phones/p-1/apps" });
+  assert.equal(apps.docs, `${BASE}/.well-known/skills/emuly-playbook/references/tasks/errors.md#not_installed`);
+  assert.deepEqual(addAgentHelp({ error: "operation_active", message: "x" }, ctx(409, "/v1/phones/p-1/file-fetches", curl)).fix,
+    { method: "GET", path: "/v1/phones/p-1/file-fetches" });
+  assert.deepEqual(addAgentHelp({ error: "operation_active", message: "x" }, ctx(409, "/v1/phones/p-1/app-installs", curl)).fix,
+    { method: "GET", path: "/v1/phones/p-1/app-installs" });
+  // A missing setup tool: stop, wait for stopped, start, wait for ready.
+  const restart = addAgentHelp({ error: "ffmpeg_missing", message: "x" }, ctx(503, "/v1/phones/p-1/recording/grid", curl)).fix as Record<string, any>;
+  assert.deepEqual([restart.path, restart.then.path, restart.then.then.path, restart.then.then.then.path],
+    ["/v1/phones/p-1/stop", "/v1/phones/p-1?wait_for=stopped&timeout_s=60", "/v1/phones/p-1/start", "/v1/phones/p-1?wait_for=ready&timeout_s=60"]);
+  // Never a fix that stops a recording the agent may not own.
+  assert.deepEqual(addAgentHelp({ error: "recording_busy", message: "x" }, ctx(409, "/v1/phones/p-1/recording/start", curl)).fix,
+    { method: "GET", path: "/v1/phones/p-1/recording/status" });
+});
+
+test("failed install and file fetch jobs in 200 replies get docs; other jobs and routes do not change", async () => {
+  const failed = addJobDocs({ id: "j", stage: "failed", errorCode: "signature_mismatch" }, BASE);
+  assert.equal(failed.docs, `${BASE}/.well-known/skills/emuly-playbook/references/tasks/errors.md#signature_mismatch`);
+  const list = addJobDocs({ fetches: [{ stage: "failed", error_code: "checksum_mismatch" }, { stage: "done" }] }, BASE);
+  assert.deepEqual((list.fetches as Record<string, unknown>[]).map(job => job.docs !== undefined), [true, false]);
+  assert.equal(addJobDocs({ stage: "failed", errorCode: "made_up" }, BASE).docs, undefined);
+  const request = new Request(`${BASE}/v1/phones/p-1/app-installs/j`, { headers: curl });
+  const reply = await withAgentHelp(Response.json({ id: "j", stage: "failed", errorCode: "split_apk" }), request, BASE);
+  assert.equal((await reply.json()).docs, `${BASE}/.well-known/skills/emuly-playbook/references/tasks/errors.md#split_apk`);
+  const done = Response.json({ id: "j", stage: "done" });
+  assert.equal(await withAgentHelp(done, request, BASE), done);
+  const apps = Response.json({ apps: [] });
+  assert.equal(await withAgentHelp(apps, new Request(`${BASE}/v1/phones/p-1/apps`), BASE), apps);
 });

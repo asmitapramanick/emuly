@@ -27,7 +27,7 @@ export function phoneNotReady(id: string, stored: PhoneFacts): Reply {
 }
 
 /** Steps that end with the phone started and ready. */
-const startThenWait = (id: string): Step => ({ method: "POST", path: `${phonePath(id)}/start`, then: waitReady(id) });
+export const startThenWait = (id: string): Step => ({ method: "POST", path: `${phonePath(id)}/start`, then: waitReady(id) });
 
 /** A reply that only waits: Retry-After in the header and the body. */
 const waitReply = (body: Record<string, unknown>, seconds = 10): Reply =>

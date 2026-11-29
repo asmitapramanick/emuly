@@ -11,11 +11,12 @@
  * The route wrapper (lib/diagnostics/api-usage-route.ts) calls `addAgentHelp` on each JSON error,
  * so new routes get the help without extra code. Fields a route already set are never replaced,
  * with one exception: the generic "Phone not found." message gets the phone id (see `not_found`).
- * `docs` links to the section for the code in the skill's errors page.
+ * `docs` links to the section for the code in the skill's errors page. Failed install and file fetch
+ * jobs in 200 replies get `docs` too (`addJobDocs`).
  */
 
 import { errorDocsUrl, isErrorCode } from "./error-codes.ts";
-import { phonePath, waitStopped } from "./phone/phone-not-ready.ts";
+import { phonePath, startThenWait, waitStopped } from "./phone/phone-not-ready.ts";
 import { IDEMPOTENCY_KEY } from "./phone/phone-adb-contract.ts";
 
 export type Fix = {
@@ -170,6 +171,31 @@ const HELPERS: Record<string, Helper> = {
   rate_limited(out) {
     out.hint ??= "Wait retry_after seconds. To wait for a phone, use GET /v1/phones/{id}?wait_for=ready instead of starting it again.";
   },
+  not_installed(out, id) {
+    if (id) out.fix ??= { method: "GET", path: `${phonePath(id)}/apps` };
+    out.hint ??= "List the installed apps and use a packageId from the list, or install the app first.";
+  },
+  operation_active(out, id, { pathname }) {
+    // One install and one file fetch at a time: read the active one, then wait for it or cancel it.
+    const jobs = /\/file-fetches(\/|$)/.test(pathname) ? "file-fetches" : "app-installs";
+    if (id) out.fix ??= { method: "GET", path: `${phonePath(id)}/${jobs}` };
+  },
+  offset_conflict(out, id, { pathname }) {
+    const job = /\/app-installs\/([^/]+)/.exec(pathname)?.[1];
+    if (id && job) out.fix ??= { method: "GET", path: `${phonePath(id)}/app-installs/${job}` };
+    out.hint ??= "Read bytesReceived from the installation, then send the next chunk from that offset.";
+  },
+  adb_busy: retrySame,
+  recording_busy(out, id) {
+    if (id) out.fix ??= { method: "GET", path: `${phonePath(id)}/recording/status` };
+    out.hint ??= "A recording runs. Stop it with POST recording/stop if you started it. Do not stop a recording that the user started.";
+  },
+  dest_exists(out) {
+    out.hint ??= "Choose another dest, or send the same request with \"overwrite\": true only if the old file can go.";
+  },
+  ffmpeg_missing: restartPhone,
+  tools_unavailable: restartPhone,
+  isolation_unavailable: restartPhone,
   request_failed(out) {
     out.report ??= ISSUE_URL;
     if (out.ran === "unknown") return;
@@ -177,6 +203,39 @@ const HELPERS: Record<string, Helper> = {
     out.max_retries ??= 1;
   },
 };
+
+/** The phone setup is missing a tool. A new start runs the setup again, and the setup installs it. */
+function restartPhone(out: Record<string, unknown>, id: string | undefined) {
+  if (!id) return;
+  out.fix ??= { method: "POST", path: `${phonePath(id)}/stop`, then: { ...waitStopped(id), then: startThenWait(id) } };
+}
+function retrySame(out: Record<string, unknown>) {
+  out.max_retries ??= 2;
+  out.fix ??= { same_request: true };
+}
+
+/** Job states whose code tells the agent what went wrong. */
+const FAILED_JOB = new Set(["failed", "interrupted", "cancelled"]);
+/** Bodies that hold install or file fetch jobs. Success replies stay unread on every other route. */
+const JOB_ROUTE = /^\/v1\/phones\/[^/]+\/(app-installs|file-fetches)(\/|$)/;
+
+/**
+ * Adds `docs` to each failed install or file fetch job. Those replies are 200s, so `addAgentHelp`
+ * never sees their `errorCode` (installs) or `error_code` (file fetches). Pure.
+ */
+export function addJobDocs(body: Record<string, unknown>, baseUrl: string): Record<string, unknown> {
+  const one = (job: unknown) => {
+    if (!job || typeof job !== "object") return job;
+    const record = job as Record<string, unknown>;
+    const code = record.errorCode ?? record.error_code;
+    if (typeof code !== "string" || !isErrorCode(code) || !FAILED_JOB.has(String(record.stage)) || has(record, "docs")) return job;
+    return { ...record, docs: errorDocsUrl(baseUrl, code) };
+  };
+  for (const list of ["operations", "fetches"]) {
+    if (Array.isArray(body[list])) return { ...body, [list]: (body[list] as unknown[]).map(one) };
+  }
+  return one(body) as Record<string, unknown>;
+}
 
 /** Error bodies larger than this are passed through unchanged: they are not ours to rewrite. */
 export const HELP_BODY_LIMIT = 16 * 1024;
@@ -186,7 +245,9 @@ export const HELP_BODY_LIMIT = 16 * 1024;
  * Status and headers stay the same, except Content-Length, which the new body sets.
  */
 export async function withAgentHelp(response: Response, request: Request, baseUrl: string): Promise<Response> {
-  if (response.status < 400 || !(response.headers.get("content-type") ?? "").includes("application/json") || !response.body) return response;
+  const pathname = new URL(request.url).pathname;
+  const job = response.status < 300 && JOB_ROUTE.test(pathname);
+  if ((response.status < 400 && !job) || !(response.headers.get("content-type") ?? "").includes("application/json") || !response.body) return response;
   if (Number(response.headers.get("content-length") ?? 0) > HELP_BODY_LIMIT) return response;
   let body: unknown;
   try {
@@ -195,10 +256,11 @@ export async function withAgentHelp(response: Response, request: Request, baseUr
     body = JSON.parse(text);
   } catch { return response; }
   if (!body || typeof body !== "object" || Array.isArray(body)) return response;
-  const helped = addAgentHelp(body as Record<string, unknown>, {
-    status: response.status, pathname: new URL(request.url).pathname, headers: request.headers, baseUrl,
+  const helped = job ? addJobDocs(body as Record<string, unknown>, baseUrl) : addAgentHelp(body as Record<string, unknown>, {
+    status: response.status, pathname, headers: request.headers, baseUrl,
     retryAfter: response.headers.get("retry-after"),
   });
+  if (helped === body) return response;
   const headers = new Headers(response.headers);
   headers.delete("content-length");
   return new Response(JSON.stringify(helped), { status: response.status, statusText: response.statusText, headers });

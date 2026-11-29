@@ -15,6 +15,9 @@ Never retry more than `max_retries` times. Then tell the user what failed.
 ## access_denied
 The user said no on the device sign-in page. Do not ask again unless the user asks you to.
 
+## adb_busy
+Another adb command held the phone too long. Wait a few seconds and send the same request, at most `max_retries` times.
+
 ## adb_failed
 The adb command failed on the phone, or its reply was lost. Read `ran`. With `ran: "unknown"`, check the
 screen first (`fix`). Send the command again only if the change is not there, with an `Idempotency-Key`.
@@ -39,17 +42,45 @@ A signed request did not match. Do not retry with the same body.
 Another request for this phone is still running. Wait `retry_after` seconds and send the same request,
 at most `max_retries` times.
 
+## cancelled
+Someone cancelled the install or file fetch. Start it again only if you or the user still want it.
+
+## checksum_mismatch
+The downloaded file's SHA-256 is not the `sha256` you sent. Nothing was pushed. Check the link and the hash.
+Do not retry with the same values.
+
 ## connection_unavailable
 Emuly could not reach the phone. Read the phone with `GET /v1/phones/<id>` before you retry.
 
 ## denied
 The user kept the phone on the delete approval page. Do not delete it.
 
+## dest_exists
+The file at `dest` exists. Choose another `dest`, or send `"overwrite": true` only if the old file can go.
+
+## digest_mismatch
+An upload chunk failed its integrity check. Send the same chunk again.
+
 ## direct_upload_unavailable
 The direct upload route is off for this phone. Use `POST /v1/phones/<id>/app-installs`, or the CLI.
 
+## download_failed
+The download server gave an error or the download broke. Check that the link is a direct HTTPS file link, then try again once.
+
+## empty_apk
+The downloaded file is empty. Check the link.
+
+## encoded_download
+The server sent a compressed download. Use a direct, uncompressed file link.
+
 ## expired_token
 The device code or setup code is too old. Start the sign-in again with `POST /v1/agent/device`.
+
+## ffmpeg_failed
+ffmpeg could not make the image. Use smaller values (`fps`, `count`, `scale`), then retry once.
+
+## ffmpeg_missing
+ffmpeg is not in this codespace. Follow `fix`: stop the phone, then start it. The setup installs ffmpeg.
 
 ## forbidden
 The request is not allowed: a cross-site call, or an agent key without this right. If the body has
@@ -70,8 +101,32 @@ GitHub said no. `reason` says why:
 | `github_down` | GitHub had an error. Wait `retry_after`, then send the same request. |
 | `other` | Show `message` to the user. |
 
+## grid_page_out_of_range
+The frame grid has fewer pages. `message` gives the valid page range. Use a page in that range.
+
+## image_too_large
+The image is larger than 8 MB. Use smaller values (`fps`, `count`, `scale`).
+
+## incomplete
+The upload is not complete, or the file has the wrong size. Read the installation, send the missing chunks, or start the install again.
+
+## install_failed
+Android did not install the APK. Check the file. Read `message`, and tell the user if you cannot fix it.
+
+## installing
+The install has started and cannot be cancelled. Wait for it to finish.
+
+## invalid_apk
+The file is not a valid, signed, standalone APK. Choose another file.
+
+## invalid_chunk
+The upload chunk is wrong: a bad offset, size or body. Read the installation and send the right chunk.
+
 ## invalid_code
 The setup code or device code is wrong. Check it, or start the sign-in again.
+
+## invalid_dest
+`dest` is not allowed. Use a file path under `/sdcard/` or `/data/local/tmp/`, with no `.`, `..` or `//` parts.
 
 ## invalid_grant
 The sign-in grant is not valid any more. Start the sign-in again with `POST /v1/agent/device`.
@@ -79,6 +134,9 @@ The sign-in grant is not valid any more. Start the sign-in again with `POST /v1/
 ## invalid_input
 Your request is wrong. `field` names the bad key (or `header` the bad header). `allowed` lists the
 values or gives `{min, max}`. Fix the request. Do not send it again unchanged.
+
+## invalid_package
+The package ID is not valid. Use a `packageId` from `GET /v1/phones/<id>/apps`.
 
 ## invalid_path
 The path in the request (for example an adb file path) is not allowed. Change it.
@@ -89,11 +147,41 @@ The request is missing a part or has a wrong shape. Read `message` and fix the r
 ## invalid_response
 The phone sent a reply Emuly could not read. Retry once. If it fails again, read the phone's state.
 
+## invalid_stage
+The installation does not take file chunks now. Read its `stage`.
+
+## invalid_ticket
+The direct upload ticket is missing, expired or for another install. Get a new one with `GET /v1/phones/<id>/app-installs/<install>?direct=1`.
+
+## invalid_type
+The body has the wrong content type. Send the APK chunk as `application/octet-stream`.
+
+## invalid_url
+The URL is not valid. Use HTTPS on port 443, with no user name, password or `#` part.
+
+## isolation_unavailable
+The phone cannot check APKs safely now. Follow `fix`: stop the phone, then start it. The setup repairs it.
+
+## key_conflict
+This `key` belongs to another file or fetch. Use a new `key` for a new request.
+
+## launch_failed
+Android could not open the app. List apps with `GET /v1/phones/<id>/apps`, then retry once.
+
 ## limit_reached
 The account has its most phones. List them (`fix`) and reuse one. Ask the user before you delete a phone.
 
+## link_failed
+The phone could not set up the link. Read `message`. Retry once, then tell the user.
+
 ## method_not_allowed
 This path does not take this HTTP method. Check the method in `references/tasks/phones.md`.
+
+## no_launcher
+The app has no launcher screen, so it cannot open. Use adb (`am start`) with a named activity.
+
+## no_recording
+No recording exists. Start one with `POST /v1/phones/<id>/recording/start`.
 
 ## not_available
 This feature is not on for this server or phone. Do not retry.
@@ -101,9 +189,24 @@ This feature is not on for this server or phone. Do not retry.
 ## not_found
 No such phone (or webhook, or request) on this account. List with `GET /v1/phones` and use a real id.
 
+## not_installed
+The app is not on the phone. List apps (`fix`) and use a real `packageId`, or install the app first.
+
+## not_recording
+No recording runs now. Start one first.
+
+## offset_conflict
+The chunk offset is not the next byte. Read the installation (`fix`) and send from `bytesReceived`.
+
+## operation_active
+Another install or file fetch runs on this phone. Read it (`fix`), then wait for it or cancel it.
+
 ## output_too_large
 The adb output is too big to send back (`ran: true`, so it ran). Write it to a file on the phone, then
 pull the file, or ask for less output.
+
+## phone_check_failed
+The phone did not answer a file check. Retry once. If it fails again, read the phone's state.
 
 ## phone_conflict
 The phone is in the wrong state for this step, or another step holds it. With a `fix`, read the phone,
@@ -117,9 +220,27 @@ then a wait. A starting or booting phone only needs a wait: do not start it agai
 that Emuly is renewing (`keeping`), needs a wait for `stopped`, then a start. After a stop that was not
 confirmed, `fix` is a new stop.
 
+## private_url
+The URL points to a private or local address. Use a public download link.
+
+## push_failed
+adb could not copy the file to the phone. Read `message`. Check storage, then retry once.
+
+## pushing
+The file copy to the phone has started and cannot be cancelled. Wait for it to finish.
+
 ## rate_limited
 Too many requests. Wait `retry_after` seconds. To wait for a phone, use
 `GET /v1/phones/<id>?wait_for=ready` instead of starting it again.
+
+## recording_busy
+A recording runs. Read it (`fix`). Stop it only if you started it. Do not stop the user's recording.
+
+## recording_failed
+The recording failed. Read `message`. Discard it, then start a new one.
+
+## redirect_limit
+The download has more than 5 redirects. Use the final, direct file link.
 
 ## request_failed
 Something failed on the way. Retry once after `retry_after`. With `ran: "unknown"` (adb), check the
@@ -129,8 +250,14 @@ screen first instead. If it fails again, tell the user and give them the `report
 The phone runs an old Emuly runner. Follow `fix` (update it, and repeat until `ready`). If that fails,
 follow `if_fix_fails` (stop the phone; the next start gets the new runner).
 
+## signature_mismatch
+The installed app has another signing certificate. Ask the user before you uninstall it: its data goes too.
+
 ## slow_down
 Device sign-in: you polled too fast. Add 5 s to `interval` and keep polling.
+
+## split_apk
+This is a split APK set. Use a standalone or universal APK.
 
 ## staging_full
 The upload area is full. Wait for other uploads to finish, or cancel old ones.
@@ -141,6 +268,21 @@ The phone has no free storage. Ask the user before you delete apps or files.
 ## timeout
 The phone did not answer in time, often just after boot. Wait `retry_after`, then send the same request.
 
+## too_large
+The file is larger than the limit in `message`. Use a smaller file.
+
+## too_many_notes
+This recording has the most notes it can keep. Stop it and start a new one for more notes.
+
+## tools_unavailable
+The APK tools are missing on the phone. Follow `fix`: stop the phone, then start it. The setup installs them.
+
+## transfer_timeout
+The APK transfer took too long. Start the install again.
+
+## ui_failed
+The phone could not read its screen layout. Retry once, or use `GET /v1/phones/<id>/screenshot`.
+
 ## ui_unavailable
 The phone could not read its screen layout now. Wait a second and retry, or use a screenshot.
 
@@ -150,5 +292,23 @@ The key or session is missing or not valid. `reason` says which. Sign in again w
 ## unavailable
 A short outage, for example a GitHub token refresh. Wait `retry_after`, then retry.
 
+## uncertain_outcome
+The install stopped while it ran. It may or may not be installed. List apps before you install again.
+
+## unsupported_abi
+The APK does not support this phone's processor. Use a universal APK.
+
+## unsupported_sdk
+The APK needs another Android version. Use an APK for this phone's Android version.
+
+## upload_failed
+The direct upload failed on the phone. Retry the chunk once, or use the CLI.
+
 ## upload_too_large
 The body is too big for this route. For an APK, use `POST /v1/phones/<id>/app-installs`, or the CLI.
+
+## verification_failed
+Android did not confirm the installed version. List apps, then install again if it is not there.
+
+## version_downgrade
+The APK is older than the installed app. Send `allowDowngrade: true` to keep the data, or use a newer APK.
