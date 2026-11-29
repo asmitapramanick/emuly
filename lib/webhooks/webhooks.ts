@@ -3,7 +3,8 @@ import { contexts } from "../auth/crypto-core.ts";
 import type { Client } from "@libsql/client";
 import { transaction, type DatabaseQueries } from "../data/async-database.ts";
 import { createEventEmitter, emitEvent, WEBHOOK_EVENTS } from "../data/events.ts";
-import { webhookTarget, WebhookInputError, type ResolveHost } from "./webhook-security.ts";
+import { unknownField, type BodyFields } from "../http.ts";
+import { webhookTarget, WebhookInputError, WebhookNotFoundError, type ResolveHost } from "./webhook-security.ts";
 
 export type Webhook = { id: string; url: string; events: "*" | string[]; enabled: boolean; created_at: string; failing_since: string | null };
 export type Delivery = { id: string; event_id: string; type: string; created_at: string; attempted_at: string | null;
@@ -11,6 +12,7 @@ export type Delivery = { id: string; event_id: string; type: string; created_at:
 /** Ends the pending deliveries of a webhook that is turned off. */
 export const cancelPending = (webhookId: string) => ({ sql: "UPDATE webhook_deliveries SET state = 'cancelled', next_try_at = NULL WHERE webhook_id = ? AND state = 'pending'", args: [webhookId] });
 type StoredWebhook = Omit<Webhook, "events" | "enabled"> & { events: string; enabled: number };
+const WEBHOOK_FIELDS: BodyFields = { keys: ["url", "events", "enabled", "roll_secret"] };
 export class WebhookRateLimitError extends WebhookInputError {}
 
 export function createWebhookService({ database, encrypt, baseUrl, resolve, deliver, clock = Date.now }: {
@@ -22,21 +24,22 @@ export function createWebhookService({ database, encrypt, baseUrl, resolve, deli
   const columns = "id, url, events, enabled, created_at, failing_since";
   async function owned(userId: number, id: string, queries: DatabaseQueries = database) {
     const row = (await queries.execute({ sql: `SELECT ${columns} FROM webhooks WHERE id = ? AND user_id = ?`, args: [id, userId] })).rows[0] as unknown as StoredWebhook | undefined;
-    if (!row) throw new WebhookInputError("Webhook not found.");
+    if (!row) throw new WebhookNotFoundError("Webhook not found.");
     return row;
   }
   function input(value: unknown): Record<string, unknown> {
     if (!value || typeof value !== "object" || Array.isArray(value)) throw new WebhookInputError("Expected a JSON object.");
     const body = value as Record<string, unknown>;
-    if (Object.keys(body).some(key => !["url", "events", "enabled", "roll_secret"].includes(key))) throw new WebhookInputError("Unknown webhook setting.");
-    if (body.enabled !== undefined && typeof body.enabled !== "boolean") throw new WebhookInputError("enabled must be true or false.");
-    if (body.roll_secret !== undefined && typeof body.roll_secret !== "boolean") throw new WebhookInputError("roll_secret must be true or false.");
+    const unknown = unknownField(body, WEBHOOK_FIELDS);
+    if (unknown) throw new WebhookInputError(unknown.message, unknown.extra.field);
+    if (body.enabled !== undefined && typeof body.enabled !== "boolean") throw new WebhookInputError("enabled must be true or false.", "enabled");
+    if (body.roll_secret !== undefined && typeof body.roll_secret !== "boolean") throw new WebhookInputError("roll_secret must be true or false.", "roll_secret");
     return body;
   }
   function selection(value: unknown) {
     if (value === "*") return "*";
     if (!Array.isArray(value) || !value.length || value.some(event => !(WEBHOOK_EVENTS as readonly unknown[]).includes(event))) {
-      throw new WebhookInputError("Pick at least one supported event, or all events (*).");
+      throw new WebhookInputError("Pick at least one supported event, or all events (*).", "events");
     }
     return JSON.stringify([...new Set(value)]);
   }
@@ -114,7 +117,7 @@ export function createWebhookService({ database, encrypt, baseUrl, resolve, deli
       const result = await database.execute({ sql: `INSERT INTO webhook_deliveries
         (id, webhook_id, event_id, type, body, next_try_at, state, created_at)
         SELECT ?, webhook_id, event_id, type, body, ?, 'pending', ? FROM webhook_deliveries WHERE id = ? AND webhook_id = ?`, args: [newId, iso(), iso(), deliveryId, id] });
-      if (!result.rowsAffected) throw new WebhookInputError("Delivery not found.");
+      if (!result.rowsAffected) throw new WebhookNotFoundError("Delivery not found.");
       return { id: newId };
     },
     emit: createEventEmitter(database),

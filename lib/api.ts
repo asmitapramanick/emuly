@@ -25,7 +25,7 @@ export function webhookApi() { return createWebhookApi({ user: getUser, service:
 
 export function phoneApi() {
   return createPhoneApi({ user: getUser, service: phoneControl(), template: templateRepository,
-    usage: async id => (await readUsage(asyncDb(), id)), defaults: async id => (await userSettings(asyncDb(), id)), clientIp });
+    usage: async id => (await readUsage(asyncDb(), id)), defaults: async id => (await userSettings(asyncDb(), id)), clientIp, baseUrl: () => env.baseUrl });
 }
 
 /** List/read/start/stop/adb share the agent-facing surface and the same origin rule. */

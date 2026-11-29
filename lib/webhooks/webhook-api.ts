@@ -1,7 +1,7 @@
 import { json, readJsonObject } from "../http.ts";
 import { crossOrigin } from "../auth/origin.ts";
 import type { createWebhookService } from "./webhooks.ts";
-import { WebhookInputError } from "./webhook-security.ts";
+import { WebhookInputError, WebhookNotFoundError } from "./webhook-security.ts";
 import { WebhookRateLimitError } from "./webhooks.ts";
 import { AGENT_WEBHOOK_MESSAGE, manageUrl } from "../auth/scope.ts";
 
@@ -41,7 +41,9 @@ export function createWebhookApi({ user, service }: {
       return json({ error: "method_not_allowed" }, 405);
     } catch (error) {
       if (error instanceof WebhookRateLimitError) return json({ error: "rate_limited", message: error.message }, 429);
-      if (error instanceof WebhookInputError || error instanceof SyntaxError) return json({ error: "invalid_input", message: error.message }, 400);
+      if (error instanceof WebhookNotFoundError) return json({ error: "not_found", message: error.message }, 404);
+      if (error instanceof WebhookInputError) return json({ error: "invalid_input", message: error.message, ...(error.field ? { field: error.field } : {}) }, 400);
+      if (error instanceof SyntaxError) return json({ error: "invalid_input", message: error.message }, 400);
       return json({ error: "request_failed", message: "The webhook request failed. Try again." }, 500);
     }
   };

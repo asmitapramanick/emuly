@@ -15,9 +15,12 @@ Use the first rule that fits:
 2. **A phone exists but is stopped.** Start it with `POST /v1/phones/<id>/start`, then wait
    until Android is ready (see below).
 3. **No phone exists.** Create one with `POST /v1/phones` and body `{"idle_timeout_min":30}`
-   (or `240` for a long task), then wait until Android is ready (see below).
+   (or `240` for a long task), then wait until Android is ready (see below). The body takes only
+   `idle_timeout_min` and `device_preset`. Any other key, such as `location`, gets **400**
+   `invalid_input` with that `field`. Emuly picks the region from your IP address.
 
-A start returns **202** with `status: "starting"` and a `wait` path. Call
+A create returns **201** with the `id`, a `wait` path and `open_phone`. A start returns **202** with `status: "starting"`, a `wait` path and `open_phone`. If the phone is already
+ready, it returns **200** with `status: "ready"`, and nothing changes. Call
 `GET /v1/phones/<id>?wait_for=ready&timeout_s=60`. The server holds the request and answers
 when Android is ready, when the start fails, or after 60 s. The answer has
 `wait: {for, done, failed, timed_out}`:
@@ -29,6 +32,8 @@ when Android is ready, when the start fails, or after 60 s. The answer has
 
 Every phone read has `boot: {stage, elapsed_s, ready_at, step?, note?, hint?}`. The stages in order are
 `codespace_creating`, `codespace_starting`, `android_setup`, `emulator_booting`, then `ready`.
+Other stages: `stopping`, `stopped`, `failed`, `stop_failed` (the last stop was not confirmed: stop again),
+and `keeping` (Emuly renews the phone's storage, then stops it by itself: wait for `stopped`, then start).
 `ready_at` is the time Android became ready. After 5 min, `note` and `hint` say if the wait is
 normal and what to do next. Follow `hint`.
 
@@ -38,7 +43,8 @@ Booting can take several minutes. Do not create a second phone while the first o
 
 `POST /v1/phones/<id>/stop` returns **202** at once with `status: "stopping"`. Android then
 saves its state, and GitHub stops the codespace. This takes about 1-2 minutes. To know when
-it ends, call `GET /v1/phones/<id>?wait_for=stopped&timeout_s=120`. Tell the user that the stop
+it ends, call `GET /v1/phones/<id>?wait_for=stopped&timeout_s=120`. If the phone is already
+stopped, the stop returns **200** with `status: "stopped"`, and nothing changes. Tell the user that the stop
 started, and do not wait for it unless the next step needs a stopped phone. A webhook gets
 `phone.stopped` when it ends (see `references/tasks/delete-and-errors.md`).
 
@@ -74,6 +80,10 @@ user for this. Check it yourself, once per session:
    (`references/tasks/native-adb.md` step 2) and put the real name in the commands. If `gh` does
    not work here, use the lookup form in case A below.
 3. **The port.** Use 5555. If it is in use where the tunnel runs, use 5556.
+
+Start, create and `GET /v1/phones/<id>` replies have `open_phone`. It holds `browser_url` and
+`window`: one command for `windows` and one for `unix` (macOS and Linux). In case A, give the
+user only that one command for their OS. It installs scrcpy if needed and opens the window.
 
 Then pick exactly one case and give only its commands. Never give the commands of a case
 that does not match.

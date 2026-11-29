@@ -1,18 +1,28 @@
 import "server-only";
 import { json } from "../http.ts";
 import { crossOrigin } from "../auth/origin.ts";
-import { AGENT_DELETE_PHONE_MESSAGE } from "../auth/scope.ts";
 import type { DatabaseQueries } from "../data/async-database.ts";
 import { createPhoneDeleteRequest, getPhoneDeleteRequest } from "../data/phone-deletions.ts";
 
 type Identity = { id: number; login?: string; authKind?: "session" | "agent"; agentKeyId?: number };
 type PhoneView = { id: string; name: string };
-type Removal = { ok: true } | { ok: false; status: number; error: string; message: string; retryAfter?: string };
+type Removal = { ok: true } | { ok: false; status: number; error: string; message: string; retryAfter?: string; extra?: Record<string, unknown> };
 
 
 /** DELETE /v1/phones/<id>. A session always deletes; an agent key needs the user's switch. */
 const MAX_WAIT_S = 25;
 const WAIT_STEP_MS = 1000;
+
+/**
+ * Pure: an agent key without delete rights asks the user instead. The fix is the approval flow
+ * (POST delete-requests); manage_url is only for a user who wants to allow agent deletes.
+ */
+export function agentDeleteRefused(id: string, manageUrl: string) {
+  const path = `/v1/phones/${encodeURIComponent(id)}/delete-requests`;
+  return { error: "forbidden",
+    message: `Agent keys cannot delete a phone directly. POST ${path} and show the user approve_url. The user can also allow agent deletes at manage_url.`,
+    fix: { method: "POST", path }, manage_url: manageUrl };
+}
 
 export function createPhoneDeleteApi({ user, phone, agentCanDelete, remove, record, baseUrl }: {
   user: () => Promise<Identity | null>;
@@ -28,14 +38,14 @@ export function createPhoneDeleteApi({ user, phone, agentCanDelete, remove, reco
     if (!identity) return json({ error: "unauthorized" }, 401);
     if (crossOrigin(request, identity.authKind)) return json({ error: "forbidden", message: "This request is not allowed from this origin." }, 403);
     if (identity.authKind === "agent" && !(await agentCanDelete(identity.id))) {
-      return json({ error: "forbidden", message: AGENT_DELETE_PHONE_MESSAGE, manage_url: settingsUrl() }, 403);
+      return json(agentDeleteRefused(id, settingsUrl()), 403);
     }
     const stored = await phone(identity.id, id);
     if (!stored) return json({ error: "not_found", message: "Phone not found." }, 404);
     const result = await remove(identity.id, id);
     if (!result.ok) {
       const owner = result.error === "github_refused" && identity.login ? { github_login: identity.login } : {};
-      return json({ error: result.error, message: result.message, ...owner }, result.status,
+      return json({ error: result.error, ...result.extra, message: result.message, ...owner }, result.status,
         result.retryAfter ? { "Retry-After": result.retryAfter } : undefined);
     }
     if (identity.authKind === "agent") {

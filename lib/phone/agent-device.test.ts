@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { agentDeviceBaseUrl, agentDeviceInfo, agentDevicePath, agentDeviceSession, agentDeviceTokenHash,
-  agentDeviceCommand, agentDeviceTokenMatches, agentDeviceUnavailable, proxyRequestHeaders } from "./agent-device.ts";
+  agentDeviceCommand, agentDeviceTokenMatches, agentDeviceUnavailable, proxyRequestHeaders, AGENT_DEVICE_UNAVAILABLE } from "./agent-device.ts";
 import { bearerValue as bearerToken } from "../auth/agent.ts";
 
 test("the activity log keeps only a short command name from an agent-device request", () => {
@@ -53,7 +53,7 @@ test("unavailable is one 404 with no reason attached", async () => {
   const response = agentDeviceUnavailable();
   assert.equal(response.status, 404);
   assert.equal(response.headers.get("cache-control"), "no-store");
-  assert.deepEqual(await response.json(), { error: "agent-device is not available on this phone" });
+  assert.deepEqual(await response.json(), AGENT_DEVICE_UNAVAILABLE);
 });
 
 test("catch-all segments are encoded and unsafe segments never reach the runner", () => {

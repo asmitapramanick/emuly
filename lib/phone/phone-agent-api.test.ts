@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createPhoneAgentApi } from "./phone-agent-api.ts";
+import { createPhoneAgentApi, waitResult } from "./phone-agent-api.ts";
 import { PhoneInputError } from "./phone-mutations.ts";
 import { RunnerTimeoutError } from "./runner-errors.ts";
+import { AGENT_DEVICE_UNAVAILABLE } from "./agent-device.ts";
 import { GitHubError } from "../github/github.ts";
 
 const stored = { id: "phone-quiet-falcon", name: "Quiet Falcon", state: "running", android_state: "ready", idle_timeout_min: 240 };
@@ -89,13 +90,15 @@ test("a stop answers before Android saves, and wait_for holds a read until the p
 });
 
 test("start and stop allow agent keys without Origin but reject origin-less cookie requests", async () => {
-  const { api, calls } = fixture({ user: async () => ({ id: 7, authKind: "agent", agentKeyId: 42 }) });
+  let current: typeof stored = { ...stored, state: "stopped", android_state: "idle" };
+  const { api, calls } = fixture({ user: async () => ({ id: 7, authKind: "agent", agentKeyId: 42 }), phone: async () => current });
   const started = await api.start(post(`/v1/phones/${stored.id}/start`), stored.id);
   assert.equal(started.status, 202);
   const startBody = await started.json();
   assert.equal(startBody.status, "starting");
   assert.equal(startBody.wait, `/v1/phones/${stored.id}?wait_for=ready&timeout_s=60`);
   assert.deepEqual(calls, [`start:7:${stored.id}`]);
+  current = stored;
 
   const stopped = await api.stop(post(`/v1/phones/${stored.id}/stop`, undefined, { origin: "https://emuly.test" }), stored.id);
   assert.equal(stopped.status, 202);
@@ -114,13 +117,27 @@ test("start and stop allow agent keys without Origin but reject origin-less cook
   assert.deepEqual(foreign.calls, []);
 });
 
+test("start or stop at the target stage answers 200 and calls no service", async () => {
+  const { api, calls } = fixture({ phone: async () => stored });
+  const ready = await api.start(post(`/v1/phones/${stored.id}/start`, undefined, { origin: "https://emuly.test" }), stored.id);
+  assert.equal(ready.status, 200);
+  assert.equal((await ready.json()).status, "ready");
+  const idle = fixture({ phone: async () => ({ ...stored, state: "stopped", android_state: "idle" }) });
+  const stopped = await idle.api.stop(post(`/v1/phones/${stored.id}/stop`, undefined, { origin: "https://emuly.test" }), stored.id);
+  assert.equal(stopped.status, 200);
+  assert.deepEqual(await stopped.json(), { id: stored.id, status: "stopped", wait: `/v1/phones/${stored.id}?wait_for=stopped&timeout_s=60`,
+    message: "The phone is already stopped. Nothing changed." });
+  assert.deepEqual([...calls, ...idle.calls].filter(call => /^(start|stop):/.test(call)), []);
+});
+
 test("lifecycle errors keep the existing status mapping", async () => {
-  const { api } = fixture({ service: {
+  const { api } = fixture({ phone: async () => ({ ...stored, state: "stopped", android_state: "idle" }), service: {
     start: async () => { throw new PhoneInputError("Keep it is in progress."); },
     stop: async () => { throw new Error("tunnel closed"); },
   } });
   assert.equal((await api.start(post(`/v1/phones/${stored.id}/start`, undefined, { origin: "https://emuly.test" }), stored.id)).status, 400);
-  assert.equal((await api.stop(post(`/v1/phones/${stored.id}/stop`, undefined, { origin: "https://emuly.test" }), stored.id)).status, 502);
+  assert.equal((await fixture({ service: { start: async (_u, id) => id, stop: async () => { throw new Error("tunnel closed"); } } })
+    .api.stop(post(`/v1/phones/${stored.id}/stop`, undefined, { origin: "https://emuly.test" }), stored.id)).status, 502);
 });
 
 test("adb requires a ready phone and the same Origin rule as the other routes", async () => {
@@ -133,7 +150,10 @@ test("adb requires a ready phone and the same Origin rule as the other routes", 
   const response = await stopped.api.adb(post(`/v1/phones/${stored.id}/adb`, { args: ["shell", "input", "tap", "1", "2"] }, {
     origin: "https://emuly.test" }), stored.id);
   assert.equal(response.status, 409);
-  assert.match((await response.json()).message, /Start it with POST \/v1\/phones\/phone-quiet-falcon\/start/);
+  const notReady = await response.json();
+  assert.match(notReady.hint, /Start it/);
+  assert.deepEqual([notReady.fix.method, notReady.fix.path], ["POST", "/v1/phones/phone-quiet-falcon/start"]);
+  assert.match(notReady.fix.then.path, /wait_for=ready/);
   assert.deepEqual(stoppedCalls, [`phone:7:${stored.id}`]);
 
   const cookie = await api.adb(post(`/v1/phones/${stored.id}/adb`, { args: ["shell", "input", "tap", "1", "2"] }), stored.id);
@@ -168,7 +188,7 @@ test("agent-device returns the proxy URL only for the owner's running, ready pho
 });
 
 test("agent-device hides every unavailable reason behind one 404", async () => {
-  const expected = { error: "agent-device is not available on this phone" };
+  const expected = AGENT_DEVICE_UNAVAILABLE;
   const agent = async () => ({ id: 7, authKind: "agent" as const, agentKeyId: 42 });
   const stopped = fixture({ user: agent, phone: async () => ({ ...stored, state: "stopped", android_state: "idle" }) });
   const waiting = fixture({ user: agent, agentDevice: async () => ({ ready: false, token: "proxy-token" }) });
@@ -504,6 +524,11 @@ test("an adb error says whether the command ran, and the Idempotency-Key reaches
   const lost = await (await tap()).json();
   assert.equal(lost.ran, "unknown");
   assert.match(lost.message, /may have run/);
+  // No `ran` from the runner: an old runner ignores the key, so even a keyed call checks the screen first.
+  const lostKeyed = await (await tap({ "idempotency-key": "tap-2" })).json();
+  assert.deepEqual(lostKeyed.fix, { method: "GET", path: `/v1/phones/${stored.id}/screenshot` });
+  assert.deepEqual(lostKeyed.if_fix_fails, { same_request: true, same_idempotency_key: true });
+  assert.equal(lostKeyed.max_retries, 1);
   reply = () => { throw new Error("socket hang up"); };
   const dropped = await tap();
   assert.equal(dropped.status, 502);
@@ -541,6 +566,7 @@ test("a screenshot from the browser session writes no agent row", async () => {
 
 test("a GitHub refusal names the GitHub account, so the agent can point at its billing", async () => {
   const { api } = fixture({
+    phone: async () => ({ ...stored, state: "stopped", android_state: "idle" }),
     user: async () => ({ id: 7, login: "octo-cat", authKind: "agent", agentKeyId: 3 }),
     service: {
       start: async () => { throw new GitHubError("There is a billing issue that is preventing you from starting this codespace.", 403); },
@@ -549,9 +575,9 @@ test("a GitHub refusal names the GitHub account, so the agent can point at its b
   });
   const response = await api.start(post(`/v1/phones/${stored.id}/start`), stored.id);
   assert.equal(response.status, 409);
-  assert.deepEqual(await response.json(), { error: "github_refused",
+  assert.deepEqual(await response.json(), { error: "github_refused", reason: "billing", needs_user: true, user_url: "https://github.com/settings/billing/usage", hint: "GitHub refused for billing: the Codespaces hours or spending limit ran out. Ask the user to raise the limit or wait for next month.", 
     message: "There is a billing issue that is preventing you from starting this codespace.", github_login: "octo-cat" });
-  const anonymous = fixture({ service: { start: async () => { throw new GitHubError("refused", 403); }, stop: async (_userId, id) => id } });
+  const anonymous = fixture({ phone: async () => ({ ...stored, state: "stopped", android_state: "idle" }), service: { start: async () => { throw new GitHubError("refused", 403); }, stop: async (_userId, id) => id } });
   const without = await anonymous.api.start(post(`/v1/phones/${stored.id}/start`, undefined, { origin: "https://emuly.test" }), stored.id);
   assert.equal("github_login" in await without.json(), false);
 });
@@ -590,4 +616,29 @@ test("each runner helper skips its own phone read when it gets the codespace", (
   const wiring = readFileSync("lib/api.ts", "utf8");
   assert.match(wiring, /screenshot: \(userId, id, scale, codespaceName\) => runnerRequest\([^\n]*, codespaceName\)/);
   assert.match(wiring, /ui: \(userId, id, all, codespaceName\) => runnerRequest\([^\n]*, codespaceName\)/);
+});
+
+test("a ready wait ends as failed while the phone stops or a keep runs, not after a timeout", () => {
+  for (const stored of [{ state: "running", android_state: "stopping" }, { state: "stopping", android_state: "idle" },
+    { state: "running", android_state: "idle", keeping: 1 }]) {
+    assert.deepEqual(waitResult(stored, "ready"), { done: false, failed: true }, JSON.stringify(stored));
+  }
+  assert.deepEqual(waitResult({ state: "running", android_state: "booting" }, "ready"), { done: false, failed: false });
+  assert.deepEqual(waitResult({ state: "running", android_state: "stopping" }, "stopped"), { done: false, failed: false });
+});
+
+test("a stopped wait is not done while a keep is about to start the codespace", () => {
+  // Seen live: right after POST /keep the phone is still stopped. phone_not_ready's fix waits for
+  // stopped, then starts, so an early done would start the phone in the middle of the keep.
+  assert.deepEqual(waitResult({ state: "stopped", android_state: "idle", keeping: 1 }, "stopped"), { done: false, failed: false });
+  assert.deepEqual(waitResult({ state: "stopped", android_state: "idle" }, "stopped"), { done: true, failed: false });
+});
+
+test("an adb input error names args or timeout_s", async () => {
+  const { api } = fixture({ user: async () => ({ id: 7, authKind: "agent", agentKeyId: 42 }) });
+  for (const [body, field] of [[{ args: "shell ls" }, "args"], [{ args: ["shell", "ls"], timeout_s: "soon" }, "timeout_s"]] as const) {
+    const response = await api.adb(post(`/v1/phones/${stored.id}/adb`, body), stored.id);
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).field, field);
+  }
 });

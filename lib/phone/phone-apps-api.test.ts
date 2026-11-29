@@ -16,6 +16,17 @@ test("Apps rejects unauthenticated, foreign-owner, stopped and cross-origin requ
     assert.equal(reached, false);
   }
 });
+test("a wrong path gets a 404 on a stopped phone too, never a phone_not_ready that says start", async () => {
+  // Seen live: POST /v1/phones/<id>/tap on a stopped phone told the agent to start a codespace.
+  const api = createPhoneAppsApi({ user: async () => ({ id: 1 }), phone: () => ({ state: "stopped", android_state: "idle" }),
+    runner: async () => Response.json({}) });
+  const wrong = await api(request("POST", "{}"), "one", ["tap"]);
+  assert.equal(wrong.status, 404);
+  assert.equal((await wrong.json()).error, "not_found");
+  const real = await api(request("GET"), "one", ["apps"]);
+  assert.equal(real.status, 409);
+  assert.equal((await real.json()).error, "phone_not_ready");
+});
 test("Apps rejects oversized streaming chunks even without Content-Length", async () => {
   let reached = false;
   const api = createPhoneAppsApi({ user: async () => ({ id: 8 }), phone: () => ({ state: "running", android_state: "ready" }),
@@ -178,4 +189,23 @@ test("Apps gives a direct chunk ticket only to a signed-in browser upload, and a
   assert.equal(asked.length, count);
   assert.deepEqual((await (await make()(get("?direct=1"), "one", ["app-installs", operation.id])).json()).direct, ticket);
   assert.equal((await (await make()(get("?direct=1", "cross-site"), "one", ["app-installs", operation.id])).json()).direct, undefined);
+});
+
+test("Apps input errors name the field the agent must fix", async () => {
+  const api = createPhoneAppsApi({ user: async () => ({ id: 1, authKind: "agent" }),
+    phone: () => ({ state: "running", android_state: "ready" }), runner: async () => Response.json({ ok: true }) });
+  const cases: [string[], unknown, string][] = [
+    [["apps", "open"], { packageId: "nope" }, "packageId"],
+    [["app-installs"], { source: "disk", key: "00000000-0000-0000-0000-000000000000" }, "source"],
+    [["app-installs"], { source: "url", key: "x" }, "key"],
+    [["app-installs"], { source: "url", key: "00000000-0000-0000-0000-000000000000", url: "http://example.com/a.apk" }, "url"],
+    [["file-fetches"], { key: "00000000-0000-0000-0000-000000000000", url: "https://example.com/a", dest: "/etc/x" }, "dest"],
+  ];
+  for (const [route, body, field] of cases) {
+    const response = await api(request("POST", JSON.stringify(body)), "one", route);
+    assert.equal(response.status, 400, field);
+    const answer = await response.json();
+    assert.equal(answer.error, "invalid_input");
+    assert.equal(answer.field, field);
+  }
 });

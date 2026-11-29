@@ -1,5 +1,6 @@
-import { apiError, NO_STORE } from "../http.ts";
+import { apiError, InputError, inputReply, NO_STORE, type InputDetail } from "../http.ts";
 import "server-only";
+import { phoneNotReady } from "./phone-not-ready.ts";
 import { unknownRouteBody } from "../v1-routes.ts";
 import { crossOrigin } from "../auth/origin.ts";
 import { APK_CHUNK_BYTES, APK_MAX_BYTES, installFinished } from "./phone-apps-contract.ts";
@@ -17,11 +18,9 @@ const headers = { "Cache-Control": NO_STORE, "X-Content-Type-Options": "nosniff"
 /** The API code for each refusal status. */
 const CODES: Record<number, string> = { 401: "unauthorized", 403: "forbidden", 404: "not_found", 408: "timeout", 409: "phone_not_ready",
   413: "upload_too_large", 415: "invalid_input", 429: "rate_limited" };
-class InputError extends Error {
-  readonly status: number;
-  constructor(status: number, message: string) { super(message); this.status = status; }
+function bad(status: number, message: string, extra?: InputDetail): never {
+  throw new InputError(status, message, extra, CODES[status] ?? "invalid_input");
 }
-function bad(status: number, message: string): never { throw new InputError(status, message); }
 
 async function readBounded(request: Request, limit: number) {
   if (Number(request.headers.get("content-length")) > limit) bad(413, "Request too large.");
@@ -50,16 +49,16 @@ async function readBounded(request: Request, limit: number) {
 function fileFetchInput(input: unknown): Record<string, unknown> & { host: string } {
   if (!input || typeof input !== "object" || Array.isArray(input)) bad(400, "Send JSON {key, url, dest}.");
   const value = input as Record<string, unknown>;
-  if (typeof value.key !== "string" || !/^[0-9a-f-]{36}$/.test(value.key)) bad(400, "key must be a UUID.");
-  if (typeof value.url !== "string" || value.url.length > 4096) bad(400, "Enter a direct HTTPS download URL.");
+  if (typeof value.key !== "string" || !/^[0-9a-f-]{36}$/.test(value.key)) bad(400, "key must be a UUID.", { field: "key" });
+  if (typeof value.url !== "string" || value.url.length > 4096) bad(400, "Enter a direct HTTPS download URL.", { field: "url" });
   let url: URL;
-  try { url = new URL(value.url); } catch { bad(400, "Enter a direct HTTPS download URL."); }
-  if (url.protocol !== "https:" || url.username || url.password || url.hash || (url.port && url.port !== "443")) bad(400, "Use HTTPS on port 443 without URL credentials or fragments.");
+  try { url = new URL(value.url); } catch { bad(400, "Enter a direct HTTPS download URL.", { field: "url" }); }
+  if (url.protocol !== "https:" || url.username || url.password || url.hash || (url.port && url.port !== "443")) bad(400, "Use HTTPS on port 443 without URL credentials or fragments.", { field: "url" });
   if (typeof value.dest !== "string" || value.dest.length > 255 || !/^\/(?:sdcard|data\/local\/tmp)\/[A-Za-z0-9._/-]+$/.test(value.dest)
     || value.dest.split("/").some(part => part === ".." || part === ".") || value.dest.includes("//") || value.dest.endsWith("/"))
-    bad(400, "dest must be a file path under /sdcard/ or /data/local/tmp/ with letters, digits, '.', '_', '-' and '/' only.");
-  if (value.sha256 !== undefined && (typeof value.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(value.sha256))) bad(400, "sha256 must be 64 lowercase hex characters.");
-  if (value.overwrite !== undefined && typeof value.overwrite !== "boolean") bad(400, "overwrite must be true or false.");
+    bad(400, "dest must be a file path under /sdcard/ or /data/local/tmp/ with letters, digits, '.', '_', '-' and '/' only.", { field: "dest" });
+  if (value.sha256 !== undefined && (typeof value.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(value.sha256))) bad(400, "sha256 must be 64 lowercase hex characters.", { field: "sha256" });
+  if (value.overwrite !== undefined && typeof value.overwrite !== "boolean") bad(400, "overwrite must be true or false.", { field: "overwrite" });
   // Only these fields reach the runner. The caller logs `host` and does not send it.
   return { key: value.key, url: value.url, dest: value.dest, ...(value.sha256 ? { sha256: value.sha256 } : {}),
     ...(value.overwrite !== undefined ? { overwrite: value.overwrite } : {}), host: url.hostname };
@@ -90,25 +89,28 @@ export function createPhoneAppsApi({ user, phone, runner, upgrade, sharedAdmissi
       if (!identity) bad(401, "Sign in again.");
       const stored = await phone(identity.id, id);
       if (!stored) bad(404, "Phone not found.");
-      if (stored.state !== "running" || stored.android_state !== "ready") bad(409, "Start the phone to use Apps.");
+      const route = parts.join("/");
+      const known = appsRoute(request.method, route, Boolean(upgrade));
+      // Route first, state second: a wrong path must get its 404 even on a stopped phone. A
+      // phone_not_ready there would tell the agent to start a codespace for a call that cannot work.
+      if (!known) {
+        const body = unknownRouteBody(request.method, new URL(request.url).pathname);
+        return Response.json({ ...body, error: "not_found" }, { status: 404, headers });
+      }
+      if (stored.state !== "running" || stored.android_state !== "ready") {
+        // The next step depends on the state: a booting phone needs only a wait, not a start.
+        const notReady = phoneNotReady(id, stored);
+        return Response.json(notReady.body, { status: 409, headers: { ...headers, ...notReady.headers } });
+      }
       if (request.method !== "GET") {
         // Non-browser clients such as an agent send no Origin. A cookie request without
         // Origin, or any foreign Origin, is still rejected.
         if (crossOrigin(request, identity.authKind)) bad(403, "Forbidden.");
       }
-      const route = parts.join("/");
-      if (route === "apps/update" && request.method === "POST" && upgrade) {
-        return Response.json(parseRunnerUpdate(await upgrade(identity.id, id)), { headers });
+      if (known === "update") {
+        return Response.json(parseRunnerUpdate(await upgrade!(identity.id, id)), { headers });
       }
-      const resource = /^app-installs\/([0-9a-f-]{36})(?:\/(content|complete|cancel))?$/.exec(route);
-      const fetchJob = /^file-fetches\/([0-9a-f-]{36})(?:\/(cancel))?$/.exec(route);
-      const allowed = (request.method === "GET" && (["apps", "app-installs", "file-fetches"].includes(route) || (resource && !resource[2]) || (fetchJob && !fetchJob[2])))
-        || (request.method === "POST" && (["apps/open", "app-installs", "file-fetches"].includes(route) || (resource && ["complete", "cancel"].includes(resource[2])) || fetchJob?.[2] === "cancel"))
-        || (request.method === "PUT" && resource?.[2] === "content");
-      if (!allowed) {
-        const body = unknownRouteBody(request.method, new URL(request.url).pathname);
-        return Response.json({ ...body, error: "not_found" }, { status: 404, headers });
-      }
+      const { resource, fetchJob } = known;
       const options: AppsRequest = { method: request.method as AppsRequest["method"], signal: request.signal };
       const admissionId = `${identity.id}:${id}`;
       let admissionKey = await sharedAdmission?.current(identity.id, id);
@@ -135,16 +137,21 @@ export function createPhoneAppsApi({ user, phone, runner, upgrade, sharedAdmissi
         catch (error) { if (error instanceof InputError) throw error; bad(400, "Invalid JSON."); }
         if (!input || typeof input !== "object" || Array.isArray(input)) bad(400, "Invalid request.");
         if (route === "apps/open") {
-          if (typeof input.packageId !== "string" || !/^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/.test(input.packageId) || input.packageId.length > 255) bad(400, "Invalid package ID.");
+          if (typeof input.packageId !== "string" || !/^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/.test(input.packageId) || input.packageId.length > 255) bad(400, "packageId must be an Android package name such as com.example.app.", { field: "packageId" });
           options.json = { packageId: input.packageId };
         } else {
-          if (!["url", "upload"].includes(input.source) || typeof input.key !== "string" || !/^[0-9a-f-]{36}$/.test(input.key)) bad(400, "Invalid installation request.");
-          if (input.source === "upload" && (!Number.isSafeInteger(input.totalBytes) || input.totalBytes < 1 || input.totalBytes > APK_MAX_BYTES
-            || typeof input.filename !== "string" || input.filename.length > 255 || !/\.apk$/i.test(input.filename))) bad(400, "Choose a standalone .apk file up to 1 GiB.");
+          if (!["url", "upload"].includes(input.source)) bad(400, "source must be url or upload.", { field: "source", allowed: ["url", "upload"] });
+          if (typeof input.key !== "string" || !/^[0-9a-f-]{36}$/.test(input.key)) bad(400, "key must be a UUID.", { field: "key" });
+          if (input.source === "upload" && (!Number.isSafeInteger(input.totalBytes) || input.totalBytes < 1 || input.totalBytes > APK_MAX_BYTES)) {
+            bad(400, "totalBytes must be the APK size in bytes, up to 1 GiB.", { field: "totalBytes" });
+          }
+          if (input.source === "upload" && (typeof input.filename !== "string" || input.filename.length > 255 || !/\.apk$/i.test(input.filename))) {
+            bad(400, "filename must name a standalone .apk file.", { field: "filename" });
+          }
           if (input.source === "url") {
             let url: URL;
-            try { url = new URL(input.url); } catch { bad(400, "Enter a direct HTTPS download URL."); }
-            if (typeof input.url !== "string" || input.url.length > 4096 || url.protocol !== "https:" || url.username || url.password || url.hash || (url.port && url.port !== "443")) bad(400, "Use HTTPS without URL credentials or fragments.");
+            try { url = new URL(input.url); } catch { bad(400, "Enter a direct HTTPS download URL.", { field: "url" }); }
+            if (typeof input.url !== "string" || input.url.length > 4096 || url.protocol !== "https:" || url.username || url.password || url.hash || (url.port && url.port !== "443")) bad(400, "Use HTTPS without URL credentials or fragments.", { field: "url" });
           }
           if (sharedAdmission) {
             if (!await sharedAdmission.claim(identity.id, id, input.key)) bad(429, "Two installations are already active. Refresh their status first.");
@@ -156,7 +163,7 @@ export function createPhoneAppsApi({ user, phone, runner, upgrade, sharedAdmissi
           if ((!previous || previous.key !== input.key) && [...admission.values()].filter(item => item.userId === identity.id).length >= 2) bad(429, "Two installations are already active. Refresh their status first.");
           admission.set(admissionId, { userId: identity.id, key: input.key, expires: Date.now() + 1_800_000 });
           }
-          if (input.allowDowngrade !== undefined && typeof input.allowDowngrade !== "boolean") bad(400, "allowDowngrade must be true or false.");
+          if (input.allowDowngrade !== undefined && typeof input.allowDowngrade !== "boolean") bad(400, "allowDowngrade must be true or false.", { field: "allowDowngrade" });
           const downgrade = input.allowDowngrade === true ? { allowDowngrade: true } : {};
           options.json = input.source === "upload" ? { source: "upload", key: input.key, filename: input.filename, totalBytes: input.totalBytes, ...downgrade }
             : { source: "url", key: input.key, url: input.url, ...downgrade };
@@ -209,8 +216,22 @@ export function createPhoneAppsApi({ user, phone, runner, upgrade, sharedAdmissi
       // every retry on this account until the lease expired.
       if (claimed) try { await sharedAdmission?.release(claimed.userId, id, claimed.key); } catch {}
       if (error instanceof PhoneResponseError) return apiError("invalid_response", error.message, 502, headers);
-      if (error instanceof InputError) return apiError(CODES[error.status] ?? "invalid_input", error.message, error.status, headers);
+      if (error instanceof InputError) return inputReply(error, headers);
       return apiError("connection_unavailable", "Phone connection unavailable. Refresh status before retrying.", 502, headers);
     } finally { if (transfer) global.__appTransfers = Math.max(0, (global.__appTransfers ?? 1) - 1); }
   };
+}
+
+/**
+ * Is `method route` one of this handler's routes? Pure, so the handler can answer a wrong path
+ * before it looks at the phone's state. "update" is the runner update; otherwise the matched ids.
+ */
+function appsRoute(method: string, route: string, canUpdate: boolean) {
+  if (route === "apps/update" && method === "POST" && canUpdate) return "update" as const;
+  const resource = /^app-installs\/([0-9a-f-]{36})(?:\/(content|complete|cancel))?$/.exec(route);
+  const fetchJob = /^file-fetches\/([0-9a-f-]{36})(?:\/(cancel))?$/.exec(route);
+  const allowed = (method === "GET" && (["apps", "app-installs", "file-fetches"].includes(route) || (resource && !resource[2]) || (fetchJob && !fetchJob[2])))
+    || (method === "POST" && (["apps/open", "app-installs", "file-fetches"].includes(route) || (resource && ["complete", "cancel"].includes(resource[2]!)) || fetchJob?.[2] === "cancel"))
+    || (method === "PUT" && resource?.[2] === "content");
+  return allowed ? { resource, fetchJob } : undefined;
 }

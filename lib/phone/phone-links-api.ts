@@ -1,10 +1,11 @@
-import { json } from "../http.ts";
+import { InputError, inputReply, json, withField } from "../http.ts";
 import { crossOrigin } from "../auth/origin.ts";
 import { LinkError, linkPort, linkPorts, linkRoute, parseTarget } from "./phone-links-contract.ts";
 import { classifyTarget, netCheckFix } from "./net-check.ts";
 import type { LinksPath } from "./phone-link.ts";
 import { runnerUpdateMessage } from "./phone-response.ts";
 import { EgressError, egressSetting } from "../../phone/runner/egress.mjs";
+import { phoneNotReady } from "./phone-not-ready.ts";
 
 type Identity = { id: number; authKind?: "session" | "agent" };
 type PhoneView = { id: string; state: string; android_state: string };
@@ -24,7 +25,7 @@ export function createPhoneLinksApi({ user, phone, runner, issue, baseUrl, owner
   /** The GitHub login that owns the user's codespaces. The CLI uses it to pick the gh account. */
   owner?: (userId: number) => Promise<string | undefined>;
 }) {
-  const bad = (message: string, status = 400) => json({ error: "invalid_input", message }, status);
+  const bad = (message: string, field?: string) => inputReply(new InputError(400, message, field ? { field } : {}));
 
   /** Owner, origin and state checks shared by every route. Returns a Response on failure. */
   async function access(request: Request, id: string, needAndroid: boolean) {
@@ -34,8 +35,8 @@ export function createPhoneLinksApi({ user, phone, runner, issue, baseUrl, owner
     const stored = await phone(identity.id, id);
     if (!stored) return json({ error: "not_found", message: "Phone not found." }, 404);
     if (stored.state !== "running" || (needAndroid && stored.android_state !== "ready")) {
-      return json({ error: "phone_not_ready", message: `The phone is ${stored.state} with Android ${stored.android_state}. `
-        + `Start it with POST /v1/phones/${id}/start, then retry when GET /v1/phones/${id} shows running and ready.` }, 409);
+      const { body, headers } = phoneNotReady(id, stored);
+      return json(body, 409, headers);
     }
     return identity;
   }
@@ -93,8 +94,8 @@ export function createPhoneLinksApi({ user, phone, runner, issue, baseUrl, owner
       let body: Record<string, unknown>;
       try { body = await request.json() as Record<string, unknown>; } catch { return bad("Send JSON, for example {\"ports\":[3000]}."); }
       let ports: number[], route: string;
-      try { ports = linkPorts(body?.ports); route = linkRoute(body?.route); }
-      catch (error) { return bad(error instanceof LinkError ? error.message : "Invalid link."); }
+      try { ports = withField("ports", () => linkPorts(body?.ports), LinkError); route = withField("route", () => linkRoute(body?.route), LinkError); }
+      catch (error) { return error instanceof InputError ? inputReply(error) : bad("Invalid link."); }
       const result = await call(identity, id, "/links", { ports, route });
       if (!result.ok) return result.response;
       const answer: Record<string, unknown> = { ...result.value, route, ports, codespace_name: result.codespaceName, ...await login(identity) };
@@ -114,7 +115,7 @@ export function createPhoneLinksApi({ user, phone, runner, issue, baseUrl, owner
       const value = new URL(request.url).searchParams.get("port");
       let port: number | undefined;
       try { port = value === null ? undefined : linkPort(value); }
-      catch (error) { return bad(error instanceof LinkError ? error.message : "Invalid port."); }
+      catch (error) { return bad(error instanceof LinkError ? error.message : "Invalid port.", "port"); }
       const result = await call(identity, id, "/links/remove", port === undefined ? {} : { port });
       if (!result.ok) return result.response;
       return json(result.value);
@@ -171,7 +172,7 @@ export function createPhoneLinksApi({ user, phone, runner, issue, baseUrl, owner
       }
       let target: { host: string; port: number };
       try { target = parseTarget(value); }
-      catch (error) { return bad(error instanceof LinkError ? error.message : "Invalid target."); }
+      catch (error) { return bad(error instanceof LinkError ? error.message : "Invalid target.", "target"); }
       const result = await call(identity, id, "/net-check", target);
       if (!result.ok) return result.response;
       const reachable = result.value.reachable === true;

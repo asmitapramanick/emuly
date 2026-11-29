@@ -25,8 +25,9 @@ the user kept it, and `expired` means ask again.
 
 - If a request fails with a network error, follow "When something fails" in `SKILL.md`.
   Do not retry more than twice without saying so.
-- Any **403** body may include `manage_url`. Give the user that absolute link and say what
-  to do on that page. Do not try to work around a 403, and never ask for a session cookie.
+- Any **403** body may include `fix`. Call it first: an agent key that cannot delete a phone
+  gets `fix: POST /v1/phones/<id>/delete-requests`. A **403** body may also include `manage_url`.
+  Give the user that absolute link and say what to do on that page. Do not try to work around a 403, and never ask for a session cookie.
 - Read settings with `GET /v1/settings` (no secrets) and one webhook with
   `GET /v1/webhooks/<id>` (never includes its signing secret). Both are read-only.
 - Webhooks are optional. To get push notifications instead of polling, register one with
