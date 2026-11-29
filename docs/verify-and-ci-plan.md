@@ -125,22 +125,23 @@ Gaps:
   read-delay scenarios wait on real 5 s and 4 s timers.
 - The server runs with `VERCEL=1`, as in production. Without it, `instrumentation.ts` asks GitHub about
   each running phone each 60 s, and the fake token ends the test session.
-- An open tunnel needs `/proc/net/tcp`, so that state is given as a runner state, not a real listener.
-- The 1.5 s read tier (30 s to 5 min after an action) is checked only by the `phoneReadDelay` unit test.
+- The open-tunnel state uses a real TCP server since 2.7 (the `listening` option).
+- The 1.5 s read tier is checked with `--slow` (2.7).
 
-### 2.7 Part A follow-ups (next, before Part B)
+### 2.7 Part A follow-ups (status 29 Nov 2026)
 
-1. **Real listening tunnel on any OS.** Add a `listening` option to `createLinks` in
-   `phone/runner/links.mjs`. The default stays the `/proc/net/tcp` reader. `push.ts` passes a function
-   that checks real ports on the laptop, opens a real TCP server on a free port, and checks:
-   link waits → tunnel listens (open) → tunnel stops → pruned after `LINK_LOST_MS` (fake `now` in
-   `prune`). Raise `RUNNER_VERSION` to 45 in `runner.mjs`, `contracts.mjs` and `lib/phone/phone-setup.ts`.
-   Add a unit test for the option.
-2. **`--slow` flag.** Adds the 1.5 s read tier: an agent action, wait 31 s, then the heartbeat gaps
-   are about 1500 ms (not 400, not 4000). CI runs with `--slow`.
-3. **One run in a codespace** before the merge: install `sqld`, run `pnpm verify:push --slow` there,
-   so `turso dev` gives the network hop. Ask the user before a codespace starts (it costs hours).
+1. **Done: real listening tunnel on any OS.** `createLinks` in `phone/runner/links.mjs` takes a
+   `listening` option (default: the `/proc/net/tcp` reader). `lib/phone/runner-links.test.ts` tests it.
+   `pnpm verify:push` opens a real TCP server on a free port and checks: link waits → tunnel open →
+   tunnel stops → pruned after `LINK_LOST_MS` (fake `now` in `prune`), on the HTTP answers, the
+   `phone_links_state` row and the stream. `RUNNER_VERSION` is 45.
+2. **Done: `--slow` flag.** It adds the 1.5 s read tier: an agent action, a 31 s wait, then heartbeat
+   gaps of 1200 to 2200 ms. CI runs with `--slow`.
+3. **Open: one run in a codespace** before the merge: install `sqld`, run `pnpm verify:push --slow`
+   there, so `turso dev` gives the network hop. Ask the user before a codespace starts (it costs hours).
    Later the Linux CI job (Part E) does this on each push.
+
+The start code (build, database, server, seed) is now `scripts/verify/world.ts`, shared by both scripts.
 
 ## 3. Part B: page checks in a browser (`pnpm verify:ui`)
 
@@ -165,6 +166,20 @@ fresh test keys). Move it to `scripts/verify/world.ts` so both scripts share it.
 
 Done when: it passes in under 90 s on Windows and Linux, and the screenshots show each panel state.
 The phone video needs a runner, so the video area is not checked here (Part C checks it).
+
+**Status (29 Nov 2026):** `pnpm verify:ui` (`scripts/verify/ui.ts`) runs 6 scenarios; all pass on
+Windows in about 60 s. Notes:
+- The page's runner calls (`/v1/phones/<id>/apps`, `app-installs`, `links`, `proxy`, `screen.png`) go
+  to a fake runner in `page.route`. The pushes go to the real `/api/runner/events`.
+- `EMULY_BASE_URL` is `https://127.0.0.1:<port>` (the server stays on http), because the page turns
+  the push on only for an https base (`runnerEventsUrl`).
+- The seed adds a plan (else `/app` goes to `/app/welcome`), a fake GitHub token that does not expire
+  (an expired one makes the server refresh it, and a failed refresh deletes the sessions), and a far
+  `user_syncs.next_at` (no GitHub sync from the pages).
+- The video ticket gets 403 (no runner), so the screen shows "Phone stopped". Those errors are ignored.
+- The agent action mark: the check sees the action reach the overlay (`emuly:actions`) once. Drawing the
+  mark needs the video (Part C).
+- The `VERCEL=1` analytics scripts are stubbed; only Vercel serves them.
 
 ## 4. Part C: real phone check (`pnpm verify:phone`)
 

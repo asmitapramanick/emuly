@@ -1,45 +1,30 @@
 // pnpm verify:push: the runner pushes (install.state, links.state) end to end, close to production.
-// It builds the app, starts `turso dev` (a local libSQL server) with all MIGRATIONS, starts the
+// world.ts builds the app, starts the database with all MIGRATIONS, starts the
 // production server on a free port, seeds test users and phones, and runs each scenario of
 // docs/verify-and-ci-plan.md section 2.4. Each scenario checks the HTTP answer, the database row
 // and the message a stream client gets from /app/events. Exit 0 only when all pass.
 // It uses fresh random token keys, never the .env.local key, and never connects to production.
-// Flags: --skip-build (reuse .next), --only <text> (run the scenarios whose name has the text).
-import { spawn, type ChildProcess } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
-import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
-import { fileURLToPath, pathToFileURL } from "node:url";
+// Flags: --skip-build (reuse .next), --only <text> (run the scenarios whose name has the text),
+// --slow (also the scenarios that wait on long real timers, about 35 s more).
+import { randomUUID } from "node:crypto";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import type { Client } from "@libsql/client";
-import { createClient } from "../../lib/data/async-database.ts";
-import { migrateHosted } from "../../lib/data/hosted-migrations.ts";
-import { insertSession } from "../../lib/auth/session-store.ts";
 import { runnerEventKey } from "../../lib/phone/runner-events.ts";
 import { adbEventMeta } from "../../lib/phone/agent-action.ts";
 import { hotReadPlanFaults } from "../../lib/phone/hot-read-plans.ts";
-import { createLinks, LINK_UNUSED_MS } from "../../phone/runner/links.mjs";
+import { createLinks, LINK_LOST_MS, LINK_UNUSED_MS } from "../../phone/runner/links.mjs";
 import { createSim, LINK_STATES, linksBody, operation, ROOT, sleep, upload, type LinkState, type LogEntry, type Sim } from "./runner-sim.ts";
+import { accepts, check, DELETED, freePort, listen, OTHER, RUN, startWorld, STOPPED, until } from "./world.ts";
+import type { Server } from "node:net";
 
-const cwd = fileURLToPath(ROOT);
 const LOG = new URL(".verify/push.jsonl", ROOT);
 const argv = process.argv.slice(2);
 const only = argv.includes("--only") ? argv[argv.indexOf("--only") + 1] ?? "" : "";
-
-// The seeded world. User 1 owns the stream; user 2 is someone else.
-const RUN = { id: "phone-a001", cs: "verify-run-cs" };
-const STOPPED = { id: "phone-a002", cs: "verify-stop-cs" };
-const DELETED = { id: "phone-a003", cs: "verify-del-cs" };
-const OTHER = { id: "phone-b001", cs: "verify-other-cs" };
+const slow = argv.includes("--slow");
 
 type Result = { group: string; name: string; ok: boolean; ms: number; detail: string };
 const results: Result[] = [];
-const children: ChildProcess[] = [];
 const write = (entry: LogEntry) => appendFileSync(LOG, JSON.stringify({ t: new Date().toISOString(), ...entry }) + "\n");
-
-/** Fails the scenario with a message that says what was expected. */
-function check(condition: unknown, message: string): asserts condition {
-  if (!condition) throw new Error(message);
-}
 
 // ---------------------------------------------------------------- main
 
@@ -49,32 +34,18 @@ async function main() {
   writeFileSync(LOG, "");
   const started = Date.now();
   let exitCode = 1;
+  let close = () => {};
   try {
-    if (!argv.includes("--skip-build")) await step("pnpm build", () => run(process.execPath, ["node_modules/next/dist/bin/next", "build"]));
-    const { database, env: databaseEnv, kind } = await startDatabase();
+    const { database, base, cookie, key, oldKey, kind, close: stopWorld } = await startWorld({ name: "push", skipBuild: argv.includes("--skip-build"), log: write });
+    close = stopWorld;
     databaseKind = kind;
-    const key = randomBytes(32).toString("base64");
-    const oldKey = randomBytes(32).toString("base64");
-    const cookie = await seed(database);
-
-    const port = await freePort();
-    const base = `http://127.0.0.1:${port}`;
-    const server = start(process.execPath, ["bin/server.mjs", "--production"], {
-      PORT: String(port), HOST: "127.0.0.1", NODE_ENV: "production", EMULY_BASE_URL: base, ...databaseEnv,
-      // As on Vercel: instrumentation.ts starts no reconcile poller. Off Vercel it asks GitHub about
-      // each running phone each 60 s; the seeded fake token cannot refresh, so it ends the test session.
-      VERCEL: "1",
-      EMULY_TOKEN_KEY: key, EMULY_TOKEN_KEY_OLD: oldKey, EMULY_COOKIE_INSECURE: "1",
-    });
-    await step("production server", () => until(async () => { const r = await fetch(`${base}/app/events`, { redirect: "manual" }); check(r.status === 307, `status ${r.status}`); }, 60_000, server));
-
     const runnerLogs: string[] = [];
     const sim = createSim({ base, secret: key, log: entry => {
       if (typeof entry.runnerLog === "string") runnerLogs.push(entry.runnerLog);
       write(entry);
     } });
     const world: World = { database, sim, base, cookie, key, oldKey, runnerLogs };
-    for (const [group, name, scenario] of SCENARIOS) {
+    for (const [group, name, scenario] of [...SCENARIOS, ...(slow ? SLOW_SCENARIOS : [])]) {
       if (only && !`${group} ${name}`.includes(only)) continue;
       await database.executeMultiple("DELETE FROM phone_app_installs; DELETE FROM phone_links_state;");
       sim.network.down = false;
@@ -84,7 +55,7 @@ async function main() {
   } catch (error) {
     console.error(`verify:push stopped: ${error instanceof Error ? error.message : String(error)}`);
   } finally {
-    for (const child of children) stop(child);
+    close();
     printTable();
     console.log(`${results.filter(r => r.ok).length}/${results.length} passed in ${((Date.now() - started) / 1000).toFixed(1)} s. Log: .verify/push.jsonl`);
     process.exit(exitCode);
@@ -270,8 +241,49 @@ const SCENARIOS: [string, string, Scenario][] = [
       await links.prune(Date.now() + LINK_UNUSED_MS);
       await notifier.idle();
       await stream.waitFor(m => m.links?.[RUN.id]?.links.length === 0, 6000, "stream shows the link gone");
-      return "a listening tunnel needs /proc/net/tcp, so the open state is a raw state in the next scenario";
     } finally { notifier.stop(); links.clear(); stream.close(); }
+  }],
+  ["links", "a real TCP tunnel: waits, opens, stops, pruned after LINK_LOST_MS", async ({ sim, database, base, cookie }) => {
+    const port = await freePort();
+    const stream = await openStream(base, "/app/events", cookie);
+    // The real links.mjs. Only the port check is the laptop's: a TCP connect, not /proc/net/tcp.
+    const links = createLinks({ adb: async () => "", booted: async () => true, onChange: () => { void notifier.check(); },
+      listening: async () => new Set(await accepts(port) ? [port] : []) } as never);
+    const notifier = sim.linksRunner(RUN.cs, async () => ({ links: (await links.list()).links, egress: LINK_STATES.direct.egress }));
+    const link = (m: Message) => m.links?.[RUN.id]?.links.find(l => l.port === port);
+    const body = async () => {
+      const row = (await database.execute({ sql: "SELECT body FROM phone_links_state WHERE phone_id = ?", args: [RUN.id] })).rows[0];
+      return row ? JSON.parse(String(row.body)) as { links: { port: number; open: boolean }[] } : undefined;
+    };
+    const sendsFrom = sim.sent.length;
+    let tunnel: Server | undefined;
+    try {
+      await links.add({ ports: [port], route: "ssh" });
+      await notifier.idle();
+      await stream.waitFor(m => link(m)?.open === false, 6000, "stream shows the link waiting");
+      check((await body())?.links[0]?.open === false, "row: waiting");
+
+      tunnel = await listen(port);
+      await notifier.check(); await notifier.idle();
+      await stream.waitFor(m => link(m)?.open === true, 6000, "stream shows the tunnel open");
+      check((await body())?.links[0]?.open === true, "row: open");
+      const seen = Date.now();
+      await links.prune(seen);
+
+      await new Promise(resolve => tunnel!.close(resolve)); tunnel = undefined;
+      await notifier.check(); await notifier.idle();
+      await stream.waitFor(m => link(m)?.open === false, 6000, "stream shows the tunnel gone");
+      await links.prune(seen + 1000); // Lost now.
+      await links.prune(seen + LINK_LOST_MS - 1);
+      check(links.count() === 1, "kept before LINK_LOST_MS");
+      await links.prune(seen + 1000 + LINK_LOST_MS);
+      await notifier.idle();
+      await stream.waitFor(m => (m.links?.[RUN.id]?.links.length ?? 1) === 0, 6000, "stream shows the link pruned");
+      check((await body())?.links.length === 0, "row: no links");
+      const sends = sim.sent.slice(sendsFrom).filter(s => s.type === "links.state");
+      check(sends.length >= 4 && sends.every(s => s.status === 200 && s.result === "applied"), sends.map(s => `${s.status} ${s.result}`).join(","));
+      return `port ${port}, ${sends.length} pushes`;
+    } finally { tunnel?.close(); notifier.stop(); links.clear(); stream.close(); }
   }],
   ["links", "a tunnel opens and drops; the laptop proxy drops back to direct", async ({ sim, base, cookie }) => {
     const stream = await openStream(base, "/app/events", cookie);
@@ -397,7 +409,7 @@ const SCENARIOS: [string, string, Scenario][] = [
       const gaps = fast.slice(1).map((at, i) => at - fast[i]!);
       check(quiet >= 3500 && quiet <= 5000, `quiet gap ${quiet} ms`);
       check(gaps.length >= 3 && gaps.every(gap => gap < 900), `active gaps ${gaps.join(",")} ms`);
-      return `quiet ${quiet} ms, active ${Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length)} ms. The 1.5 s tier (30 s to 5 min) is in the phoneReadDelay unit test`;
+      return `quiet ${quiet} ms, active ${Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length)} ms. --slow checks the 1.5 s tier`;
     } finally { stream.close(); }
   }],
   ["stream", "a reconnect with no change: the same version", async ({ base, cookie }) => {
@@ -417,6 +429,25 @@ const SCENARIOS: [string, string, Scenario][] = [
   }],
 ];
 
+/** Only with --slow. */
+const SLOW_SCENARIOS: [string, string, Scenario][] = [
+  ["stream", "read delay: 1.5 s from 30 s to 5 min after an agent action", async ({ database, base, cookie }) => {
+    const stream = await openStream(base, `/app/events?phone=${RUN.id}`, cookie);
+    try {
+      await stream.waitFor(() => true, 6000, "first message");
+      await insertAction(database);
+      await stream.waitFor(m => (m.actions?.length ?? 0) > 0, 6000, "the action");
+      await sleep(31_000);
+      const from = stream.beats.length;
+      await sleep(6000);
+      const beats = stream.beats.slice(from);
+      const gaps = beats.slice(1).map((at, i) => at - beats[i]!);
+      check(gaps.length >= 2 && gaps.every(gap => gap >= 1200 && gap <= 2200), `gaps ${gaps.join(",")} ms`);
+      return `gaps ${gaps.join(",")} ms`;
+    } finally { stream.close(); }
+  }],
+];
+
 /** An agent tap row, as recordPhoneAdb in lib/phone/phone-activity.ts writes it. */
 async function insertAction(database: Client) {
   const args = ["shell", "input", "keyevent", "4"];
@@ -425,22 +456,7 @@ async function insertAction(database: Client) {
   return Number(result.lastInsertRowid);
 }
 
-// ---------------------------------------------------------------- the world
-
-async function seed(database: Client) {
-  const now = new Date().toISOString();
-  await database.executeMultiple(`
-    INSERT INTO users (id, github_id, login, token_cipher, token_scopes, created_at, last_seen_at)
-    VALUES (1, 9000001, 'verify-user', X'00', 'codespace', '${now}', '${now}'), (2, 9000002, 'verify-other', X'00', 'codespace', '${now}', '${now}');
-    INSERT INTO phones (id, user_id, codespace_name, repo_full_name, machine, state, created_at) VALUES
-      ('${RUN.id}', 1, '${RUN.cs}', 'verify/template', 'basicLinux32gb', 'running', '${now}'),
-      ('${STOPPED.id}', 1, '${STOPPED.cs}', 'verify/template', 'basicLinux32gb', 'stopped', '${now}'),
-      ('${DELETED.id}', 1, '${DELETED.cs}', 'verify/template', 'basicLinux32gb', 'deleted', '${now}'),
-      ('${OTHER.id}', 2, '${OTHER.cs}', 'verify/template', 'basicLinux32gb', 'running', '${now}');
-  `);
-  const session = await insertSession(database, 1);
-  return `emuly_session=${session.value}`;
-}
+// ---------------------------------------------------------------- processes and output
 
 type Stream = { messages: Message[]; beats: number[]; close(): void;
   waitFor(test: (message: Message) => boolean, timeoutMs: number, what: string): Promise<Message> };
@@ -484,35 +500,7 @@ async function openStream(base: string, path: string, cookie: string): Promise<S
     } };
 }
 
-// ---------------------------------------------------------------- processes and output
-
 let databaseKind = "";
-
-/**
- * `turso dev` (sqld) is the closest to Turso: network queries and the same server. sqld has no
- * Windows build, so without it the server uses a local libSQL file through the same client and
- * SQL. That run has no network hop between the server and the database; the table says so.
- */
-async function startDatabase(): Promise<{ database: Client; env: Record<string, string>; kind: string }> {
-  const dbPort = await freePort();
-  const turso = start("turso", ["dev", "--port", String(dbPort)], {});
-  const remote = createClient({ url: `http://127.0.0.1:${dbPort}` });
-  try {
-    await step("turso dev and MIGRATIONS", async () => { await until(() => remote.execute("SELECT 1"), 20_000, turso); await migrateHosted(remote); });
-    // libsql:// with tls=0 passes the hosted check in lib/data/async-db.ts and talks plain HTTP to turso dev.
-    return { database: remote, kind: "turso dev (sqld over HTTP)",
-      env: { EMULY_DATABASE_URL: `libsql://127.0.0.1:${dbPort}?tls=0`, EMULY_DATABASE_AUTH_TOKEN: "verify-local" } };
-  } catch (error) {
-    remote.close();
-    if (!turso.output.some(line => line.includes("sqld"))) throw error;
-    console.log("sqld is not installed (it has no Windows build), so the server uses a local libSQL file.");
-  }
-  const file = fileURLToPath(new URL(".verify/push.db", ROOT));
-  for (const suffix of ["", "-wal", "-shm"]) rmSync(file + suffix, { force: true });
-  const database = createClient({ url: pathToFileURL(file).href });
-  await step("libSQL file and MIGRATIONS", () => migrateHosted(database));
-  return { database, kind: "libSQL file (no network hop)", env: { EMULY_DATABASE_URL: "", EMULY_DB: file } };
-}
 
 async function record(group: string, name: string, scenario: () => Promise<string | void>) {
   const at = Date.now();
@@ -523,58 +511,6 @@ async function record(group: string, name: string, scenario: () => Promise<strin
   results.push(result);
   write({ result });
   console.log(`${result.ok ? "PASS" : "FAIL"} ${group}: ${name} (${result.ms} ms)${result.ok ? "" : ` - ${result.detail}`}`);
-}
-
-async function step(name: string, work: () => Promise<unknown>) {
-  const at = Date.now();
-  console.log(`... ${name}`);
-  await work();
-  write({ step: name, ms: Date.now() - at });
-}
-
-function start(command: string, args: string[], env: Record<string, string>) {
-  const child = spawn(command, args, { cwd, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
-  children.push(child);
-  const name = command === process.execPath ? args[0]! : command;
-  const output: string[] = [];
-  const keep = (data: Buffer) => { for (const line of String(data).split("\n")) if (line.trim()) { output.push(line); write({ process: name, line }); } };
-  child.stdout?.on("data", keep); child.stderr?.on("data", keep);
-  return Object.assign(child, { output });
-}
-
-function run(command: string, args: string[]) {
-  return new Promise<void>((resolve, reject) => {
-    const child = start(command, args, {});
-    child.on("exit", code => code === 0 ? resolve() : reject(new Error(`${args.join(" ")} exited ${code}:\n${child.output.slice(-20).join("\n")}`)));
-  });
-}
-
-function stop(child: ChildProcess) {
-  if (child.exitCode !== null || !child.pid) return;
-  // turso dev starts sqld as a child, so on Windows the whole tree must go.
-  if (process.platform === "win32") spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
-  else child.kill("SIGTERM");
-}
-
-/** Repeats `work` until it does not throw. `process` stops the wait early if it exits. */
-async function until(work: () => Promise<unknown>, timeoutMs: number, process?: ChildProcess & { output?: string[] }) {
-  const end = Date.now() + timeoutMs;
-  for (;;) {
-    try { return await work(); } catch (error) {
-      if (process && process.exitCode !== null) throw new Error(`process exited ${process.exitCode}:\n${process.output?.slice(-20).join("\n")}`);
-      if (Date.now() > end) throw error;
-      await sleep(200);
-    }
-  }
-}
-
-function freePort() {
-  return new Promise<number>((resolve, reject) => {
-    const server = createServer().listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      server.close(() => typeof address === "object" && address ? resolve(address.port) : reject(new Error("no port")));
-    });
-  });
 }
 
 function printTable() {
