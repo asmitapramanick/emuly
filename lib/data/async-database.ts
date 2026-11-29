@@ -1,4 +1,6 @@
-import { createClient as libsqlClient, type Client, type Config, type InStatement, type ResultSet } from "@libsql/client";
+import { createRequire } from "node:module";
+import type { Client, Config, InStatement, ResultSet } from "@libsql/client";
+import { createClient as remoteClient } from "@libsql/client/web";
 import { assertCoordination } from "./coordination.ts";
 
 /** Both root clients and transaction handles expose this same query boundary. */
@@ -70,12 +72,24 @@ async function performTransaction<T>(client: Client, work: (queries: DatabaseQue
   } finally { clearTimeout(timer); tx.close(); }
 }
 
+/** Remote URLs use the web client: the same HTTP code as the full client, without its 9 MB native SQLite. */
+const isRemote = (url: string) => /^(libsql|https?|wss?):\/\//.test(url);
+
+/** Full client, loaded only for file: and :memory: URLs (local dev, tests, self-host). Importing it
+ * loads native SQLite at once, so Vercel, which only uses Turso, must never reach this. */
+let local: typeof remoteClient | undefined;
+function localClient() {
+  local ??= (createRequire(import.meta.url)("@libsql/client") as { createClient: typeof remoteClient }).createClient;
+  return local;
+}
+
 /** Local SQLite cannot wait on a second writer while its first writer awaits JS.
  * Queue root operations until an interactive transaction releases its connection.
  * Transaction handles execute directly; remote clients use the provider's pool.
  */
 export function createClient(config: Config): Client {
-  const client = libsqlClient(config);
+  if (isRemote(config.url)) return remoteClient(config);
+  const client = localClient()(config);
   if (!config.url.startsWith("file:")) return client;
   let pending = Promise.resolve();
   async function acquire() {

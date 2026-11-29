@@ -47,6 +47,9 @@ const nextConfig: NextConfig = {
   // requires (node-rsa, cpu-features) and native Node APIs, so load them with plain require.
   // GET /v1/cli serves this file; a traced deployment must contain it.
   outputFileTracingIncludes: { "/v1/cli": ["./bin/emuly.mjs"] },
+  // Vercel uses Turso through @libsql/client/web, so native SQLite (about 9 MB per function) is dead
+  // weight. lib/data/async-database.ts loads it only for file: URLs. Self-host copies full node_modules.
+  outputFileTracingExcludes: { "*": ["node_modules/**/@libsql/{linux,darwin,win32}-*/**", "node_modules/**/libsql/**"] },
   serverExternalPackages: [
     "@microsoft/dev-tunnels-connections", "@microsoft/dev-tunnels-management",
     "@microsoft/dev-tunnels-contracts", "@microsoft/dev-tunnels-ssh", "@microsoft/dev-tunnels-ssh-tcp",
