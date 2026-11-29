@@ -72,3 +72,37 @@ Each new SSE connection repeats the stored install in its first message. The pan
 - `fixture.ts.txt`: the test rows. `teardown` removes them.
 - `harness-log.jsonl`: every event from every run.
 - `01` to `04`: screenshots.
+
+## 7. Real phone: before and after (29 Nov 2026, 10:34 to 11:05 IST)
+
+**Setup:**
+- **Phone:** `phone-bright-fox` (ditipriya02), a real codespace with runner 42.
+- **Server:** the local dev server, with `EMULY_BASE_URL` set to a Tailscale Funnel URL, so the runner could post events to the laptop. The Funnel was closed after the test.
+- **Install:** the same 12.7 MB APK (`https://f-droid.org/F-Droid.apk`) from the Apps panel, two times.
+- **Before:** the page saw `runner_version = 41`, so it used the old `/app-events` poll.
+- **After:** the page saw `runner_version = 42`, so it used the push.
+
+**A gap found on the real phone, and fixed:** after a boot, `phones.runner_version` stayed empty. The server wrote it only in the runner-update loop, and that loop skips phones that are in use. So the page turned push off. Now the boot stores `RUNNER_VERSION` in the same write that marks setup ready (`lib/phone/phone-mutations.ts`), with a test. After a stop and a start, the column was 42 while Android was still booting.
+
+### What the user sees
+
+Delay = the time a stage label shows in the panel, minus the runner's `updatedAt` for that stage. Both clocks are synced to internet time. There is one sample for each mode.
+
+| Stage | Before (poll) | After (push) |
+|---|---|---|
+| Checking APK | 0.36 s | 0.40 s |
+| Installing app | 0.55 s | 0.44 s |
+| App installed | 1.36 s | 1.17 s |
+| **Mean** | **0.76 s** | **0.67 s** |
+
+The difference is inside the noise of one sample. The user sees no real change. Both modes showed every stage in order.
+
+### Server work for one install
+
+| | Before (poll) | After (push) |
+|---|---|---|
+| Panel streams to `/app-events` | 1 for each install (13 here, from the background-pane reconnects) | **0** |
+| Runner calls from Vercel | 1 every 1.5 s while the install runs (about 10 for this 15 s install) | **0** |
+| Turso reads | 2 every 1.5 s (about 20) | 1 extra installs read for each push (5) |
+| Calls from the runner | 0 | 5 small signed POSTs (one for each stage change) |
+| Messages to the page | 8 `/app-events` messages | 5 push messages on the stream that was open already |
