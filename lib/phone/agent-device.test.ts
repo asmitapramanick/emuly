@@ -2,7 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { agentDeviceBaseUrl, agentDeviceInfo, agentDevicePath, agentDeviceSession, agentDeviceTokenHash,
   agentDeviceCommand, agentDeviceTokenMatches, agentDeviceUnavailable, proxyRequestHeaders, AGENT_DEVICE_UNAVAILABLE } from "./agent-device.ts";
-import { bearerValue as bearerToken } from "../auth/agent.ts";
 
 test("the activity log keeps only a short command name from an agent-device request", () => {
   assert.equal(agentDeviceCommand({ jsonrpc: "2.0", method: "agent_device.command", params: { command: "press", args: ["@e2"] } }), "press");
@@ -68,20 +67,12 @@ test("catch-all segments are encoded and unsafe segments never reach the runner"
   assert.equal(agentDevicePath(["health"], "verbose=1"), null, "a bare query is not a search string");
 });
 
-test("only a bearer authorization counts as the proxy credential", () => {
-  assert.equal(bearerToken("Bearer abc123"), "abc123");
-  assert.equal(bearerToken("bearer abc123"), "abc123");
-  assert.equal(bearerToken("  Bearer abc123  "), "abc123");
-  assert.equal(bearerToken(null), null);
-  assert.equal(bearerToken("abc123"), null);
-  assert.equal(bearerToken("Basic abc123"), null);
-  assert.equal(bearerToken("Bearer "), null);
-});
-
-test("relayed headers keep the message but drop session, runner and hop-by-hop credentials", () => {
+test("Vercel to runner hop: relayed headers keep the message but drop session, runner and hop-by-hop credentials", () => {
   const headers = proxyRequestHeaders(new Headers({
     host: "emuly.test", cookie: "session=secret", "x-phone-secret": "runner-secret", "x-github-token": "github-secret",
-    connection: "keep-alive", "transfer-encoding": "chunked", "x-forwarded-for": "1.2.3.4", forwarded: "for=1.2.3.4",
+    connection: "keep-alive", "keep-alive": "timeout=5", "transfer-encoding": "chunked", upgrade: "h2c", te: "trailers",
+    trailer: "x-checksum", "proxy-authorization": "secret", "proxy-connection": "keep-alive",
+    "x-forwarded-for": "1.2.3.4", "x-forwarded-host": "evil.test", forwarded: "for=1.2.3.4",
     authorization: "Bearer proxy-token", "content-type": "application/json", accept: "application/json",
     "x-request-id": "abc",
   }));

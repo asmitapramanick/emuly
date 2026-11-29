@@ -11,7 +11,7 @@ export function directStreamEnabled(userId: number, flag = process.env.EMULY_DIR
   return flag.split(",").map(item => item.trim()).includes(String(userId));
 }
 
-const PUBLIC_WAIT_MS = 2_500;
+export const PUBLIC_WAIT_MS = 2_500;
 const g = globalThis as unknown as { __directPorts?: Map<string, Promise<boolean>> };
 const ports = () => g.__directPorts ??= new Map();
 
@@ -29,12 +29,11 @@ export function ensureDirectPort(userId: number, codespaceName: string, publish 
 export type DirectStream = { url: string; ticket: string };
 
 /** The direct URL and ticket, or undefined when the browser must use the Vercel path. */
-export async function directStream(input: { userId: number; phoneId: string; codespaceName: string; sessionId: string; quality: string; origin: string },
-  { ensure = ensureDirectPort, waitMs = PUBLIC_WAIT_MS }: { ensure?: typeof ensureDirectPort; waitMs?: number } = {}): Promise<DirectStream | undefined> {
+export async function directStream(input: { userId: number; phoneId: string; codespaceName: string; sessionId: string; quality: string; origin: string }): Promise<DirectStream | undefined> {
   if (!directStreamEnabled(input.userId)) return undefined;
   // The first ticket waits a short time. If the port is not public yet, this view uses Vercel.
-  const ready = await Promise.race([ensure(input.userId, input.codespaceName),
-    new Promise<boolean>(resolve => setTimeout(() => resolve(false), waitMs))]);
+  const ready = await Promise.race([ensureDirectPort(input.userId, input.codespaceName),
+    new Promise<boolean>(resolve => setTimeout(() => resolve(false), PUBLIC_WAIT_MS))]);
   if (!ready) return undefined;
   const ticket = issueDirectTicket({ ...input });
   return ticket ? { url: `wss://${runnerHost(input.codespaceName, PORTS.DIRECT)}`, ticket } : undefined;
@@ -46,11 +45,10 @@ export type DirectChunks = { url: string; ticket: string; exp: number };
  * The direct URL and chunk ticket for one browser APK upload, or undefined when the chunks must use Vercel.
  * The caller checks that the runner reports the `directChunk` capability.
  */
-export async function directChunks(input: { userId: number; phoneId: string; codespaceName: string; operationId: string; origin: string },
-  { ensure = ensureDirectPort, waitMs = PUBLIC_WAIT_MS }: { ensure?: typeof ensureDirectPort; waitMs?: number } = {}): Promise<DirectChunks | undefined> {
+export async function directChunks(input: { userId: number; phoneId: string; codespaceName: string; operationId: string; origin: string }): Promise<DirectChunks | undefined> {
   if (!directStreamEnabled(input.userId)) return undefined;
-  const ready = await Promise.race([ensure(input.userId, input.codespaceName),
-    new Promise<boolean>(resolve => setTimeout(() => resolve(false), waitMs))]);
+  const ready = await Promise.race([ensureDirectPort(input.userId, input.codespaceName),
+    new Promise<boolean>(resolve => setTimeout(() => resolve(false), PUBLIC_WAIT_MS))]);
   if (!ready) return undefined;
   const issued = issueChunkTicket(input);
   return issued ? { url: `https://${runnerHost(input.codespaceName, PORTS.DIRECT)}`, ...issued } : undefined;

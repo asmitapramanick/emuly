@@ -37,7 +37,9 @@ const STATE_DIR_NAME = ".emuly-agent-device";
 // Hop-by-hop headers describe one connection, never the forwarded message. `host` is
 // rebuilt by the client and `x-phone-secret` is the runner's own credential, so neither
 // may reach the proxy or its logs.
-const HOP_BY_HOP = new Set(["host", "connection", "keep-alive", "transfer-encoding", "upgrade", "te", "trailer", "x-phone-secret"]);
+const HOP_BY_HOP = new Set(["host", "connection", "keep-alive", "transfer-encoding", "upgrade", "te", "trailer", "x-phone-secret",
+  // Credentials and client addresses stop at the runner: the daemon needs neither.
+  "cookie", "x-github-token", "forwarded", "x-real-ip"]);
 
 /** The daemon policy: one emulator, no device lifecycle, no shutdown capability. */
 export function daemonPolicy(serial = POLICY_SERIAL) {
@@ -54,7 +56,7 @@ export function forwardHeaders(headers) {
   const kept = {};
   for (const [name, value] of Object.entries(headers)) {
     const key = name.toLowerCase();
-    if (HOP_BY_HOP.has(key) || key.startsWith("proxy-") || value === undefined) continue;
+    if (HOP_BY_HOP.has(key) || key.startsWith("proxy-") || key.startsWith("x-forwarded-") || value === undefined) continue;
     kept[key] = value;
   }
   return kept;

@@ -44,3 +44,13 @@ test("off, offline, or garbage never hints", async () => {
   const garbage = createUpdateCheck({ current: "2026-11-15.2", enabled: true, dismissFile: file(), fetchText: async () => "nope" });
   assert.equal(await garbage.hint("http://x"), null);
 });
+
+test("a no stays quiet after the daily refetch when no newer version ships", async () => {
+  let now = 0; let reads = 0;
+  const check = createUpdateCheck({ current: "2026-11-15.2", enabled: true, dismissFile: file(),
+    fetchText: async () => { reads += 1; return remote("2026-11-20.1")(); }, clock: () => now });
+  assert.equal(await check.dismiss(), "2026-11-20.1");
+  now += 25 * 60 * 60_000;
+  assert.equal(await check.hint("http://x"), null);
+  assert.equal(reads, 2, "the hint read GitHub again after 24 h");
+});

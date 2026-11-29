@@ -5,7 +5,6 @@ import { migrateHosted } from "../data/hosted-migrations.ts";
 import { CoordinationBusyError } from "../data/coordination.ts";
 import { GitHubError } from "../github/github.ts";
 import { createSyncGate, nextSyncAt, SYNC_INTERVAL_MS } from "./sync-gate.ts";
-import { recordSchedulerRun, schedulerHealth, SCHEDULER_LATE_MS } from "./scheduler-health.ts";
 
 async function fixture(sync: (userId: number) => Promise<void>) {
   const database = createClient({ url: "file::memory:" });
@@ -66,18 +65,4 @@ test("a busy GitHub delays the next page sync by its retry time", () => {
   assert.equal(nextSyncAt(0, null), SYNC_INTERVAL_MS);
   assert.equal(nextSyncAt(0, { kind: "busy", message: "GitHub is busy.", retryAfter: 120 }), 120_000);
   assert.equal(nextSyncAt(0, { kind: "signin", message: "GitHub sign-in expired." }), SYNC_INTERVAL_MS);
-});
-
-test("scheduler health is late with no run, current after a run, and late again after 5 minutes", async () => {
-  const f = await fixture(async () => {});
-  try {
-    assert.equal((await schedulerHealth(f.database, "reconcile", f.clock)).late, true);
-    await assert.rejects(recordSchedulerRun(f.database, "reconcile", async () => { throw new Error("fixture"); }, f.clock));
-    const failed = await schedulerHealth(f.database, "reconcile", f.clock);
-    assert.deepEqual([failed.late, failed.ok], [false, false]);
-    await recordSchedulerRun(f.database, "reconcile", async () => {}, f.clock);
-    assert.equal((await schedulerHealth(f.database, "reconcile", f.clock)).ok, true);
-    f.advance(SCHEDULER_LATE_MS + 1);
-    assert.equal((await schedulerHealth(f.database, "reconcile", f.clock)).late, true);
-  } finally { f.database.close(); }
 });

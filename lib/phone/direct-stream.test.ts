@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { directStream, directStreamEnabled, ensureDirectPort } from "./direct-stream.ts";
+import { directChunks, directStream, directStreamEnabled, ensureDirectPort, PUBLIC_WAIT_MS } from "./direct-stream.ts";
 import { parseStreamTicket } from "./phone-response.ts";
 
 const input = { userId: 7, phoneId: "ph", codespaceName: "phone-a", sessionId: "s", quality: "auto", origin: "https://emuly.xyz" };
@@ -20,23 +20,52 @@ test("the flag is off by default, and needs the secret", t => {
   assert.equal(directStreamEnabled(7, "all"), false);
 });
 
+const token = async () => "token";
+// ensureDirectPort keeps the pending publish per codespace, so a direct call right after it shares that publish.
+const publishes = (codespaceName: string, publish: () => Promise<boolean>) => ensureDirectPort(7, codespaceName, publish, token);
+let released: (() => void)[] = [];
+const slow = () => new Promise<boolean>(resolve => { released.push(() => resolve(false)); });
+const chunkInput = (codespaceName: string) => ({ userId: 7, phoneId: "ph", codespaceName, operationId: "op", origin: "https://emuly.xyz" });
+
 test("a public port gives a direct URL and a ticket that the browser parser accepts", async t => {
   env(t, { EMULY_DIRECT_SECRET: "s".repeat(40), EMULY_DIRECT_STREAM: "all" });
-  const direct = await directStream(input, { ensure: async () => true });
+  await publishes("phone-a", async () => true);
+  const direct = await directStream(input);
   assert.equal(direct?.url, "wss://phone-a-8791.app.github.dev");
   assert.deepEqual(parseStreamTicket({ ticket: "abc", direct }).direct, direct);
 });
 
-test("no public port, or a slow one, gives no direct ticket", async t => {
+test("no public port, or a slow one, gives no direct stream ticket", async t => {
   env(t, { EMULY_DIRECT_SECRET: "s".repeat(40), EMULY_DIRECT_STREAM: "all" });
-  assert.equal(await directStream(input, { ensure: async () => false }), undefined);
-  assert.equal(await directStream(input, { ensure: () => new Promise(r => setTimeout(() => r(true), 100)), waitMs: 10 }), undefined);
+  void publishes("cs-stream-false", async () => false);
+  assert.equal(await directStream({ ...input, codespaceName: "cs-stream-false" }), undefined);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => { released.forEach(release => release()); released = []; });
+  void publishes("cs-stream-slow", slow);
+  const pending = directStream({ ...input, codespaceName: "cs-stream-slow" });
+  t.mock.timers.tick(PUBLIC_WAIT_MS);
+  assert.equal(await pending, undefined);
+});
+
+test("upload chunks: a public port gives an https URL; no public port, or a slow one, sends chunks through Vercel", async t => {
+  env(t, { EMULY_DIRECT_SECRET: "s".repeat(40), EMULY_DIRECT_STREAM: "all" });
+  await publishes("cs-chunk-ok", async () => true);
+  const direct = await directChunks(chunkInput("cs-chunk-ok"));
+  assert.equal(direct?.url, "https://cs-chunk-ok-8791.app.github.dev");
+  assert.equal(typeof direct?.ticket, "string");
+  void publishes("cs-chunk-false", async () => false);
+  assert.equal(await directChunks(chunkInput("cs-chunk-false")), undefined);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => { released.forEach(release => release()); released = []; });
+  void publishes("cs-chunk-slow", slow);
+  const pending = directChunks(chunkInput("cs-chunk-slow"));
+  t.mock.timers.tick(PUBLIC_WAIT_MS);
+  assert.equal(await pending, undefined);
 });
 
 test("the port call runs once per codespace, and a failure is tried again", async () => {
   let calls = 0;
   const publish = async () => { calls++; return calls > 1; };
-  const token = async () => "token";
   assert.equal(await ensureDirectPort(1, "cs-x", publish, token), false);
   await new Promise(r => setImmediate(r));
   assert.equal(await ensureDirectPort(1, "cs-x", publish, token), true);

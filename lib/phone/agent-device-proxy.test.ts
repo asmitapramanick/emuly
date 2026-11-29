@@ -20,11 +20,12 @@ test("the daemon policy allows one emulator and denies device lifecycle commands
   assert.deepEqual(Object.keys(daemonPolicy()).sort(), ["capabilities", "commands", "devices", "version"]);
 });
 
-test("forwarding drops hop-by-hop and runner-credential headers but keeps message headers", () => {
+test("runner to local daemon hop: forwarding drops hop-by-hop and runner-credential headers but keeps message headers", () => {
   assert.deepEqual(forwardHeaders({
     host: "127.0.0.1:8790", connection: "keep-alive", "keep-alive": "timeout=5", "transfer-encoding": "chunked",
     upgrade: "h2c", te: "trailers", trailer: "x-checksum", "proxy-authorization": "secret", "proxy-connection": "keep-alive",
-    "x-phone-secret": "runner-secret", "content-type": "application/json", "content-length": "42",
+    "x-phone-secret": "runner-secret", cookie: "session=1", "x-github-token": "gho_x", forwarded: "for=1.2.3.4",
+    "x-forwarded-for": "1.2.3.4", "x-forwarded-host": "a.test", "x-real-ip": "1.2.3.4", "content-type": "application/json", "content-length": "42",
     authorization: "Bearer client-token", "x-request-id": "abc",
   }), { "content-type": "application/json", "content-length": "42", authorization: "Bearer client-token", "x-request-id": "abc" });
 });

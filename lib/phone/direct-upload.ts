@@ -12,12 +12,12 @@ const PUBLIC_WAIT_MS = 15_000;
  * or the port could not be made public.
  */
 export async function directUploadTicket(userId: number, phoneId: string, input: { args: string[]; timeout_s: number; files: UploadFile[] },
-  { ensure = ensureDirectPort, find = findPhone, secret = process.env.EMULY_DIRECT_SECRET, waitMs = PUBLIC_WAIT_MS } = {}) {
+  { find = findPhone, secret = process.env.EMULY_DIRECT_SECRET } = {}) {
   if (!secret) return undefined;
   const phone = await find(userId, phoneId);
   if (!phone?.codespace_name) return undefined;
-  const ready = await Promise.race([ensure(userId, phone.codespace_name),
-    new Promise<boolean>(resolve => setTimeout(() => resolve(false), waitMs))]);
+  const ready = await Promise.race([ensureDirectPort(userId, phone.codespace_name),
+    new Promise<boolean>(resolve => setTimeout(() => resolve(false), PUBLIC_WAIT_MS))]);
   if (!ready) return undefined;
   const issued = issueUploadTicket({ codespaceName: phone.codespace_name, phoneId, userId, ...input }, { secret });
   return issued ? { url: `https://${runnerHost(phone.codespace_name, PORTS.DIRECT)}/adb`, ...issued } : undefined;

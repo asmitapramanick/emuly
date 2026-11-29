@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { APK_MAX_BYTES, installFinished } from "./phone-apps-contract.ts";
 import { PhoneResponseError, parseAppInventory, parseAppInstall, parseAppInstalls, parseAppOpened,
-  parsePhoneError, parseRunnerUpdate, parseStreamTicket, readPhoneResponse } from "./phone-response.ts";
+  parseFileFetch, parsePhoneError, parseRunnerUpdate, parseStreamTicket, readPhoneResponse } from "./phone-response.ts";
 
 const operation = { id: "11111111-1111-4111-8111-111111111111", source: "upload", filename: "app.apk",
   stage: "uploading", bytesReceived: 0, totalBytes: 10, canCancel: true };
@@ -75,4 +75,14 @@ test("invalid JSON produces the same safe contract error as incompatible JSON", 
       { message: "Invalid phone response. Refresh status before retrying." });
   }
   assert.deepEqual(await readPhoneResponse(Response.json({ apps: [] }), parseAppInventory), { apps: [] });
+});
+
+test("old runner names become the API code where runner replies enter", () => {
+  assert.equal(parsePhoneError({ error: "Too many.", errorCode: "rate_limit" }).error, "rate_limited");
+  assert.equal(parsePhoneError({ error: "Start it.", errorCode: "not_ready" }).error, "phone_not_ready");
+  assert.equal(parsePhoneError({ error: "Phone operation failed.", errorCode: "runner_error" }).error, "request_failed");
+  assert.equal(parsePhoneError({ error: "x", errorCode: "not_installed" }).error, "not_installed");
+  const fetch = parseFileFetch({ id: "00000000-0000-0000-0000-000000000000", url_host: "a.example", dest: "/sdcard/a", stage: "failed",
+    bytes_received: 0, total_bytes: null, error_code: "rate_limit", created_at: "x", updated_at: "x", can_cancel: false });
+  assert.equal(fetch.error_code, "rate_limited");
 });

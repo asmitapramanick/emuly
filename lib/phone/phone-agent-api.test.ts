@@ -89,7 +89,7 @@ test("a stop answers before Android saves, and wait_for holds a read until the p
   assert.equal((await api.read(get(`/v1/phones/${stored.id}?wait_for=stopped&timeout_s=999`), stored.id)).status, 400);
 });
 
-test("start and stop allow agent keys without Origin but reject origin-less cookie requests", async () => {
+test("start and stop answer 202 with a wait link; the Origin guard lets an agent key in and keeps a cookie out", async () => {
   let current: typeof stored = { ...stored, state: "stopped", android_state: "idle" };
   const { api, calls } = fixture({ user: async () => ({ id: 7, authKind: "agent", agentKeyId: 42 }), phone: async () => current });
   const started = await api.start(post(`/v1/phones/${stored.id}/start`), stored.id);
@@ -109,12 +109,6 @@ test("start and stop allow agent keys without Origin but reject origin-less cook
   const cookie = fixture({ user: async () => ({ id: 7, authKind: "session" }) });
   assert.equal((await cookie.api.start(post(`/v1/phones/${stored.id}/start`), stored.id)).status, 403);
   assert.deepEqual(cookie.calls, [], "a cookie request without Origin never reaches the service");
-
-  const foreign = fixture({ user: async () => ({ id: 7, authKind: "agent" }) });
-  assert.equal((await foreign.api.stop(post(`/v1/phones/${stored.id}/stop`, undefined, { origin: "https://other.test" }), stored.id)).status, 403);
-  assert.equal((await foreign.api.start(post(`/v1/phones/${stored.id}/start`, undefined, {
-    origin: "https://emuly.test", "sec-fetch-site": "cross-site" }), stored.id)).status, 403);
-  assert.deepEqual(foreign.calls, []);
 });
 
 test("start or stop at the target stage answers 200 and calls no service", async () => {

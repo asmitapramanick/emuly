@@ -19,3 +19,13 @@ test("a duplicate codespace asks the user and gets no read-the-phone fix", () =>
   assert.equal(helped.user_url, "https://github.com/codespaces");
   assert.equal(helped.fix, undefined);
 });
+
+test("refusals that are not bad input get their own status and code", () => {
+  const busy = phoneInputReply(new PhoneStateError("busy", "A phone request is already in progress. Try again shortly."));
+  assert.equal(busy.status, 409);
+  assert.equal(busy.headers?.["Retry-After"], "5");
+  const missing = phoneInputReply(new PhoneStateError("not_found", "Phone not found"));
+  assert.deepEqual([missing.status, missing.body.message], [404, "Phone not found."]);
+  assert.equal(phoneInputReply(new PhoneStateError("unauthorized", "Sign in again")).status, 401);
+  assert.equal(phoneInputReply(new PhoneInputError("Choose a valid phone type.")).body.error, "invalid_input");
+});
