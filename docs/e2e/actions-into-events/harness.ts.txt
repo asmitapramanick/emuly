@@ -1,0 +1,30 @@
+// Inserts agent adb rows like recordPhoneAdb does. node --experimental-strip-types harness.ts <label> [quietSec]
+import { DatabaseSync } from "node:sqlite";
+import { appendFileSync } from "node:fs";
+const db = new DatabaseSync("C:/Users/ASUS/code/phonelink/.data/phonelink.db");
+const label = process.argv[2] ?? "run"; const quiet = Number(process.argv[3] ?? 70);
+const log = (o: object) => appendFileSync(new URL("./harness-log.jsonl", import.meta.url), JSON.stringify({ label, ...o }) + "\n");
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+function insert(phone: string, user: number, action: object, note?: string) { try { insert0(phone, user, action, note); } catch (e) { log({ error: String(e), phone }); } }
+function insert0(phone: string, user: number, action: object, note?: string) {
+  const at = Date.now();
+  const meta = JSON.stringify({ agent_key_id: 1, action, ...(note ? { note } : {}) });
+  const r = db.prepare("INSERT INTO events (user_id, phone_id, ts, kind, message, meta) VALUES (?, ?, ?, 'adb', 'adb shell input [agent key 1]', ?)").run(user, phone, new Date(at).toISOString(), meta);
+  log({ id: Number(r.lastInsertRowid), phone, at, action, note });
+}
+const SEQ: [object, string?][] = [
+  [{ type: "tap", x: 540, y: 1200 }], [{ type: "swipe", from: { x: 540, y: 1800 }, to: { x: 540, y: 600 } }],
+  [{ type: "text" }], [{ type: "key", key: "back" }], [{ type: "key", key: "home" }], [{ type: "key", key: "recent" }],
+  [{ type: "command", label: "Installing app" }], [{ type: "command", label: "Taking screenshot" }], [{ type: "tap", x: 100, y: 200 }, "Open settings"], [{ type: "key", key: "other" }],
+];
+log({ start: Date.now() });
+insert("phone-act-a", 3, { type: "tap", x: 1, y: 1 }, "before-load-should-not-show"); // A3 is checked by inserting before the page opens instead
+await sleep(quiet * 1000);
+insert("phone-act-a", 3, { type: "tap", x: 300, y: 500 }, "first after quiet");
+await sleep(3000);
+for (const [a, n] of SEQ) { insert("phone-act-a", 3, a, n); await sleep(1000); }
+insert("phone-act-b", 3, { type: "tap", x: 9, y: 9 }, "other phone b");      // A8
+insert("phone-act-other", 2, { type: "tap", x: 9, y: 9 }, "other user");     // A9
+await sleep(2000);
+for (let i = 0; i < 60; i++) { insert("phone-act-a", 3, { type: "key", key: "other" }, `burst ${i}`); await sleep(30); } // A2
+log({ end: Date.now() });

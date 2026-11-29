@@ -92,7 +92,8 @@ async function StoredPhone({ phone, user, search }: {
       <Avatar initials={user.initials} login={user.login} avatarUrl={user.avatarUrl} />
     </Topbar>
     <main className={`${s.detail} ${screenReady ? s.detailLive : ""} ${screenReady && isWide(phone.device_preset) ? s.detailWide : ""}`} id="main-content" tabIndex={-1}>
-      {(!syncError || syncError.kind === "other") && <PhoneRefresh />}
+      {/* Always open: the stream carries agent actions. A sync error only turns the page refresh off. */}
+      <PhoneRefresh phoneId={phone.id} refresh={!syncError || syncError.kind === "other"} />
         <h1 className={s.srOnly}>Phone details</h1>
       <section className={`${s.stage} ${s.disconnected} ${screenReady ? s.liveStage : ""}`} aria-label="Phone screen">
         {screenReady &&

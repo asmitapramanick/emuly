@@ -1,6 +1,6 @@
 import "server-only";
 import { asyncDb } from "../data/async-db.ts";
-import { adbCommandLabel, adbEventMeta } from "./agent-action.ts";
+import { adbCommandLabel, adbEventMeta, setsDisplaySize } from "./agent-action.ts";
 import { redact } from "./phone-mutations.ts";
 
 /** Activity rows show what the agent asked adb to do without storing tapped text or file contents. */
@@ -9,8 +9,14 @@ export async function recordPhoneAdb({ userId, phoneId, args, agentKeyId, exitCo
 }) {
   const suffix = agentKeyId === undefined ? "" : ` [agent key ${agentKeyId}]`;
   const message = `adb ${adbCommandLabel(args)}${exitCode === 0 ? "" : ` (exit ${exitCode})`}${suffix}`;
-  await asyncDb().execute({ sql: "INSERT INTO events (user_id, phone_id, ts, kind, message, meta) VALUES (?, ?, ?, 'adb', ?, ?)",
-    args: [userId, phoneId, new Date(at).toISOString(), redact(message), adbEventMeta(args, exitCode, agentKeyId, note)] });
+  const insert = { sql: "INSERT INTO events (user_id, phone_id, ts, kind, message, meta) VALUES (?, ?, ?, 'adb', ?, ?)",
+    args: [userId, phoneId, new Date(at).toISOString(), redact(message), adbEventMeta(args, exitCode, agentKeyId, note)] };
+  if (!setsDisplaySize(args)) { await asyncDb().execute(insert); return; }
+  // Clear first in the same write, so the stream that wakes on the insert never sees the old size.
+  await asyncDb().batch([
+    { sql: "UPDATE phones SET display_size = NULL WHERE id = ? AND user_id = ?", args: [phoneId, userId] },
+    insert,
+  ], "write");
 }
 
 /** One row per agent-device call. Only the command name is stored, never refs, selectors or typed text. */

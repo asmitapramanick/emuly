@@ -1,6 +1,7 @@
 import { installFinished, type AppInstall, type AppInstallStage } from "./phone-apps-contract.ts";
 import { parseAppInstall } from "./phone-response.ts";
 import { parseLinksMap, type LinksSummary } from "./links-state.ts";
+import { asAgentActionEvent, asDisplay, type AgentActionEvent, type Display } from "./agent-actions-feed.ts";
 
 /** First runner that pushes install state. A literal, so the check does not follow RUNNER_VERSION. */
 export const INSTALL_PUSH_RUNNER = 42;
@@ -13,9 +14,11 @@ export function installPushOn(runnerVersion: number | null | undefined, eventsUr
 }
 
 /** Reads one /app/events message. Throws when `version` is missing, so the caller refreshes. */
-export function parseDashboardMessage(value: unknown): { version: number; installs: Record<string, AppInstall>; links: Record<string, LinksSummary> } {
+export function parseDashboardMessage(value: unknown): {
+  version: number; installs: Record<string, AppInstall>; links: Record<string, LinksSummary>; actions: AgentActionEvent[]; display: Display | null;
+} {
   if (!value || typeof value !== "object") throw new Error("Bad dashboard message.");
-  const { version, installs, links } = value as { version?: unknown; installs?: unknown; links?: unknown };
+  const { version, installs, links, actions, display } = value as { version?: unknown; installs?: unknown; links?: unknown; actions?: unknown; display?: unknown };
   if (typeof version !== "number" || !Number.isFinite(version)) throw new Error("Bad dashboard version.");
   const result: Record<string, AppInstall> = {};
   if (installs && typeof installs === "object") {
@@ -24,7 +27,9 @@ export function parseDashboardMessage(value: unknown): { version: number; instal
       try { result[phoneId] = parseAppInstall(install); } catch { /* dropped */ }
     }
   }
-  return { version, installs: result, links: parseLinksMap(links) };
+  // Agent actions come only with ?phone=. A bad one is dropped and never hides installs or links.
+  const parsedActions = Array.isArray(actions) ? actions.flatMap(item => { const action = asAgentActionEvent(item); return action ? [action] : []; }) : [];
+  return { version, installs: result, links: parseLinksMap(links), actions: parsedActions, display: asDisplay(display) };
 }
 
 /** The first message only sets the baseline; the page already shows that data. */

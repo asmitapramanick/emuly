@@ -4,7 +4,6 @@ import { createClient } from "../data/async-database.ts";
 import { migrateHosted } from "../data/hosted-migrations.ts";
 import { eventStream, HEARTBEAT } from "../shared/event-stream.ts";
 import { dashboardEventReader } from "./dashboard-events.ts";
-import { readAgentActions } from "./agent-actions-feed.ts";
 
 const session = { id: "test-session", userId: 1, expiresAt: "9999-01-01T00:00:00.000Z" };
 
@@ -140,21 +139,141 @@ test("dashboard rereads after a committed write during the snapshot and ignores 
   assert.equal((await database.execute("SELECT user_id FROM user_changes WHERE user_id = 1")).rows.length, 0);
 });
 
-test("agent actions distinguish an empty poll from a revoked session", async t => {
+const adb = (id: number, action: object, phone = "phone-aaaa", user = 1) => ({
+  sql: "INSERT INTO events (id, phone_id, user_id, ts, kind, message, meta) VALUES (?, ?, ?, '2026-11-08', 'adb', 'adb', ?)",
+  args: [id, phone, user, JSON.stringify({ action })],
+});
+const tap = { type: "tap", x: 1, y: 2 };
+
+function phoneReader(database: Awaited<ReturnType<typeof fixture>>, options: { display?: () => Promise<{ width: number; height: number } | null> } = {}) {
+  const clock = { now: 0 };
+  let displayCalls = 0;
+  const read = dashboardEventReader(database, session, {
+    phoneId: "phone-aaaa", now: () => clock.now,
+    readDisplay: async () => { displayCalls++; return options.display ? options.display() : null; },
+  });
+  const next = async () => {
+    const value = await read();
+    assert.ok(value && value !== HEARTBEAT && "actions" in value);
+    return value;
+  };
+  return { read, next, clock, displayCalls: () => displayCalls };
+}
+
+test("the phone stream sends only new actions of its own phone, and only after a version change", async t => {
+  const database = await fixture(t);
+  await database.executeMultiple(`${createPhone};
+    INSERT INTO phones (id, user_id, codespace_name, repo_full_name, machine, state, created_at)
+      VALUES ('phone-bbbb', 1, 'b-space', 'fixture/template', 'fixture-machine', 'stopped', '2026-11-08'),
+        ('phone-cccc', 2, 'c-space', 'fixture/template', 'fixture-machine', 'stopped', '2026-11-08');`);
+  await database.execute(adb(1, tap));
+  const { read, next } = phoneReader(database);
+
+  assert.deepEqual((await next()).actions, [], "an action from before the stream is not sent");
+  assert.equal(await read(), HEARTBEAT, "a quiet tab reads nothing more");
+
+  await database.execute(adb(2, { type: "key", key: "back" }));
+  await database.execute(adb(3, tap, "phone-bbbb"));
+  await database.execute(adb(4, tap, "phone-cccc", 2));
+  await database.execute(`INSERT INTO events (id, phone_id, user_id, ts, kind, message, meta)
+    VALUES (5, 'phone-aaaa', 1, 'x', 'adb', 'adb', '{"action":{"type":"bad"}}')`);
+  assert.deepEqual((await next()).actions, [{ id: 2, at: "2026-11-08", action: { type: "key", key: "back" } }]);
+  assert.equal(await read(), HEARTBEAT);
+
+  await database.execute(adb(6, { type: "text" }));
+  assert.deepEqual((await next()).actions.map(item => item.id), [6], "the cursor skips what was sent");
+
+  const dashboard = await dashboardEventReader(database, session)();
+  assert.ok(dashboard && dashboard !== HEARTBEAT);
+  assert.equal("actions" in dashboard, false, "the dashboard without a phone gets no actions");
+});
+
+test("another user's phone id gives no actions", async t => {
+  const database = await fixture(t);
+  await database.execute(`INSERT INTO phones (id, user_id, codespace_name, repo_full_name, machine, state, created_at)
+    VALUES ('phone-aaaa', 2, 'other', 'fixture/template', 'fixture-machine', 'running', '2026-11-08')`);
+  const { next } = phoneReader(database);
+  await next();
+  await database.execute(adb(7, tap, "phone-aaaa", 2));
+  await database.execute("INSERT INTO events (user_id, ts, kind, message) VALUES (1, 'x', 'step', 'bump')");
+  assert.deepEqual((await next()).actions, []);
+});
+
+test("a burst over the batch limit is read again on the next tick, in order", async t => {
   const database = await fixture(t);
   await database.execute(createPhone);
-  assert.deepEqual(await readAgentActions(database, session, "phone-aaaa", 0), []);
-  await database.execute(`INSERT INTO events (id, phone_id, user_id, ts, kind, message, meta)
-    VALUES (3, 'phone-aaaa', 1, '2026-11-08', 'adb', 'tap', '{"action":{"type":"tap","x":1,"y":2}}')`);
-  assert.deepEqual(await readAgentActions(database, session, "phone-aaaa", 0),
-    [{ id: 3, at: "2026-11-08", action: { type: "tap", x: 1, y: 2 } }]);
-  assert.deepEqual(await readAgentActions(database, session, "phone-aaaa", 3), []);
-  assert.equal(await readAgentActions(database, { ...session, userId: 2 }, "phone-aaaa", 0), undefined);
-  await database.execute("UPDATE sessions SET expires_at = '2000-01-01T00:00:00.000Z'");
-  assert.equal(await readAgentActions(database, session, "phone-aaaa", 0), undefined);
-  await database.execute({ sql: "UPDATE sessions SET expires_at = ?", args: [session.expiresAt] });
-  await database.execute("UPDATE users SET blocked = 1 WHERE id = 1");
-  assert.equal(await readAgentActions(database, session, "phone-aaaa", 0), undefined);
+  const { read, next } = phoneReader(database);
+  await next();
+  await database.batch(Array.from({ length: 60 }, (_, index) => adb(100 + index, tap)), "write");
+  const first = (await next()).actions.map(item => item.id);
+  const second = (await next()).actions.map(item => item.id);
+  assert.equal(first.length, 50);
+  assert.deepEqual([...first, ...second], Array.from({ length: 60 }, (_, index) => 100 + index));
+  assert.equal(await read(), HEARTBEAT);
+});
+
+test("the phone stream reads fast while an agent acts and while the phone runs", async t => {
+  const database = await fixture(t);
+  await database.execute(createPhone);
+  const { read, next, clock } = phoneReader(database);
+  await next();
+  assert.equal(read.nextDelay(4000), 4000, "a stopped phone keeps the normal rules");
+  await database.execute("UPDATE phones SET state = 'running'");
+  await next();
+  assert.equal(read.nextDelay(4000), 1500, "a running phone is never slower than 1.5 s");
+  await database.execute(adb(9, tap));
+  await next();
+  assert.equal(read.nextDelay(1500), 400);
+  clock.now = 29_999;
+  assert.equal(read.nextDelay(4000), 400);
+  clock.now = 30_000;
+  assert.equal(read.nextDelay(4000), 1500);
+
+  const dashboard = dashboardEventReader(database, session);
+  await dashboard();
+  assert.equal(dashboard.nextDelay(4000), 4000, "the dashboard keeps its own timing");
+});
+
+test("the display size is read from the runner once, stored, and retried at most each 60 s", async t => {
+  const database = await fixture(t);
+  await database.execute(createPhone);
+  let size: { width: number; height: number } | null = null;
+  const { next, clock, displayCalls } = phoneReader(database, { display: async () => size });
+  await next();
+
+  await database.execute(adb(20, { type: "key", key: "home" }));
+  assert.equal((await next()).display, null);
+  assert.equal(displayCalls(), 0, "only a tap or a swipe needs the size");
+
+  await database.execute(adb(21, tap));
+  assert.equal((await next()).display, null, "a runner failure shows chips");
+  await database.execute(adb(22, tap));
+  await next();
+  assert.equal(displayCalls(), 1, "no second runner call within 60 s");
+
+  size = { width: 1080, height: 2400 };
+  clock.now = 60_000;
+  await database.execute(adb(23, tap));
+  assert.deepEqual((await next()).display, size);
+  assert.equal((await database.execute("SELECT display_size FROM phones")).rows[0]!.display_size, "1080x2400");
+
+  const fresh = phoneReader(database, { display: async () => { throw new Error("must not call"); } });
+  await fresh.next();
+  await database.execute(adb(24, tap));
+  assert.deepEqual((await fresh.next()).display, size, "a new stream uses the stored size");
+
+  await database.execute("UPDATE phones SET display_size = NULL");
+  await database.execute(adb(25, { type: "text" }));
+  assert.equal((await fresh.next()).display, null, "a cleared size is not sent");
+});
+
+test("storing the display size does not change the dashboard version", async t => {
+  const database = await fixture(t);
+  await database.execute(createPhone);
+  const read = dashboardEventReader(database, session);
+  await read();
+  await database.execute("UPDATE phones SET display_size = '720x1280'");
+  assert.equal(await read(), HEARTBEAT);
 });
 
 test("a failed snapshot keeps the last successfully read dashboard version", async t => {

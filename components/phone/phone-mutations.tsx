@@ -139,12 +139,14 @@ function NewPhoneSkeleton() {
 // TODO(audit 2026-11-26 item 17): `received` is set once per mount, so each reconnect (every 270 s and on
 // tab show) refreshes the page and every phone preview with no change, and the first snapshot after mount
 // is dropped. Send `user_changes.version` in each message and in the page render; refresh only when it differs.
-export function PhoneRefresh() {
+/** With `phoneId` the stream also carries that phone's agent actions, sent as `emuly:actions`.
+    `refresh={false}` keeps the stream for actions but never renders the page again. */
+export function PhoneRefresh({ phoneId, refresh: refreshPage = true }: { phoneId?: string; refresh?: boolean } = {}) {
   const router = useRouter();
   useEffect(() => {
     let lastRefresh = -Infinity;
     const refresh = () => {
-      if (document.hidden || performance.now() - lastRefresh < 1000) return;
+      if (!refreshPage || document.hidden || performance.now() - lastRefresh < 1000) return;
       lastRefresh = performance.now();
       router.refresh();
     };
@@ -156,19 +158,20 @@ export function PhoneRefresh() {
       stream?.close();
       healthy = false;
       if (document.hidden) return;
-      stream = new EventSource("/app/events");
+      stream = new EventSource(phoneId ? `/app/events?phone=${encodeURIComponent(phoneId)}` : "/app/events");
       stream.onmessage = event => {
         healthy = true;
         let message: ReturnType<typeof parseDashboardMessage>;
         try { message = parseDashboardMessage(JSON.parse(event.data)); }
         catch {
           // An unknown message shape: refresh so nothing breaks in silence.
-          refresh(); window.dispatchEvent(new Event("emuly:changed"));
+          if (refreshPage) { refresh(); window.dispatchEvent(new Event("emuly:changed")); }
           return;
         }
+        if (phoneId) window.dispatchEvent(new CustomEvent("emuly:actions", { detail: { phoneId, actions: message.actions, display: message.display } }));
         const changed = dashboardChanged(last, message.version);
         last = message.version;
-        if (changed) { refresh(); window.dispatchEvent(new Event("emuly:changed")); }
+        if (changed && refreshPage) { refresh(); window.dispatchEvent(new Event("emuly:changed")); }
         window.dispatchEvent(new CustomEvent("emuly:installs", { detail: message.installs }));
         window.dispatchEvent(new CustomEvent("emuly:links", { detail: message.links }));
       };
@@ -186,7 +189,7 @@ export function PhoneRefresh() {
       document.removeEventListener("visibilitychange", refresh);
       window.removeEventListener("focus", refresh);
     };
-  }, [router]);
+  }, [router, phoneId, refreshPage]);
   return null;
 }
 

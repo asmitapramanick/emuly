@@ -494,4 +494,7 @@ export const MIGRATIONS = [
   CREATE TABLE phone_links_state (phone_id TEXT PRIMARY KEY REFERENCES phones(id) ON DELETE CASCADE, seq INTEGER NOT NULL,
     body TEXT NOT NULL, updated_at TEXT NOT NULL);
   `,
+  // The phone's display size, "WxH", for agent marks (lib/phone/dashboard-events.ts). Null: not read yet,
+  // or an agent ran `wm size`. Not a dashboard column, so a write raises no version.
+  `ALTER TABLE phones ADD COLUMN display_size TEXT;`,
 ];
