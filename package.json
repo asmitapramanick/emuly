@@ -9,6 +9,7 @@
     "start": "node bin/server.mjs --production",
     "verify:push": "node --conditions=react-server --experimental-strip-types scripts/verify/push.ts",
     "verify:ui": "node --conditions=react-server --experimental-strip-types scripts/verify/ui.ts",
+    "verify:phone": "node --conditions=react-server --experimental-strip-types scripts/verify/phone.ts",
     "prepare": "node scripts/install-hooks.mjs",
     "lint": "node node_modules/typescript7/bin/tsc --noEmit",
     "lint:ts5": "node node_modules/typescript/bin/tsc --noEmit",
