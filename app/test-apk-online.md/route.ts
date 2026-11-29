@@ -7,5 +7,5 @@ import { APK_ONLINE } from "../../lib/articles/test-apk-online";
 /** The guide as Markdown, for AI agents. */
 export async function GET() {
   if (SELF_HOST) await connection();
-  return new Response(articleMarkdown(APK_ONLINE, env.baseUrl), { headers: { "cache-control": "public, s-maxage=3600", "content-type": "text/markdown; charset=utf-8", vary: "Accept" } });
+  return new Response(articleMarkdown(APK_ONLINE, env.baseUrl), { headers: { "cache-control": "public, s-maxage=3600", "content-type": "text/markdown; charset=utf-8", vary: "Accept", link: `<${env.baseUrl.replace(/\/$/, "")}/test-apk-online>; rel="canonical"` } });
 }
