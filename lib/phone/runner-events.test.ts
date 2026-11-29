@@ -112,6 +112,13 @@ test("signature: another phone's key, a changed body or a bad header is refused;
   assert.equal((await rotated.json()).result, "applied");
 });
 
+test("the body limit counts bytes, not characters", async () => {
+  const client = await database();
+  // 400 three-byte characters: 400 UTF-16 units, but 1200 bytes, over the 1 KiB boot.ready limit.
+  const wide = await handleRunnerEvent(request({ type: "boot.ready", attempt: ATTEMPT, pad: "€".repeat(400) }), deps(client));
+  assert.equal(wide.status, 400);
+});
+
 test("the events URL comes from the base URL, so a new domain needs only a new EMULY_BASE_URL", () => {
   assert.equal(runnerEventsUrl("https://emuly.xyz/"), "https://emuly.xyz/api/runner/events");
   assert.equal(runnerEventsUrl("https://phones.example.com"), "https://phones.example.com/api/runner/events");
@@ -133,17 +140,46 @@ test("runner: it retries a network fault, follows a new events URL from the answ
     if (failures-- > 0) throw new Error("offline");
     return Response.json({ result: "applied", events_url: "https://new.example/api/runner/events" });
   }) as typeof fetch });
-  assert.equal(await events.send("boot.ready", ATTEMPT), true);
+  assert.equal(await events.send("boot.ready", { attempt: ATTEMPT }), true);
   assert.equal(calls.length, 2);
   assert.equal(calls[1]!.signature, signEvent(runnerEventKey("space-a", SECRET), calls[1]!.body));
   assert.equal(readFileSync(file, "utf8").split("\n")[0], "https://new.example/api/runner/events", "the runner saves the new URL");
-  await events.send("boot.ready", ATTEMPT);
+  await events.send("boot.ready", { attempt: ATTEMPT });
   assert.equal(calls[2]!.url, "https://new.example/api/runner/events");
 
   let refused = 0;
   const strict = createEvents({ file, pause: async () => {}, fetcher: (async () => { refused++; return Response.json({ error: "bad_signature" }, { status: 401 }); }) as unknown as typeof fetch });
-  assert.equal(await strict.send("boot.ready", ATTEMPT), false);
+  assert.equal(await strict.send("boot.ready", { attempt: ATTEMPT }), false);
   assert.equal(refused, 1, "a 401 is final; no retry");
   const off = createEvents({ file: join(dir, "missing"), fetcher: (async () => { throw new Error("must not call"); }) as typeof fetch });
-  assert.equal(await off.send("boot.ready", ATTEMPT), false, "no .events file: push is off");
+  assert.equal(await off.send("boot.ready", { attempt: ATTEMPT }), false, "no .events file: push is off");
+});
+
+test("runner: boot and install events carry their data in the body; boot needs a string attempt", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "emuly-events-"));
+  const file = join(dir, ".events");
+  writeFileSync(file, runnerEventsFile("space-a", { baseUrl: "https://phones.example.com", secret: SECRET })!);
+  const bodies: unknown[] = [];
+  const events = createEvents({ file, pause: async () => {}, fetcher: (async (_url: string, init: RequestInit) => {
+    bodies.push(JSON.parse(String(init.body)));
+    return Response.json({ result: "applied" });
+  }) as typeof fetch });
+  assert.equal(await events.send("boot.failed", { attempt: ATTEMPT }), true);
+  const operation = { id: "op-1", stage: "validating", seq: 4 };
+  assert.equal(await events.send("install.state", { seq: 4, operation }), true);
+  assert.deepEqual(bodies, [{ type: "boot.failed", attempt: ATTEMPT }, { type: "install.state", seq: 4, operation }]);
+  assert.equal(await events.send("boot.ready", {}), false, "a boot event without an attempt is refused");
+  assert.equal(await events.send("boot.ready", { attempt: 7 }), false);
+  assert.equal(bodies.length, 2);
+});
+
+test("runner: a stale event stops retrying once a newer one waits", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "emuly-events-"));
+  const file = join(dir, ".events");
+  writeFileSync(file, runnerEventsFile("space-a", { baseUrl: "https://phones.example.com", secret: SECRET })!);
+  let calls = 0;
+  let newer = false;
+  const events = createEvents({ file, pause: async () => {}, fetcher: (async () => { calls++; newer = true; throw new Error("offline"); }) as typeof fetch });
+  assert.equal(await events.send("install.state", { seq: 1, operation: { id: "op-1" } }, { stale: () => newer }), false);
+  assert.equal(calls, 1, "no retry after a newer state waits");
 });

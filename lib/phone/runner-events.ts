@@ -2,6 +2,9 @@ import { isCodespaceName } from "../shared/codespace-name.ts";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Client } from "@libsql/client";
 import { finishBoot } from "./boot-finish.ts";
+import { applyInstallEvent, parseInstallEvent, type InstallEvent } from "./install-events.ts";
+import { applyLinksEvent } from "./links-events.ts";
+import { parseLinksEvent } from "./links-state.ts";
 
 /**
  * Runner push events: the runner tells Emuly "boot.ready" or "boot.failed" at once, so the
@@ -17,7 +20,8 @@ import { finishBoot } from "./boot-finish.ts";
 
 export const EVENTS_PATH = "/api/runner/events";
 const KEY_LABEL = "emuly-runner-events-v1:";
-const MAX_BODY = 1024;
+/** The largest body the server reads. Each type then checks its own limit. */
+const MAX_BODY = 4096;
 
 /** The phone key for one codespace. Each server key gives one; the first is current. */
 export function runnerEventKey(codespaceName: string, secret: string) {
@@ -59,17 +63,50 @@ export async function handleRunnerEvent(request: Request, deps: RunnerEventDeps)
   const answer = (status: number, body: Record<string, unknown>) => Response.json(
     { ...body, events_url: runnerEventsUrl(deps.baseUrl) }, { status, headers: { "Cache-Control": "no-store" } });
   const codespace = request.headers.get("x-emuly-phone") ?? "";
-  const body = await readLimited(request);
+  const body = await readLimited(request, MAX_BODY);
   if (body === undefined || !isCodespaceName(codespace)) return answer(400, { error: "bad_request" });
   if (!signedByPhone(codespace, body, request.headers.get("x-emuly-signature") ?? "", deps.secrets)) return answer(401, { error: "bad_signature" });
   const event = parseEvent(body);
   if (!event) return answer(400, { error: "bad_event" });
-  const result = await applyEvent(codespace, event, deps);
-  return answer(200, { result });
+  try {
+    return answer(200, { result: await event.apply(codespace, deps) });
+  } catch (error) {
+    // Install and links state are only hints, so a failed write answers 503 and the runner retries.
+    if (event.retryable) return answer(503, { error: "unavailable" });
+    throw error;
+  }
+}
+
+type BootEvent = { type: "boot.ready" | "boot.failed"; attempt: string };
+type ParsedEvent = { apply: (codespace: string, deps: RunnerEventDeps) => Promise<Result>; retryable?: boolean };
+
+/** Each event type: its body limit and how to read it. A boot body is small, an install carries a message. */
+const EVENT_TYPES: Record<string, { maxBody: number; parse: (value: Record<string, unknown>) => ParsedEvent | undefined }> = {
+  "boot.ready": { maxBody: 1024, parse: parseBoot },
+  "boot.failed": { maxBody: 1024, parse: parseBoot },
+  "install.state": { maxBody: 4096, parse: value => {
+    const event = parseInstallEvent(value);
+    return event && { retryable: true, apply: (codespace, deps) => applyInstall(codespace, event, deps) };
+  } },
+  // The links and proxy summary (runner 43+). 16 links fit well under 1 KB.
+  "links.state": { maxBody: 1024, parse: value => {
+    const event = parseLinksEvent(value);
+    return event && { retryable: true, apply: (codespace, deps) => applyLinksEvent(deps.database, codespace, event, (deps.clock ?? Date.now)()) };
+  } },
+};
+
+function parseBoot(value: Record<string, unknown>): ParsedEvent | undefined {
+  if (typeof value.attempt !== "string" || value.attempt.length > 40) return undefined;
+  const event = { type: value.type as BootEvent["type"], attempt: value.attempt };
+  return { apply: (codespace, deps) => applyEvent(codespace, event, deps) };
+}
+
+function applyInstall(codespace: string, event: InstallEvent, deps: RunnerEventDeps) {
+  return applyInstallEvent(deps.database, codespace, event, (deps.clock ?? Date.now)());
 }
 
 /** The core: which boot the event names, whether it is still open, and whether Android is really up. */
-async function applyEvent(codespace: string, event: { type: string; attempt: string }, deps: RunnerEventDeps): Promise<Result> {
+async function applyEvent(codespace: string, event: BootEvent, deps: RunnerEventDeps): Promise<Result> {
   const row = (await deps.database.execute({ sql: `SELECT user_id, id, android_state, android_started_at FROM phones
     WHERE codespace_name = ? AND state = 'running'`, args: [codespace] })).rows[0];
   // No running phone, another attempt, or a boot that already ended: an old or early event.
@@ -91,17 +128,24 @@ function signedByPhone(codespace: string, body: string, signature: string, secre
   });
 }
 
-function parseEvent(body: string) {
+function parseEvent(body: string): ParsedEvent | undefined {
   try {
-    const value = JSON.parse(body) as { type?: unknown; attempt?: unknown };
-    if ((value.type === "boot.ready" || value.type === "boot.failed") && typeof value.attempt === "string" && value.attempt.length <= 40) {
-      return { type: value.type, attempt: value.attempt };
-    }
-  } catch { /* A bad body is answered with 400 below. */ }
-  return undefined;
+    const value = JSON.parse(body) as unknown;
+    if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
+    const record = value as Record<string, unknown>;
+    const kind = typeof record.type === "string" && Object.hasOwn(EVENT_TYPES, record.type) ? EVENT_TYPES[record.type] : undefined;
+    if (!kind || byteLength(body) > kind.maxBody) return undefined;
+    return kind.parse(record);
+  } catch { return undefined; /* A bad body is answered with 400. */ }
 }
 
-async function readLimited(request: Request) {
+async function readLimited(request: Request, limit: number) {
   const text = await request.text().catch(() => undefined);
-  return text !== undefined && text.length <= MAX_BODY ? text : undefined;
+  return text !== undefined && byteLength(text) <= limit ? text : undefined;
+}
+
+/** The limits are in bytes. `text.length` counts UTF-16 units, so 4096 of them could be about 12 KB. */
+const encoder = new TextEncoder();
+function byteLength(text: string): number {
+  return encoder.encode(text).length;
 }

@@ -1,2 +1,4 @@
+# LF everywhere, so a Windows save cannot turn a whole file into a CRLF diff.
+* text=auto eol=lf
 phone/** text eol=lf
 content/open/*.sh text eol=lf

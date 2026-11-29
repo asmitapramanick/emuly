@@ -1,0 +1,27 @@
+// node --experimental-strip-types harness.ts adb|startstop
+// adb: 20 agent adb rows, 1 s apart, plus last_activity_at at most each 30 s (like recordPhoneAdb + activity.mark).
+// startstop: the stop then start state path with the event rows that phone-mutations writes.
+import { DatabaseSync } from "node:sqlite";
+const db = new DatabaseSync("C:/Users/ASUS/code/phonelink/.data/phonelink.db");
+db.exec("PRAGMA busy_timeout = 5000");
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+const iso = () => new Date().toISOString();
+const ev = (kind: string, message: string, meta?: string) => db.prepare("INSERT INTO events (user_id, phone_id, ts, kind, message, meta) VALUES (3, 'phone-rf-a', ?, ?, ?, ?)").run(iso(), kind, message, meta ?? null);
+const set = (sql: string) => db.prepare(`UPDATE phones SET ${sql} WHERE id = 'phone-rf-a'`).run();
+console.log(JSON.stringify({ start: Date.now() }));
+if (process.argv[2] === "adb") {
+  let lastMark = -Infinity;
+  for (let i = 0; i < 20; i++) {
+    const r = ev("adb", "adb shell input [agent key 1]", JSON.stringify({ agent_key_id: 1, action: { type: "key", key: "back" } })); console.log(JSON.stringify({ id: Number(r.lastInsertRowid), at: Date.now() }));
+    if (Date.now() - lastMark >= 30_000) { set(`last_activity_at = '${iso()}'`); lastMark = Date.now(); }
+    await sleep(1000);
+  }
+} else {
+  set("state = 'stopping'"); ev("phone.stopping", "Stopping"); await sleep(4000);
+  set(`state = 'stopped', android_state = 'stopped', last_stopped_at = '${iso()}'`); ev("phone.stopped", "Stopped"); await sleep(6000);
+  set("state = 'pending'"); ev("phone.starting", "Starting"); await sleep(3000);
+  set(`state = 'booting', last_started_at = '${iso()}'`); await sleep(3000);
+  set(`state = 'running', android_state = 'booting', android_started_at = '${iso()}'`); ev("android.booting", "Booting Android"); await sleep(4000);
+  set("android_state = 'ready'"); ev("android.ready", "Android ready");
+}
+console.log(JSON.stringify({ end: Date.now() }));

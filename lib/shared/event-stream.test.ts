@@ -22,3 +22,14 @@ test("the first snapshot does not count as a change, a later new value does", as
   assert.ok(gaps[0] >= 100 && gaps[1] >= 100, `quiet gaps ${gaps}`);
   assert.ok(gaps[2] < 100 && gaps[3] < 100 && gaps[4] < 100, `fast gaps ${gaps}`);
 });
+
+test("a delay option changes the wait the rules chose", async () => {
+  const values: unknown[] = [{ v: 1 }, HEARTBEAT, HEARTBEAT, undefined];
+  const reads: number[] = [];
+  const asked: number[] = [];
+  await eventStream(new Request("http://x/"), async () => { reads.push(Date.now()); return values.shift(); },
+    { intervalMs: 500, delay: base => { asked.push(base); return 5; } }).text();
+  assert.deepEqual(asked, [500, 500, 500]);
+  const gaps = reads.slice(1).map((at, i) => at - reads[i]);
+  assert.ok(gaps.every(gap => gap < 100), `gaps ${gaps}`);
+});

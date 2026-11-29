@@ -1,0 +1,25 @@
+// Local dev DB only. node --experimental-strip-types fixture.ts setup|teardown
+import { DatabaseSync } from "node:sqlite";
+import { writeFileSync } from "node:fs";
+import { randomId, sha256 } from "file:///C:/Users/ASUS/code/phonelink/lib/auth/crypto-core.ts";
+const db = new DatabaseSync("C:/Users/ASUS/code/phonelink/.data/phonelink.db");
+db.exec("PRAGMA busy_timeout = 5000");
+const TAG = "2026-11-29T00:00:00.e2e-rf";
+function teardown() {
+  db.prepare("DELETE FROM events WHERE phone_id = 'phone-rf-a'").run();
+  db.prepare("DELETE FROM phones WHERE id = 'phone-rf-a'").run();
+  db.prepare("DELETE FROM sessions WHERE created_at = ?").run(TAG);
+}
+if (process.argv[2] === "teardown") { teardown(); console.log("teardown done"); }
+else {
+  teardown();
+  const now = new Date().toISOString();
+  db.prepare(`INSERT INTO phones (id, user_id, codespace_name, repo_full_name, machine, state, android_state, runner_version,
+      created_at, idle_timeout_min, last_activity_at) VALUES ('phone-rf-a', 3, 'phone-rf-a-cs', 'codewarnab/emuly', 'basicLinux32gb', 'running', ?, 43, ?, 240, ?)`)
+    .run(process.argv[3] ?? "booting", now, now);
+  db.prepare(`INSERT INTO user_syncs (user_id, next_at) VALUES (3, ?) ON CONFLICT(user_id) DO UPDATE SET next_at = excluded.next_at, error = NULL`).run(9e15);
+  const value = randomId();
+  db.prepare("INSERT INTO sessions (id, user_id, created_at, expires_at) VALUES (?, 3, ?, ?)").run(sha256(value), TAG, new Date(Date.now() + 86_400_000).toISOString());
+  writeFileSync(new URL("./session.txt", import.meta.url), value);
+  console.log("setup done");
+}

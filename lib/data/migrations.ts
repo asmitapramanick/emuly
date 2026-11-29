@@ -481,4 +481,27 @@ export const MIGRATIONS = [
   `ALTER TABLE phones ADD COLUMN runner_version INTEGER;`,
   // When Android last became ready (lib/phone/boot-finish.ts), for the /v1 boot progress. Null: never ready.
   `ALTER TABLE phones ADD COLUMN android_ready_at TEXT;`,
+  // The latest app install the runner pushed for each phone (lib/phone/install-events.ts). A separate
+  // install_version lets the dashboard stream send installs without a full page render.
+  `
+  CREATE TABLE phone_app_installs (phone_id TEXT PRIMARY KEY REFERENCES phones(id) ON DELETE CASCADE, user_id INTEGER NOT NULL,
+    operation_id TEXT NOT NULL, seq INTEGER NOT NULL, created_at TEXT NOT NULL, state TEXT NOT NULL, received_at INTEGER NOT NULL);
+  ALTER TABLE user_changes ADD COLUMN install_version INTEGER NOT NULL DEFAULT 0;
+  `,
+  // The latest links and proxy summary the runner pushed for each phone (lib/phone/links-events.ts).
+  // An applied change raises user_changes.install_version, so the stream sends it with no full render.
+  `
+  CREATE TABLE phone_links_state (phone_id TEXT PRIMARY KEY REFERENCES phones(id) ON DELETE CASCADE, seq INTEGER NOT NULL,
+    body TEXT NOT NULL, updated_at TEXT NOT NULL);
+  `,
+  // The phone's display size, "WxH", for agent marks (lib/phone/dashboard-events.ts). Null: not read yet,
+  // or an agent ran `wm size`. Not a dashboard column, so a write raises no version.
+  `ALTER TABLE phones ADD COLUMN display_size TEXT;`,
+  // The /app/events reads of one phone's events (lib/phone/agent-actions-feed.ts: the action and Log
+  // cursors, and the max(id) seed) and the installs read (lib/phone/dashboard-events.ts). Without them
+  // each read scanned every event of the user, or the whole installs table.
+  `
+  CREATE INDEX events_user_phone_id ON events(user_id, phone_id, id);
+  CREATE INDEX phone_app_installs_user ON phone_app_installs(user_id);
+  `,
 ];

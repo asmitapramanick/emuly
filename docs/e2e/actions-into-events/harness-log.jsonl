@@ -1,0 +1,152 @@
+{"label":"before","start":1795934390254}
+{"label":"before","id":970,"phone":"phone-act-a","at":1795934390255,"action":{"type":"tap","x":1,"y":1},"note":"before-load-should-not-show"}
+{"label":"before","id":971,"phone":"phone-act-a","at":1795934460274,"action":{"type":"tap","x":300,"y":500},"note":"first after quiet"}
+{"label":"before","id":972,"phone":"phone-act-a","at":1795934463277,"action":{"type":"tap","x":540,"y":1200}}
+{"label":"before","id":973,"phone":"phone-act-a","at":1795934464286,"action":{"type":"swipe","from":{"x":540,"y":1800},"to":{"x":540,"y":600}}}
+{"label":"before","id":974,"phone":"phone-act-a","at":1795934465301,"action":{"type":"text"}}
+{"label":"before","id":975,"phone":"phone-act-a","at":1795934466305,"action":{"type":"key","key":"back"}}
+{"label":"before","id":976,"phone":"phone-act-a","at":1795934467314,"action":{"type":"key","key":"home"}}
+{"label":"before","id":977,"phone":"phone-act-a","at":1795934468329,"action":{"type":"key","key":"recent"}}
+{"label":"before","id":978,"phone":"phone-act-a","at":1795934469340,"action":{"type":"command","label":"Installing app"}}
+{"label":"before","id":979,"phone":"phone-act-a","at":1795934470350,"action":{"type":"command","label":"Taking screenshot"}}
+{"label":"before","id":980,"phone":"phone-act-a","at":1795934471362,"action":{"type":"tap","x":100,"y":200},"note":"Open settings"}
+{"label":"before","id":981,"phone":"phone-act-a","at":1795934472376,"action":{"type":"key","key":"other"}}
+{"label":"before","id":982,"phone":"phone-act-b","at":1795934473383,"action":{"type":"tap","x":9,"y":9},"note":"other phone b"}
+{"label":"before","id":983,"phone":"phone-act-other","at":1795934473386,"action":{"type":"tap","x":9,"y":9},"note":"other user"}
+{"label":"before","id":984,"phone":"phone-act-a","at":1795934475400,"action":{"type":"key","key":"other"},"note":"burst 0"}
+{"label":"before","id":985,"phone":"phone-act-a","at":1795934475447,"action":{"type":"key","key":"other"},"note":"burst 1"}
+{"label":"before","id":986,"phone":"phone-act-a","at":1795934475493,"action":{"type":"key","key":"other"},"note":"burst 2"}
+{"label":"before","id":987,"phone":"phone-act-a","at":1795934475540,"action":{"type":"key","key":"other"},"note":"burst 3"}
+{"label":"before","id":988,"phone":"phone-act-a","at":1795934475571,"action":{"type":"key","key":"other"},"note":"burst 4"}
+{"label":"before","id":989,"phone":"phone-act-a","at":1795934475617,"action":{"type":"key","key":"other"},"note":"burst 5"}
+{"label":"before","id":990,"phone":"phone-act-a","at":1795934475664,"action":{"type":"key","key":"other"},"note":"burst 6"}
+{"label":"before","id":991,"phone":"phone-act-a","at":1795934475695,"action":{"type":"key","key":"other"},"note":"burst 7"}
+{"label":"before","id":992,"phone":"phone-act-a","at":1795934475726,"action":{"type":"key","key":"other"},"note":"burst 8"}
+{"label":"before","id":993,"phone":"phone-act-a","at":1795934475773,"action":{"type":"key","key":"other"},"note":"burst 9"}
+{"label":"before","id":994,"phone":"phone-act-a","at":1795934475804,"action":{"type":"key","key":"other"},"note":"burst 10"}
+{"label":"before","id":995,"phone":"phone-act-a","at":1795934475836,"action":{"type":"key","key":"other"},"note":"burst 11"}
+{"label":"before","id":996,"phone":"phone-act-a","at":1795934475867,"action":{"type":"key","key":"other"},"note":"burst 12"}
+{"label":"before","id":997,"phone":"phone-act-a","at":1795934475899,"action":{"type":"key","key":"other"},"note":"burst 13"}
+{"label":"before","id":998,"phone":"phone-act-a","at":1795934475946,"action":{"type":"key","key":"other"},"note":"burst 14"}
+{"label":"before","id":999,"phone":"phone-act-a","at":1795934475992,"action":{"type":"key","key":"other"},"note":"burst 15"}
+{"label":"before","id":1000,"phone":"phone-act-a","at":1795934476024,"action":{"type":"key","key":"other"},"note":"burst 16"}
+{"label":"before","id":1001,"phone":"phone-act-a","at":1795934476070,"action":{"type":"key","key":"other"},"note":"burst 17"}
+{"label":"before","id":1002,"phone":"phone-act-a","at":1795934476117,"action":{"type":"key","key":"other"},"note":"burst 18"}
+{"label":"before","id":1003,"phone":"phone-act-a","at":1795934476163,"action":{"type":"key","key":"other"},"note":"burst 19"}
+{"label":"before","id":1004,"phone":"phone-act-a","at":1795934476194,"action":{"type":"key","key":"other"},"note":"burst 20"}
+{"label":"before","id":1005,"phone":"phone-act-a","at":1795934476240,"action":{"type":"key","key":"other"},"note":"burst 21"}
+{"label":"before","id":1006,"phone":"phone-act-a","at":1795934476286,"action":{"type":"key","key":"other"},"note":"burst 22"}
+{"label":"before","id":1007,"phone":"phone-act-a","at":1795934476318,"action":{"type":"key","key":"other"},"note":"burst 23"}
+{"label":"before","id":1008,"phone":"phone-act-a","at":1795934476364,"action":{"type":"key","key":"other"},"note":"burst 24"}
+{"label":"before","id":1009,"phone":"phone-act-a","at":1795934476410,"action":{"type":"key","key":"other"},"note":"burst 25"}
+{"label":"before","id":1010,"phone":"phone-act-a","at":1795934476458,"action":{"type":"key","key":"other"},"note":"burst 26"}
+{"label":"before","id":1011,"phone":"phone-act-a","at":1795934476504,"action":{"type":"key","key":"other"},"note":"burst 27"}
+{"label":"before","id":1012,"phone":"phone-act-a","at":1795934476551,"action":{"type":"key","key":"other"},"note":"burst 28"}
+{"label":"before","id":1013,"phone":"phone-act-a","at":1795934476598,"action":{"type":"key","key":"other"},"note":"burst 29"}
+{"label":"before","id":1014,"phone":"phone-act-a","at":1795934476629,"action":{"type":"key","key":"other"},"note":"burst 30"}
+{"label":"before","id":1015,"phone":"phone-act-a","at":1795934476676,"action":{"type":"key","key":"other"},"note":"burst 31"}
+{"label":"before","id":1016,"phone":"phone-act-a","at":1795934476722,"action":{"type":"key","key":"other"},"note":"burst 32"}
+{"label":"before","id":1017,"phone":"phone-act-a","at":1795934476768,"action":{"type":"key","key":"other"},"note":"burst 33"}
+{"label":"before","id":1018,"phone":"phone-act-a","at":1795934476815,"action":{"type":"key","key":"other"},"note":"burst 34"}
+{"label":"before","id":1019,"phone":"phone-act-a","at":1795934476861,"action":{"type":"key","key":"other"},"note":"burst 35"}
+{"label":"before","id":1020,"phone":"phone-act-a","at":1795934476906,"action":{"type":"key","key":"other"},"note":"burst 36"}
+{"label":"before","id":1021,"phone":"phone-act-a","at":1795934476952,"action":{"type":"key","key":"other"},"note":"burst 37"}
+{"label":"before","id":1022,"phone":"phone-act-a","at":1795934476998,"action":{"type":"key","key":"other"},"note":"burst 38"}
+{"label":"before","id":1023,"phone":"phone-act-a","at":1795934477045,"action":{"type":"key","key":"other"},"note":"burst 39"}
+{"label":"before","id":1024,"phone":"phone-act-a","at":1795934477091,"action":{"type":"key","key":"other"},"note":"burst 40"}
+{"label":"before","id":1025,"phone":"phone-act-a","at":1795934477137,"action":{"type":"key","key":"other"},"note":"burst 41"}
+{"label":"before","id":1026,"phone":"phone-act-a","at":1795934477169,"action":{"type":"key","key":"other"},"note":"burst 42"}
+{"label":"before","id":1027,"phone":"phone-act-a","at":1795934477216,"action":{"type":"key","key":"other"},"note":"burst 43"}
+{"label":"before","id":1028,"phone":"phone-act-a","at":1795934477262,"action":{"type":"key","key":"other"},"note":"burst 44"}
+{"label":"before","id":1029,"phone":"phone-act-a","at":1795934477308,"action":{"type":"key","key":"other"},"note":"burst 45"}
+{"label":"before","id":1030,"phone":"phone-act-a","at":1795934477340,"action":{"type":"key","key":"other"},"note":"burst 46"}
+{"label":"before","id":1031,"phone":"phone-act-a","at":1795934477372,"action":{"type":"key","key":"other"},"note":"burst 47"}
+{"label":"before","id":1032,"phone":"phone-act-a","at":1795934477419,"action":{"type":"key","key":"other"},"note":"burst 48"}
+{"label":"before","id":1033,"phone":"phone-act-a","at":1795934477465,"action":{"type":"key","key":"other"},"note":"burst 49"}
+{"label":"before","id":1034,"phone":"phone-act-a","at":1795934477512,"action":{"type":"key","key":"other"},"note":"burst 50"}
+{"label":"before","id":1035,"phone":"phone-act-a","at":1795934477560,"action":{"type":"key","key":"other"},"note":"burst 51"}
+{"label":"before","id":1036,"phone":"phone-act-a","at":1795934477606,"action":{"type":"key","key":"other"},"note":"burst 52"}
+{"label":"before","id":1037,"phone":"phone-act-a","at":1795934477653,"action":{"type":"key","key":"other"},"note":"burst 53"}
+{"label":"before","id":1038,"phone":"phone-act-a","at":1795934477698,"action":{"type":"key","key":"other"},"note":"burst 54"}
+{"label":"before","id":1039,"phone":"phone-act-a","at":1795934477745,"action":{"type":"key","key":"other"},"note":"burst 55"}
+{"label":"before","id":1040,"phone":"phone-act-a","at":1795934477792,"action":{"type":"key","key":"other"},"note":"burst 56"}
+{"label":"before","id":1041,"phone":"phone-act-a","at":1795934477839,"action":{"type":"key","key":"other"},"note":"burst 57"}
+{"label":"before","id":1042,"phone":"phone-act-a","at":1795934477886,"action":{"type":"key","key":"other"},"note":"burst 58"}
+{"label":"before","id":1043,"phone":"phone-act-a","at":1795934477932,"action":{"type":"key","key":"other"},"note":"burst 59"}
+{"label":"before","end":1795934477978}
+{"label":"after","start":1795934543645}
+{"label":"after","id":1044,"phone":"phone-act-a","at":1795934543646,"action":{"type":"tap","x":1,"y":1},"note":"before-load-should-not-show"}
+{"label":"after","id":1045,"phone":"phone-act-a","at":1795934613666,"action":{"type":"tap","x":300,"y":500},"note":"first after quiet"}
+{"label":"after","id":1046,"phone":"phone-act-a","at":1795934616674,"action":{"type":"tap","x":540,"y":1200}}
+{"label":"after","id":1047,"phone":"phone-act-a","at":1795934617683,"action":{"type":"swipe","from":{"x":540,"y":1800},"to":{"x":540,"y":600}}}
+{"label":"after","id":1048,"phone":"phone-act-a","at":1795934618692,"action":{"type":"text"}}
+{"label":"after","id":1049,"phone":"phone-act-a","at":1795934619708,"action":{"type":"key","key":"back"}}
+{"label":"after","id":1050,"phone":"phone-act-a","at":1795934620725,"action":{"type":"key","key":"home"}}
+{"label":"after","id":1051,"phone":"phone-act-a","at":1795934621735,"action":{"type":"key","key":"recent"}}
+{"label":"after","id":1052,"phone":"phone-act-a","at":1795934622746,"action":{"type":"command","label":"Installing app"}}
+{"label":"after","id":1053,"phone":"phone-act-a","at":1795934623753,"action":{"type":"command","label":"Taking screenshot"}}
+{"label":"after","error":"Error: database is locked","phone":"phone-act-a"}
+{"label":"after","id":1054,"phone":"phone-act-a","at":1795934625781,"action":{"type":"key","key":"other"}}
+{"label":"after","id":1055,"phone":"phone-act-b","at":1795934626792,"action":{"type":"tap","x":9,"y":9},"note":"other phone b"}
+{"label":"after","id":1056,"phone":"phone-act-other","at":1795934626796,"action":{"type":"tap","x":9,"y":9},"note":"other user"}
+{"label":"after","id":1057,"phone":"phone-act-a","at":1795934628801,"action":{"type":"key","key":"other"},"note":"burst 0"}
+{"label":"after","id":1058,"phone":"phone-act-a","at":1795934628849,"action":{"type":"key","key":"other"},"note":"burst 1"}
+{"label":"after","id":1059,"phone":"phone-act-a","at":1795934628895,"action":{"type":"key","key":"other"},"note":"burst 2"}
+{"label":"after","id":1060,"phone":"phone-act-a","at":1795934628927,"action":{"type":"key","key":"other"},"note":"burst 3"}
+{"label":"after","id":1061,"phone":"phone-act-a","at":1795934628974,"action":{"type":"key","key":"other"},"note":"burst 4"}
+{"label":"after","id":1062,"phone":"phone-act-a","at":1795934629020,"action":{"type":"key","key":"other"},"note":"burst 5"}
+{"label":"after","id":1063,"phone":"phone-act-a","at":1795934629066,"action":{"type":"key","key":"other"},"note":"burst 6"}
+{"label":"after","id":1064,"phone":"phone-act-a","at":1795934629112,"action":{"type":"key","key":"other"},"note":"burst 7"}
+{"label":"after","error":"Error: database is locked","phone":"phone-act-a"}
+{"label":"after","id":1065,"phone":"phone-act-a","at":1795934629190,"action":{"type":"key","key":"other"},"note":"burst 9"}
+{"label":"after","id":1066,"phone":"phone-act-a","at":1795934629235,"action":{"type":"key","key":"other"},"note":"burst 10"}
+{"label":"after","id":1067,"phone":"phone-act-a","at":1795934629282,"action":{"type":"key","key":"other"},"note":"burst 11"}
+{"label":"after","id":1068,"phone":"phone-act-a","at":1795934629329,"action":{"type":"key","key":"other"},"note":"burst 12"}
+{"label":"after","id":1069,"phone":"phone-act-a","at":1795934629363,"action":{"type":"key","key":"other"},"note":"burst 13"}
+{"label":"after","id":1070,"phone":"phone-act-a","at":1795934629394,"action":{"type":"key","key":"other"},"note":"burst 14"}
+{"label":"after","id":1071,"phone":"phone-act-a","at":1795934629425,"action":{"type":"key","key":"other"},"note":"burst 15"}
+{"label":"after","id":1072,"phone":"phone-act-a","at":1795934629472,"action":{"type":"key","key":"other"},"note":"burst 16"}
+{"label":"after","id":1073,"phone":"phone-act-a","at":1795934629503,"action":{"type":"key","key":"other"},"note":"burst 17"}
+{"label":"after","id":1074,"phone":"phone-act-a","at":1795934629549,"action":{"type":"key","key":"other"},"note":"burst 18"}
+{"label":"after","id":1075,"phone":"phone-act-a","at":1795934629581,"action":{"type":"key","key":"other"},"note":"burst 19"}
+{"label":"after","id":1076,"phone":"phone-act-a","at":1795934629612,"action":{"type":"key","key":"other"},"note":"burst 20"}
+{"label":"after","id":1077,"phone":"phone-act-a","at":1795934629659,"action":{"type":"key","key":"other"},"note":"burst 21"}
+{"label":"after","id":1078,"phone":"phone-act-a","at":1795934629690,"action":{"type":"key","key":"other"},"note":"burst 22"}
+{"label":"after","id":1079,"phone":"phone-act-a","at":1795934629737,"action":{"type":"key","key":"other"},"note":"burst 23"}
+{"label":"after","id":1080,"phone":"phone-act-a","at":1795934629768,"action":{"type":"key","key":"other"},"note":"burst 24"}
+{"label":"after","id":1081,"phone":"phone-act-a","at":1795934629814,"action":{"type":"key","key":"other"},"note":"burst 25"}
+{"label":"after","id":1082,"phone":"phone-act-a","at":1795934629860,"action":{"type":"key","key":"other"},"note":"burst 26"}
+{"label":"after","id":1083,"phone":"phone-act-a","at":1795934629906,"action":{"type":"key","key":"other"},"note":"burst 27"}
+{"label":"after","id":1084,"phone":"phone-act-a","at":1795934629936,"action":{"type":"key","key":"other"},"note":"burst 28"}
+{"label":"after","id":1085,"phone":"phone-act-a","at":1795934629982,"action":{"type":"key","key":"other"},"note":"burst 29"}
+{"label":"after","id":1086,"phone":"phone-act-a","at":1795934630029,"action":{"type":"key","key":"other"},"note":"burst 30"}
+{"label":"after","id":1087,"phone":"phone-act-a","at":1795934630075,"action":{"type":"key","key":"other"},"note":"burst 31"}
+{"label":"after","id":1088,"phone":"phone-act-a","at":1795934630122,"action":{"type":"key","key":"other"},"note":"burst 32"}
+{"label":"after","id":1089,"phone":"phone-act-a","at":1795934630168,"action":{"type":"key","key":"other"},"note":"burst 33"}
+{"label":"after","id":1090,"phone":"phone-act-a","at":1795934630215,"action":{"type":"key","key":"other"},"note":"burst 34"}
+{"label":"after","id":1091,"phone":"phone-act-a","at":1795934630261,"action":{"type":"key","key":"other"},"note":"burst 35"}
+{"label":"after","id":1092,"phone":"phone-act-a","at":1795934630309,"action":{"type":"key","key":"other"},"note":"burst 36"}
+{"label":"after","id":1093,"phone":"phone-act-a","at":1795934630356,"action":{"type":"key","key":"other"},"note":"burst 37"}
+{"label":"after","id":1094,"phone":"phone-act-a","at":1795934630403,"action":{"type":"key","key":"other"},"note":"burst 38"}
+{"label":"after","id":1095,"phone":"phone-act-a","at":1795934630449,"action":{"type":"key","key":"other"},"note":"burst 39"}
+{"label":"after","id":1096,"phone":"phone-act-a","at":1795934630494,"action":{"type":"key","key":"other"},"note":"burst 40"}
+{"label":"after","id":1097,"phone":"phone-act-a","at":1795934630541,"action":{"type":"key","key":"other"},"note":"burst 41"}
+{"label":"after","id":1098,"phone":"phone-act-a","at":1795934630587,"action":{"type":"key","key":"other"},"note":"burst 42"}
+{"label":"after","id":1099,"phone":"phone-act-a","at":1795934630634,"action":{"type":"key","key":"other"},"note":"burst 43"}
+{"label":"after","id":1100,"phone":"phone-act-a","at":1795934630680,"action":{"type":"key","key":"other"},"note":"burst 44"}
+{"label":"after","id":1101,"phone":"phone-act-a","at":1795934630726,"action":{"type":"key","key":"other"},"note":"burst 45"}
+{"label":"after","id":1102,"phone":"phone-act-a","at":1795934630757,"action":{"type":"key","key":"other"},"note":"burst 46"}
+{"label":"after","id":1103,"phone":"phone-act-a","at":1795934630803,"action":{"type":"key","key":"other"},"note":"burst 47"}
+{"label":"after","id":1104,"phone":"phone-act-a","at":1795934630850,"action":{"type":"key","key":"other"},"note":"burst 48"}
+{"label":"after","id":1105,"phone":"phone-act-a","at":1795934630896,"action":{"type":"key","key":"other"},"note":"burst 49"}
+{"label":"after","id":1106,"phone":"phone-act-a","at":1795934630927,"action":{"type":"key","key":"other"},"note":"burst 50"}
+{"label":"after","id":1107,"phone":"phone-act-a","at":1795934630974,"action":{"type":"key","key":"other"},"note":"burst 51"}
+{"label":"after","id":1108,"phone":"phone-act-a","at":1795934631021,"action":{"type":"key","key":"other"},"note":"burst 52"}
+{"label":"after","id":1109,"phone":"phone-act-a","at":1795934631068,"action":{"type":"key","key":"other"},"note":"burst 53"}
+{"label":"after","id":1110,"phone":"phone-act-a","at":1795934631115,"action":{"type":"key","key":"other"},"note":"burst 54"}
+{"label":"after","id":1111,"phone":"phone-act-a","at":1795934631162,"action":{"type":"key","key":"other"},"note":"burst 55"}
+{"label":"after","id":1112,"phone":"phone-act-a","at":1795934631208,"action":{"type":"key","key":"other"},"note":"burst 56"}
+{"label":"after","id":1113,"phone":"phone-act-a","at":1795934631256,"action":{"type":"key","key":"other"},"note":"burst 57"}
+{"label":"after","id":1114,"phone":"phone-act-a","at":1795934631301,"action":{"type":"key","key":"other"},"note":"burst 58"}
+{"label":"after","id":1115,"phone":"phone-act-a","at":1795934631348,"action":{"type":"key","key":"other"},"note":"burst 59"}
+{"label":"after","end":1795934631396}

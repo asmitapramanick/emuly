@@ -57,3 +57,6 @@ design/brand/*.log
 
 # Local Claude settings
 .claude/
+
+# Local verify output (docs/verify-and-ci-plan.md)
+.verify/

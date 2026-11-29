@@ -1,3 +1,4 @@
+import { RUNNER_VERSION } from "../../phone/runner/contracts.mjs";
 import { pathToFileURL } from "node:url";
 import { createClient } from "../data/async-database.ts";
 import { rm } from "node:fs/promises";
@@ -962,6 +963,8 @@ test("a runner that autostart.sh started skips setup over SSH and goes straight 
     assert.deepEqual(paths, ["/boot"]);
     assert.equal(phone().state, "running");
     assert.equal(phone().android_state, "ready");
+    const recorded = f.database.prepare("SELECT runner_version FROM phones WHERE id = 'phone-aaaa'").get()!;
+    assert.equal(recorded.runner_version, RUNNER_VERSION, "a ready setup records the runner version, so the Apps panel can use push");
   } finally { await f.close(); }
 });
 

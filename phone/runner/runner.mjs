@@ -7,6 +7,8 @@ import { createRecorder } from "./recording.mjs";
 import { gridOptions, makeGrid, scalePng, screenshotScale } from "./grid.mjs";
 import { createUiReader } from "./ui-tree.mjs";
 import { createEvents } from "./events.mjs";
+import { createInstallNotifier } from "./install-notifier.mjs";
+import { createLinksNotifier, linksSummary } from "./links-notifier.mjs";
 import { liveQualities, qualities } from "./scrcpy-protocol.mjs";
 import { createApps, CHUNK_SIZE } from "./apps.mjs";
 import { startAgentDeviceProxy } from "./agent-device-proxy.mjs";
@@ -293,7 +295,14 @@ const keyedAdb = createKeyedAdb({ replay: createAdbReplay(), digest: fileDigest 
 function adbKeyed(req) {
   return adbRoute(req, undefined, idempotencyKey(req.headers["idempotency-key"]));
 }
-const apps = await createApps({ root: join(ROOT, "data", "app-installs"), sdk: SDK, run, adb, exclusive, booted });
+// Push "boot.ready" or "boot.failed" to Emuly (events.mjs). Fire and forget: it retries on its own.
+const events = createEvents({ file: join(ROOT, ".events"), log: message => console.log(message) });
+// Push each app-install state to Emuly, so the server does not poll GET /app-installs.
+// isStale stops retries of an old state once a newer one waits.
+const notifier = createInstallNotifier({
+  send: (view, isStale) => events.send("install.state", { seq: view.seq, operation: view }, { stale: isStale }),
+});
+const apps = await createApps({ root: join(ROOT, "data", "app-installs"), sdk: SDK, run, adb, exclusive, booted, onChange: view => notifier.notify(view) });
 
 /** Waits up to 60 s for the agent's adb slot, then holds it, so a fetch push and an agent adb call never overlap. */
 async function withAdbSlot(work) {
@@ -323,7 +332,9 @@ const fetches = await createFileFetches({ root: join(ROOT, "data", "file-fetches
 // The agent-device proxy runs only while this process does; its token never reaches a log.
 // The runner owns SIGTERM (see the recorder below); the proxy stops in its exit handler.
 const agentDevice = startAgentDeviceProxy({ sdk: SDK, signals: false });
-const links = createLinks({ adb, booted });
+// Set after egress is ready (below). A link change before that is caught by the first check.
+let linksNotifier;
+const links = createLinks({ adb, booted, onChange: () => { void linksNotifier?.check(); } });
 
 // Egress gateway (egress.mjs): the emulator sends all TCP here. The mode survives a stop in
 // /workspaces/.emuly/egress.json. In laptop mode, UDP other than DNS is dropped inside the
@@ -359,6 +370,8 @@ async function applyUdpRules() {
   const out = String(await adb(["shell", `su 0 sh -c '${rules}'`], { timeout: 15_000 }).catch(error => error.stdout ?? ""));
   udpBlocked = laptop && out.includes("emuly-ok");
   if (laptop && !udpBlocked) console.log("egress: could not drop UDP in the phone");
+  // Every egress set in this file is followed by applyUdpRules, so this covers a mode change too.
+  void linksNotifier?.check();
 }
 async function egressStatus() {
   const status = egress.status();
@@ -366,14 +379,23 @@ async function egressStatus() {
   return { ...status, laptop_connected: status.mode === "laptop" ? await egress.upstreamOpen() : null,
     dns: dns ? (status.mode === "laptop" ? "laptop" : "codespace") : "codespace", udp: udpBlocked ? "blocked" : "open" };
 }
+// Push the links and proxy summary to Emuly when it changes, so the Links panel does not poll.
+// The 15 s tick catches what changes with no call here: a tunnel that starts or stops listening,
+// the laptop proxy connection, and the egress fallback to direct inside egress.mjs.
+// Cost: in laptop mode each tick runs one local upstreamOpen() probe, with or without a viewer.
+// It stays on the codespace (no Emuly call unless the state changed), so the tick keeps it.
+linksNotifier = createLinksNotifier({
+  read: async () => linksSummary(await links.list(), await egressStatus()),
+  send: (view, isStale) => events.send("links.state", view, { stale: isStale }),
+  log: message => console.log(message),
+});
+void linksNotifier.check();
 // A new runner has no links, so any reverse rule on the phone is left from the last runner.
 void links.sweep().catch(() => {});
 
-// Push "boot.ready" or "boot.failed" to Emuly (events.mjs). Fire and forget: it retries on its own.
-const events = createEvents({ file: join(ROOT, ".events"), log: message => console.log(message) });
 let bootAttempt;
 function pushBoot(ok) {
-  if (bootAttempt) void events.send(ok ? "boot.ready" : "boot.failed", bootAttempt);
+  if (bootAttempt) void events.send(ok ? "boot.ready" : "boot.failed", { attempt: bootAttempt });
 }
 
 const SCREENSHOT_REUSE_MS = 1_000;

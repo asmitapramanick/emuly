@@ -3,6 +3,12 @@ import { parseStreamTicket, readPhoneResponse } from "../../lib/phone/phone-resp
 import { phoneTiming } from "./phone-timing.ts";
 
 const HIDDEN_DISCONNECT_MS = 60_000;
+// Presence every 4 minutes. The server lease (PRESENCE_LEASE_MS, 330 s) then has a 90 s margin:
+// Chrome can delay a background tab's timer by about 1 min, and a late report must not end the lease.
+const PRESENCE_INTERVAL_MS = 240_000;
+// A stream ticket is renewed after 15 minutes. A 60 s check keeps the renew within a minute of that.
+const TICKET_RENEW_MS = 15 * 60_000;
+const RENEW_CHECK_MS = 60_000;
 const RESUME_FRAME_WAIT_MS = 5_000;
 // A cold capture start measured 6.5 s to its first packet; 6 s dropped working streams.
 const FIRST_FRAME_WAIT_MS = 15_000;
@@ -110,6 +116,7 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
   let hiddenTimer: ReturnType<typeof setTimeout> | undefined;
   let resumeTimer: ReturnType<typeof setTimeout> | undefined;
   let presence: ReturnType<typeof setInterval> | undefined;
+  let renewal: ReturnType<typeof setInterval> | undefined;
   let report: ReturnType<typeof phoneTiming> | undefined;
   let acceptFramesAfter = performance.now();
   let lastResume = -Infinity;
@@ -119,7 +126,7 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
   const sent = new Map<number, { sent: number; receivedAt: number; replay?: boolean }>();
   const stop = () => {
     request?.abort(); clearTimeout(timer); clearInterval(watchdog); clearTimeout(firstFrame); clearTimeout(resumeTimer);
-    clearInterval(presence);
+    clearInterval(presence); clearInterval(renewal);
     const ws = socket; socket = null;
     if (ws) { ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null; ws.close(); }
     if (decoder && decoder.state !== "closed") decoder.close();
@@ -150,6 +157,7 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
     report = undefined;
     document.removeEventListener("visibilitychange", visibility);
     window.removeEventListener("focus", resume);
+    window.removeEventListener("pagehide", pagehide);
     window.removeEventListener("online", networkChanged);
     networkInfo()?.removeEventListener?.("change", networkChanged);
   }
@@ -188,9 +196,11 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
       report("presence");
       let issuedAt = performance.now(), renewing = false;
       presence = setInterval(() => {
+        if (request === attempt && !attempt.signal.aborted) report?.("presence");
+      }, PRESENCE_INTERVAL_MS);
+      renewal = setInterval(() => {
         if (request !== attempt || attempt.signal.aborted) return;
-        report?.("presence");
-        if (!attemptId || renewing || performance.now() - issuedAt < 15 * 60000) return;
+        if (!attemptId || renewing || performance.now() - issuedAt < TICKET_RENEW_MS) return;
         renewing = true;
         const started = performance.now();
         void fetch(`/app/phones/${encodeURIComponent(id)}/stream-ticket`, { method: "POST", signal: attempt.signal })
@@ -201,7 +211,7 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
             report = phoneTiming(id, renewed, started); issuedAt = started;
             report("presence");
           }).catch(() => {}).finally(() => { renewing = false; });
-      }, 30000);
+      }, RENEW_CHECK_MS);
       const earlier = direct ? directFailed(id) : undefined;
       if (earlier) options.onDirect?.(earlier);
       const viaDirect = Boolean(direct) && !earlier;
@@ -404,6 +414,8 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
       resumeTimer = setTimeout(() => { void connect(); }, RESUME_FRAME_WAIT_MS);
     } else { void connect(); }
   };
+  // Page close: one last presence that outlives the page, so the server sees the viewer leave.
+  const pagehide = () => { if (!disposed()) report?.("presence", "hidden", true); };
   const visibility = () => {
     if (disposed()) return;
     if (!document.hidden) { resume(); return; }
@@ -417,6 +429,7 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
   onState(state);
   document.addEventListener("visibilitychange", visibility); void connect();
   window.addEventListener("focus", resume);
+  window.addEventListener("pagehide", pagehide);
   window.addEventListener("online", networkChanged);
   networkInfo()?.addEventListener?.("change", networkChanged);
   return { send, reportFallback: () => report?.("screenshot_fallback"), dispose };
@@ -444,8 +457,10 @@ function createFallback({ id, onState }: VideoConnectionOptions) {
     } catch { /* Diagnostics cannot interrupt screenshot fallback. */ }
   };
   onState("fallback"); void issue();
-  const presence = setInterval(() => report?.("presence"), 30000);
-  const renewal = setInterval(() => { if (enabled) void issue(); }, 15 * 60000);
+  const presence = setInterval(() => report?.("presence"), PRESENCE_INTERVAL_MS);
+  const renewal = setInterval(() => { if (enabled) void issue(); }, TICKET_RENEW_MS);
+  const pagehide = () => report?.("presence", "hidden", true);
+  window.addEventListener("pagehide", pagehide);
   const visibility = () => report?.("presence", document.hidden ? "hidden" : "none");
   document.addEventListener("visibilitychange", visibility);
   return {
@@ -456,6 +471,7 @@ function createFallback({ id, onState }: VideoConnectionOptions) {
       request.abort(); clearInterval(presence); clearInterval(renewal);
       report = undefined; onState("disposed");
       document.removeEventListener("visibilitychange", visibility);
+      window.removeEventListener("pagehide", pagehide);
     },
   };
 }

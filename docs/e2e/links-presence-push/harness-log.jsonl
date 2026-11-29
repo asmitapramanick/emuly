@@ -1,0 +1,233 @@
+{"t":"2026-11-29T05:50:35.660Z","ms":1795931435660,"scenario":"order","start":true,"codespace":"links-new-cs"}
+{"t":"2026-11-29T05:50:36.171Z","ms":1795931436171,"scenario":"order","raw":"applied","cs":"links-new-cs","size":176,"status":200,"result":"applied"}
+{"t":"2026-11-29T05:50:36.189Z","ms":1795931436189,"scenario":"order","raw":"duplicate","cs":"links-new-cs","size":176,"status":200,"result":"already"}
+{"t":"2026-11-29T05:50:36.212Z","ms":1795931436212,"scenario":"order","raw":"same body, higher seq","cs":"links-new-cs","size":176,"status":200,"result":"already"}
+{"t":"2026-11-29T05:50:36.226Z","ms":1795931436226,"scenario":"order","raw":"out of order","cs":"links-new-cs","size":175,"status":200,"result":"stale"}
+{"t":"2026-11-29T05:50:36.246Z","ms":1795931436246,"scenario":"order","raw":"newer","cs":"links-new-cs","size":136,"status":200,"result":"applied"}
+{"t":"2026-11-29T05:50:36.246Z","ms":1795931436246,"scenario":"order","end":true}
+{"t":"2026-11-29T05:50:36.572Z","ms":1795931436573,"scenario":"refuse","start":true,"codespace":"links-new-cs"}
+{"t":"2026-11-29T05:50:36.619Z","ms":1795931436619,"scenario":"refuse","raw":"bad signature","cs":"links-new-cs","size":176,"status":401,"result":"bad_signature"}
+{"t":"2026-11-29T05:50:36.629Z","ms":1795931436629,"scenario":"refuse","raw":"wrong key","cs":"links-new-cs","size":176,"status":401,"result":"bad_signature"}
+{"t":"2026-11-29T05:50:36.646Z","ms":1795931436646,"scenario":"refuse","raw":"bad route","cs":"links-new-cs","size":175,"status":400,"result":"bad_event"}
+{"t":"2026-11-29T05:50:36.660Z","ms":1795931436660,"scenario":"refuse","raw":"bad mode","cs":"links-new-cs","size":173,"status":400,"result":"bad_event"}
+{"t":"2026-11-29T05:50:36.678Z","ms":1795931436678,"scenario":"refuse","raw":"bad port 0","cs":"links-new-cs","size":172,"status":400,"result":"bad_event"}
+{"t":"2026-11-29T05:50:36.691Z","ms":1795931436691,"scenario":"refuse","raw":"bad port 70000","cs":"links-new-cs","size":176,"status":400,"result":"bad_event"}
+{"t":"2026-11-29T05:50:36.709Z","ms":1795931436709,"scenario":"refuse","raw":"duplicate port","cs":"links-new-cs","size":211,"status":400,"result":"bad_event"}
+{"t":"2026-11-29T05:50:36.723Z","ms":1795931436723,"scenario":"refuse","raw":"17 links","cs":"links-new-cs","size":772,"status":400,"result":"bad_event"}
+{"t":"2026-11-29T05:50:36.740Z","ms":1795931436740,"scenario":"refuse","raw":"seq 0","cs":"links-new-cs","size":170,"status":400,"result":"bad_event"}
+{"t":"2026-11-29T05:50:36.757Z","ms":1795931436757,"scenario":"refuse","raw":"open not boolean","cs":"links-new-cs","size":176,"status":400,"result":"bad_event"}
+{"t":"2026-11-29T05:50:36.772Z","ms":1795931436772,"scenario":"refuse","raw":"not JSON","cs":"links-new-cs","size":8,"status":400,"result":"bad_event"}
+{"t":"2026-11-29T05:50:36.788Z","ms":1795931436788,"scenario":"refuse","raw":"over 1024 bytes","cs":"links-new-cs","size":1285,"status":400,"result":"bad_event"}
+{"t":"2026-11-29T05:50:36.798Z","ms":1795931436798,"scenario":"refuse","raw":"16 links (allowed)","cs":"links-other-cs","size":839,"status":200,"result":"applied"}
+{"t":"2026-11-29T05:50:36.819Z","ms":1795931436819,"scenario":"refuse","raw":"stopped phone","cs":"links-stop-cs","size":176,"status":200,"result":"stale"}
+{"t":"2026-11-29T05:50:36.834Z","ms":1795931436834,"scenario":"refuse","raw":"unknown codespace","cs":"no-such-cs","size":176,"status":200,"result":"stale"}
+{"t":"2026-11-29T05:50:36.852Z","ms":1795931436852,"scenario":"refuse","raw":"other user's phone","cs":"links-other-cs","size":176,"status":200,"result":"applied"}
+{"t":"2026-11-29T05:50:36.853Z","ms":1795931436853,"scenario":"refuse","end":true}
+{"t":"2026-11-29T05:50:42.779Z","ms":1795931442779,"scenario":"restart","start":true,"codespace":"links-new-cs"}
+{"t":"2026-11-29T05:50:42.782Z","ms":1795931442782,"scenario":"restart","state":"sshWait"}
+{"t":"2026-11-29T05:50:42.838Z","ms":1795931442838,"scenario":"restart","send":"links.state","seq":1,"links":"8081/ssh/wait","egress":"direct/null","status":200,"result":"applied"}
+{"t":"2026-11-29T05:50:42.838Z","ms":1795931442839,"scenario":"restart","state":"sshOpen"}
+{"t":"2026-11-29T05:50:42.860Z","ms":1795931442860,"scenario":"restart","send":"links.state","seq":2,"links":"8081/ssh/open","egress":"direct/null","status":200,"result":"applied"}
+{"t":"2026-11-29T05:50:42.861Z","ms":1795931442861,"scenario":"restart","note":"runner restart","saved":"{\"seq\":2}"}
+{"t":"2026-11-29T05:50:42.862Z","ms":1795931442862,"scenario":"restart","state":"empty"}
+{"t":"2026-11-29T05:50:42.891Z","ms":1795931442891,"scenario":"restart","send":"links.state","seq":3,"links":"","egress":"direct/null","status":200,"result":"applied"}
+{"t":"2026-11-29T05:50:42.893Z","ms":1795931442893,"scenario":"restart","final":"{\"seq\":3}"}
+{"t":"2026-11-29T05:50:42.893Z","ms":1795931442893,"scenario":"restart","end":true}
+{"t":"2026-11-29T05:50:43.229Z","ms":1795931443229,"scenario":"network","start":true,"codespace":"links-new-cs"}
+{"t":"2026-11-29T05:50:43.233Z","ms":1795931443233,"scenario":"network","state":"sshWait"}
+{"t":"2026-11-29T05:50:43.312Z","ms":1795931443312,"scenario":"network","send":"links.state","seq":4,"links":"8081/ssh/wait","egress":"direct/null","status":200,"result":"applied"}
+{"t":"2026-11-29T05:50:43.313Z","ms":1795931443313,"scenario":"network","note":"network down"}
+{"t":"2026-11-29T05:50:43.314Z","ms":1795931443314,"scenario":"network","state":"sshOpen"}
+{"t":"2026-11-29T05:50:43.317Z","ms":1795931443317,"scenario":"network","send":"links.state","seq":5,"links":"8081/ssh/open","egress":"direct/null","result":"network down"}
+{"t":"2026-11-29T05:50:44.827Z","ms":1795931444828,"scenario":"network","send":"links.state","seq":5,"links":"8081/ssh/open","egress":"direct/null","result":"network down"}
+{"t":"2026-11-29T05:50:45.827Z","ms":1795931445827,"scenario":"network","state":"relayOpen"}
+{"t":"2026-11-29T05:50:46.334Z","ms":1795931446334,"scenario":"network","send":"links.state","seq":6,"links":"8081/ssh/open,3000/relay/open","egress":"direct/null","result":"network down"}
+{"t":"2026-11-29T05:50:47.837Z","ms":1795931447837,"scenario":"network","send":"links.state","seq":6,"links":"8081/ssh/open,3000/relay/open","egress":"direct/null","result":"network down"}
+{"t":"2026-11-29T05:50:48.332Z","ms":1795931448332,"scenario":"network","state":"relayWait"}
+{"t":"2026-11-29T05:50:49.350Z","ms":1795931449350,"scenario":"network","send":"links.state","seq":7,"links":"8081/ssh/open,3000/relay/wait","egress":"direct/null","result":"network down"}
+{"t":"2026-11-29T05:50:50.862Z","ms":1795931450862,"scenario":"network","send":"links.state","seq":7,"links":"8081/ssh/open,3000/relay/wait","egress":"direct/null","result":"network down"}
+{"t":"2026-11-29T05:50:50.877Z","ms":1795931450877,"scenario":"network","note":"network back"}
+{"t":"2026-11-29T05:50:52.387Z","ms":1795931452387,"scenario":"network","send":"links.state","seq":7,"links":"8081/ssh/open,3000/relay/wait","egress":"direct/null","status":200,"result":"applied"}
+{"t":"2026-11-29T05:50:52.387Z","ms":1795931452387,"scenario":"network","final":"{\"seq\":7}"}
+{"t":"2026-11-29T05:50:52.388Z","ms":1795931452388,"scenario":"network","end":true}
+{"t":"2026-11-29T05:50:52.711Z","ms":1795931452712,"scenario":"resend","start":true,"codespace":"links-new-cs"}
+{"t":"2026-11-29T05:50:52.716Z","ms":1795931452716,"scenario":"resend","note":"network down for the whole first send"}
+{"t":"2026-11-29T05:50:52.716Z","ms":1795931452716,"scenario":"resend","state":"relayWait"}
+{"t":"2026-11-29T05:50:52.723Z","ms":1795931452723,"scenario":"resend","send":"links.state","seq":8,"links":"8081/ssh/open,3000/relay/wait","egress":"direct/null","result":"network down"}
+{"t":"2026-11-29T05:50:54.241Z","ms":1795931454241,"scenario":"resend","send":"links.state","seq":8,"links":"8081/ssh/open,3000/relay/wait","egress":"direct/null","result":"network down"}
+{"t":"2026-11-29T05:50:55.750Z","ms":1795931455750,"scenario":"resend","send":"links.state","seq":8,"links":"8081/ssh/open,3000/relay/wait","egress":"direct/null","result":"network down"}
+{"t":"2026-11-29T05:50:57.262Z","ms":1795931457262,"scenario":"resend","send":"links.state","seq":8,"links":"8081/ssh/open,3000/relay/wait","egress":"direct/null","result":"network down"}
+{"t":"2026-11-29T05:50:58.764Z","ms":1795931458764,"scenario":"resend","send":"links.state","seq":8,"links":"8081/ssh/open,3000/relay/wait","egress":"direct/null","result":"network down"}
+{"t":"2026-11-29T05:51:00.267Z","ms":1795931460267,"scenario":"resend","send":"links.state","seq":8,"links":"8081/ssh/open,3000/relay/wait","egress":"direct/null","result":"network down"}
+{"t":"2026-11-29T05:51:01.778Z","ms":1795931461778,"scenario":"resend","send":"links.state","seq":8,"links":"8081/ssh/open,3000/relay/wait","egress":"direct/null","result":"network down"}
+{"t":"2026-11-29T05:51:01.778Z","ms":1795931461778,"scenario":"resend","runnerLog":"[events] links.state not delivered; Emuly's sync loop is the backstop"}
+{"t":"2026-11-29T05:51:01.779Z","ms":1795931461779,"scenario":"resend","note":"first send gave up"}
+{"t":"2026-11-29T05:51:01.779Z","ms":1795931461779,"scenario":"resend","note":"network back, state unchanged"}
+{"t":"2026-11-29T05:51:05.882Z","ms":1795931465882,"scenario":"resend","send":"links.state","seq":9,"links":"8081/ssh/open,3000/relay/wait","egress":"direct/null","status":200,"result":"already"}
+{"t":"2026-11-29T05:51:08.787Z","ms":1795931468787,"scenario":"resend","note":"watch 8 s for extra resends"}
+{"t":"2026-11-29T05:51:16.787Z","ms":1795931476787,"scenario":"resend","end":true}
+{"t":"2026-11-29T05:51:24.813Z","ms":1795931484814,"scenario":"set","start":true,"codespace":"links-new-cs"}
+{"t":"2026-11-29T05:51:24.817Z","ms":1795931484817,"scenario":"set","state":"sshWait"}
+{"t":"2026-11-29T05:51:24.881Z","ms":1795931484881,"scenario":"set","send":"links.state","seq":10,"links":"8081/ssh/wait","egress":"direct/null","status":200,"result":"applied"}
+{"t":"2026-11-29T05:51:24.882Z","ms":1795931484882,"scenario":"set","end":true}
+{"t":"2026-11-29T05:51:25.186Z","ms":1795931485186,"scenario":"resend","start":true,"codespace":"links-new-cs"}
+{"t":"2026-11-29T05:51:25.189Z","ms":1795931485189,"scenario":"resend","note":"network down for the whole first send"}
+{"t":"2026-11-29T05:51:25.189Z","ms":1795931485189,"scenario":"resend","state":"relayWait"}
+{"t":"2026-11-29T05:51:25.196Z","ms":1795931485196,"scenario":"resend","send":"links.state","seq":11,"links":"8081/ssh/open,3000/relay/wait","egress":"direct/null","result":"network down"}
+{"t":"2026-11-29T05:51:26.701Z","ms":1795931486701,"scenario":"resend","send":"links.state","seq":11,"links":"8081/ssh/open,3000/relay/wait","egress":"direct/null","result":"network down"}
+{"t":"2026-11-29T05:51:28.210Z","ms":1795931488210,"scenario":"resend","send":"links.state","seq":11,"links":"8081/ssh/open,3000/relay/wait","egress":"direct/null","result":"network down"}
+{"t":"2026-11-29T05:51:29.713Z","ms":1795931489713,"scenario":"resend","send":"links.state","seq":11,"links":"8081/ssh/open,3000/relay/wait","egress":"direct/null","result":"network down"}
+{"t":"2026-11-29T05:51:31.222Z","ms":1795931491222,"scenario":"resend","send":"links.state","seq":11,"links":"8081/ssh/open,3000/relay/wait","egress":"direct/null","result":"network down"}
+{"t":"2026-11-29T05:51:32.727Z","ms":1795931492727,"scenario":"resend","send":"links.state","seq":11,"links":"8081/ssh/open,3000/relay/wait","egress":"direct/null","result":"network down"}
+{"t":"2026-11-29T05:51:34.235Z","ms":1795931494235,"scenario":"resend","send":"links.state","seq":11,"links":"8081/ssh/open,3000/relay/wait","egress":"direct/null","result":"network down"}
+{"t":"2026-11-29T05:51:34.235Z","ms":1795931494235,"scenario":"resend","runnerLog":"[events] links.state not delivered; Emuly's sync loop is the backstop"}
+{"t":"2026-11-29T05:51:34.236Z","ms":1795931494236,"scenario":"resend","note":"first send gave up"}
+{"t":"2026-11-29T05:51:34.236Z","ms":1795931494236,"scenario":"resend","note":"network back, state unchanged"}
+{"t":"2026-11-29T05:51:38.342Z","ms":1795931498342,"scenario":"resend","send":"links.state","seq":12,"links":"8081/ssh/open,3000/relay/wait","egress":"direct/null","status":200,"result":"applied"}
+{"t":"2026-11-29T05:51:41.250Z","ms":1795931501250,"scenario":"resend","note":"watch 8 s for extra resends"}
+{"t":"2026-11-29T05:51:49.268Z","ms":1795931509268,"scenario":"resend","end":true}
+{"t":"2026-11-29T05:51:49.551Z","ms":1795931509552,"scenario":"refuse","start":true,"codespace":"links-new-cs"}
+{"t":"2026-11-29T05:51:49.594Z","ms":1795931509594,"scenario":"refuse","raw":"bad signature","cs":"links-new-cs","size":176,"status":401,"result":"bad_signature"}
+{"t":"2026-11-29T05:51:49.603Z","ms":1795931509603,"scenario":"refuse","raw":"wrong key","cs":"links-new-cs","size":176,"status":401,"result":"bad_signature"}
+{"t":"2026-11-29T05:51:49.611Z","ms":1795931509611,"scenario":"refuse","raw":"bad route","cs":"links-new-cs","size":175,"status":400,"result":"bad_event"}
+{"t":"2026-11-29T05:51:49.619Z","ms":1795931509619,"scenario":"refuse","raw":"bad mode","cs":"links-new-cs","size":173,"status":400,"result":"bad_event"}
+{"t":"2026-11-29T05:51:49.630Z","ms":1795931509630,"scenario":"refuse","raw":"bad port 0","cs":"links-new-cs","size":172,"status":400,"result":"bad_event"}
+{"t":"2026-11-29T05:51:49.644Z","ms":1795931509644,"scenario":"refuse","raw":"bad port 70000","cs":"links-new-cs","size":176,"status":400,"result":"bad_event"}
+{"t":"2026-11-29T05:51:49.651Z","ms":1795931509651,"scenario":"refuse","raw":"duplicate port","cs":"links-new-cs","size":211,"status":400,"result":"bad_event"}
+{"t":"2026-11-29T05:51:49.659Z","ms":1795931509659,"scenario":"refuse","raw":"17 links","cs":"links-new-cs","size":772,"status":400,"result":"bad_event"}
+{"t":"2026-11-29T05:51:49.665Z","ms":1795931509665,"scenario":"refuse","raw":"seq 0","cs":"links-new-cs","size":170,"status":400,"result":"bad_event"}
+{"t":"2026-11-29T05:51:49.674Z","ms":1795931509674,"scenario":"refuse","raw":"open not boolean","cs":"links-new-cs","size":176,"status":400,"result":"bad_event"}
+{"t":"2026-11-29T05:51:49.691Z","ms":1795931509691,"scenario":"refuse","raw":"not JSON","cs":"links-new-cs","size":8,"status":400,"result":"bad_event"}
+{"t":"2026-11-29T05:51:49.707Z","ms":1795931509707,"scenario":"refuse","raw":"over 1024 bytes","cs":"links-new-cs","size":1285,"status":400,"result":"bad_event"}
+{"t":"2026-11-29T05:51:49.726Z","ms":1795931509726,"scenario":"refuse","raw":"16 links (allowed)","cs":"links-other-cs","size":839,"status":200,"result":"stale"}
+{"t":"2026-11-29T05:51:49.740Z","ms":1795931509740,"scenario":"refuse","raw":"stopped phone","cs":"links-stop-cs","size":176,"status":200,"result":"stale"}
+{"t":"2026-11-29T05:51:49.757Z","ms":1795931509757,"scenario":"refuse","raw":"unknown codespace","cs":"no-such-cs","size":176,"status":200,"result":"stale"}
+{"t":"2026-11-29T05:51:49.772Z","ms":1795931509772,"scenario":"refuse","raw":"other user's phone","cs":"links-other-cs","size":176,"status":200,"result":"already"}
+{"t":"2026-11-29T05:51:49.773Z","ms":1795931509773,"scenario":"refuse","end":true}
+{"t":"2026-11-29T05:52:05.109Z","ms":1795931525109,"scenario":"other","start":true,"codespace":"links-new-cs"}
+{"t":"2026-11-29T05:52:05.168Z","ms":1795931525168,"scenario":"other","raw":"other user's phone, new","cs":"links-other-cs","size":178,"status":200,"result":"applied"}
+{"t":"2026-11-29T05:52:05.169Z","ms":1795931525169,"scenario":"other","end":true}
+{"t":"2026-11-29T05:52:09.528Z","ms":1795931529528,"scenario":"set","start":true,"codespace":"links-new-cs"}
+{"t":"2026-11-29T05:52:09.531Z","ms":1795931529531,"scenario":"set","state":"empty"}
+{"t":"2026-11-29T05:52:09.580Z","ms":1795931529580,"scenario":"set","send":"links.state","seq":13,"links":"","egress":"direct/null","status":200,"result":"applied"}
+{"t":"2026-11-29T05:52:09.580Z","ms":1795931529580,"scenario":"set","end":true}
+{"t":"2026-11-29T05:52:40.438Z","ms":1795931560439,"scenario":"browser","start":true,"codespace":"links-new-cs"}
+{"t":"2026-11-29T05:52:40.442Z","ms":1795931560443,"scenario":"browser","state":"sshWait"}
+{"t":"2026-11-29T05:52:40.497Z","ms":1795931560497,"scenario":"browser","send":"links.state","seq":14,"links":"8081/ssh/wait","egress":"direct/null","status":200,"result":"applied"}
+{"t":"2026-11-29T05:52:48.507Z","ms":1795931568507,"scenario":"browser","state":"sshOpen"}
+{"t":"2026-11-29T05:52:48.521Z","ms":1795931568521,"scenario":"browser","send":"links.state","seq":15,"links":"8081/ssh/open","egress":"direct/null","status":200,"result":"applied"}
+{"t":"2026-11-29T05:52:56.535Z","ms":1795931576535,"scenario":"browser","state":"relayOpen"}
+{"t":"2026-11-29T05:52:56.548Z","ms":1795931576548,"scenario":"browser","send":"links.state","seq":16,"links":"8081/ssh/open,3000/relay/open","egress":"direct/null","status":200,"result":"applied"}
+{"t":"2026-11-29T05:53:04.553Z","ms":1795931584553,"scenario":"browser","state":"relayWait"}
+{"t":"2026-11-29T05:53:04.569Z","ms":1795931584569,"scenario":"browser","send":"links.state","seq":17,"links":"8081/ssh/open,3000/relay/wait","egress":"direct/null","status":200,"result":"applied"}
+{"t":"2026-11-29T05:53:12.584Z","ms":1795931592584,"scenario":"browser","state":"removed"}
+{"t":"2026-11-29T05:53:12.596Z","ms":1795931592596,"scenario":"browser","send":"links.state","seq":18,"links":"3000/relay/wait","egress":"direct/null","status":200,"result":"applied"}
+{"t":"2026-11-29T05:53:20.605Z","ms":1795931600605,"scenario":"browser","state":"proxyOn"}
+{"t":"2026-11-29T05:53:20.630Z","ms":1795931600630,"scenario":"browser","send":"links.state","seq":19,"links":"9050/ssh/open","egress":"laptop/true","status":200,"result":"applied"}
+{"t":"2026-11-29T05:53:28.646Z","ms":1795931608646,"scenario":"browser","state":"proxyPaused"}
+{"t":"2026-11-29T05:53:28.661Z","ms":1795931608661,"scenario":"browser","send":"links.state","seq":20,"links":"9050/ssh/wait","egress":"laptop/false","status":200,"result":"applied"}
+{"t":"2026-11-29T05:53:36.662Z","ms":1795931616662,"scenario":"browser","state":"proxyLocked"}
+{"t":"2026-11-29T05:53:36.674Z","ms":1795931616674,"scenario":"browser","send":"links.state","seq":21,"links":"","egress":"laptop/lock/false","status":200,"result":"applied"}
+{"t":"2026-11-29T05:53:44.679Z","ms":1795931624679,"scenario":"browser","state":"direct"}
+{"t":"2026-11-29T05:53:44.694Z","ms":1795931624694,"scenario":"browser","send":"links.state","seq":22,"links":"","egress":"direct/null","status":200,"result":"applied"}
+{"t":"2026-11-29T05:53:52.695Z","ms":1795931632695,"scenario":"browser","end":true}
+{"t":"2026-11-29T05:53:59.646Z","ms":1795931639647,"scenario":"set","start":true,"codespace":"links-new-cs"}
+{"t":"2026-11-29T05:53:59.652Z","ms":1795931639652,"scenario":"set","state":"relayWait"}
+{"t":"2026-11-29T05:53:59.712Z","ms":1795931639712,"scenario":"set","send":"links.state","seq":23,"links":"8081/ssh/open,3000/relay/wait","egress":"direct/null","status":200,"result":"applied"}
+{"t":"2026-11-29T05:53:59.713Z","ms":1795931639713,"scenario":"set","end":true}
+{"t":"2026-11-29T05:54:12.795Z","ms":1795931652796,"scenario":"set","start":true,"codespace":"links-new-cs"}
+{"t":"2026-11-29T05:54:12.801Z","ms":1795931652801,"scenario":"set","state":"empty"}
+{"t":"2026-11-29T05:54:12.866Z","ms":1795931652866,"scenario":"set","send":"links.state","seq":24,"links":"","egress":"direct/null","status":200,"result":"applied"}
+{"t":"2026-11-29T05:54:12.866Z","ms":1795931652866,"scenario":"set","end":true}
+{"t":"2026-11-29T05:54:16.191Z","ms":1795931656192,"scenario":"browser","start":true,"codespace":"links-new-cs"}
+{"t":"2026-11-29T05:54:16.198Z","ms":1795931656198,"scenario":"browser","state":"sshWait"}
+{"t":"2026-11-29T05:54:16.260Z","ms":1795931656260,"scenario":"browser","send":"links.state","seq":25,"links":"8081/ssh/wait","egress":"direct/null","status":200,"result":"applied"}
+{"t":"2026-11-29T05:54:24.263Z","ms":1795931664263,"scenario":"browser","state":"sshOpen"}
+{"t":"2026-11-29T05:54:24.281Z","ms":1795931664281,"scenario":"browser","send":"links.state","seq":26,"links":"8081/ssh/open","egress":"direct/null","status":200,"result":"applied"}
+{"t":"2026-11-29T05:54:32.288Z","ms":1795931672288,"scenario":"browser","state":"relayOpen"}
+{"t":"2026-11-29T05:54:32.301Z","ms":1795931672301,"scenario":"browser","send":"links.state","seq":27,"links":"8081/ssh/open,3000/relay/open","egress":"direct/null","status":200,"result":"applied"}
+{"t":"2026-11-29T05:54:40.313Z","ms":1795931680313,"scenario":"browser","state":"relayWait"}
+{"t":"2026-11-29T05:54:40.324Z","ms":1795931680324,"scenario":"browser","send":"links.state","seq":28,"links":"8081/ssh/open,3000/relay/wait","egress":"direct/null","status":200,"result":"applied"}
+{"t":"2026-11-29T05:54:48.339Z","ms":1795931688339,"scenario":"browser","state":"removed"}
+{"t":"2026-11-29T05:54:48.363Z","ms":1795931688363,"scenario":"browser","send":"links.state","seq":29,"links":"3000/relay/wait","egress":"direct/null","status":200,"result":"applied"}
+{"t":"2026-11-29T05:54:56.367Z","ms":1795931696367,"scenario":"browser","state":"proxyOn"}
+{"t":"2026-11-29T05:54:56.381Z","ms":1795931696381,"scenario":"browser","send":"links.state","seq":30,"links":"9050/ssh/open","egress":"laptop/true","status":200,"result":"applied"}
+{"t":"2026-11-29T05:55:04.381Z","ms":1795931704381,"scenario":"browser","state":"proxyPaused"}
+{"t":"2026-11-29T05:55:04.396Z","ms":1795931704396,"scenario":"browser","send":"links.state","seq":31,"links":"9050/ssh/wait","egress":"laptop/false","status":200,"result":"applied"}
+{"t":"2026-11-29T05:55:12.409Z","ms":1795931712409,"scenario":"browser","state":"proxyLocked"}
+{"t":"2026-11-29T05:55:12.424Z","ms":1795931712424,"scenario":"browser","send":"links.state","seq":32,"links":"","egress":"laptop/lock/false","status":200,"result":"applied"}
+{"t":"2026-11-29T05:55:20.440Z","ms":1795931720440,"scenario":"browser","state":"direct"}
+{"t":"2026-11-29T05:55:20.460Z","ms":1795931720460,"scenario":"browser","send":"links.state","seq":33,"links":"","egress":"direct/null","status":200,"result":"applied"}
+{"t":"2026-11-29T05:55:28.466Z","ms":1795931728466,"scenario":"browser","end":true}
+{"t":"2026-11-29T05:55:37.435Z","ms":1795931737436,"scenario":"set","start":true,"codespace":"links-new-cs"}
+{"t":"2026-11-29T05:55:37.440Z","ms":1795931737440,"scenario":"set","state":"relayOpen"}
+{"t":"2026-11-29T05:55:37.520Z","ms":1795931737520,"scenario":"set","send":"links.state","seq":34,"links":"8081/ssh/open,3000/relay/open","egress":"direct/null","status":200,"result":"applied"}
+{"t":"2026-11-29T05:55:37.521Z","ms":1795931737521,"scenario":"set","end":true}
+{"t":"2026-11-29T05:55:46.224Z","ms":1795931746225,"scenario":"set","start":true,"codespace":"links-new-cs"}
+{"t":"2026-11-29T05:55:46.230Z","ms":1795931746230,"scenario":"set","state":"proxyPaused"}
+{"t":"2026-11-29T05:55:46.284Z","ms":1795931746284,"scenario":"set","send":"links.state","seq":35,"links":"9050/ssh/wait","egress":"laptop/false","status":200,"result":"applied"}
+{"t":"2026-11-29T05:55:46.285Z","ms":1795931746285,"scenario":"set","end":true}
+{"t":"2026-11-29T05:56:35.641Z","ms":1795931795642,"scenario":"set","start":true,"codespace":"links-new-cs"}
+{"t":"2026-11-29T05:56:35.645Z","ms":1795931795645,"scenario":"set","state":"sshOpen"}
+{"t":"2026-11-29T05:56:35.710Z","ms":1795931795710,"scenario":"set","send":"links.state","seq":36,"links":"8081/ssh/open","egress":"direct/null","status":200,"result":"applied"}
+{"t":"2026-11-29T05:56:35.711Z","ms":1795931795711,"scenario":"set","end":true}
+{"t":"2026-11-29T05:59:31.727Z","ms":1795931971727,"scenario":"set","start":true,"codespace":"links-new-cs"}
+{"t":"2026-11-29T05:59:31.732Z","ms":1795931971732,"scenario":"set","state":"sshWait"}
+{"t":"2026-11-29T05:59:31.791Z","ms":1795931971791,"scenario":"set","send":"links.state","seq":37,"links":"8081/ssh/wait","egress":"direct/null","status":200,"result":"applied"}
+{"t":"2026-11-29T05:59:31.791Z","ms":1795931971791,"scenario":"set","end":true}
+{"t":"2026-11-29T05:59:34.647Z","ms":1795931974647,"scenario":"set","start":true,"codespace":"links-new-cs"}
+{"t":"2026-11-29T05:59:34.654Z","ms":1795931974654,"scenario":"set","state":"sshOpen"}
+{"t":"2026-11-29T05:59:34.719Z","ms":1795931974719,"scenario":"set","send":"links.state","seq":38,"links":"8081/ssh/open","egress":"direct/null","status":200,"result":"applied"}
+{"t":"2026-11-29T05:59:34.720Z","ms":1795931974720,"scenario":"set","end":true}
+{"t":"2026-11-29T05:59:37.528Z","ms":1795931977528,"scenario":"set","start":true,"codespace":"links-new-cs"}
+{"t":"2026-11-29T05:59:37.531Z","ms":1795931977531,"scenario":"set","state":"relayOpen"}
+{"t":"2026-11-29T05:59:37.593Z","ms":1795931977593,"scenario":"set","send":"links.state","seq":39,"links":"8081/ssh/open,3000/relay/open","egress":"direct/null","status":200,"result":"applied"}
+{"t":"2026-11-29T05:59:37.594Z","ms":1795931977594,"scenario":"set","end":true}
+{"t":"2026-11-29T05:59:40.412Z","ms":1795931980412,"scenario":"set","start":true,"codespace":"links-new-cs"}
+{"t":"2026-11-29T05:59:40.415Z","ms":1795931980415,"scenario":"set","state":"relayWait"}
+{"t":"2026-11-29T05:59:40.467Z","ms":1795931980467,"scenario":"set","send":"links.state","seq":40,"links":"8081/ssh/open,3000/relay/wait","egress":"direct/null","status":200,"result":"applied"}
+{"t":"2026-11-29T05:59:40.468Z","ms":1795931980468,"scenario":"set","end":true}
+{"t":"2026-11-29T05:59:43.275Z","ms":1795931983275,"scenario":"set","start":true,"codespace":"links-new-cs"}
+{"t":"2026-11-29T05:59:43.280Z","ms":1795931983280,"scenario":"set","state":"removed"}
+{"t":"2026-11-29T05:59:43.337Z","ms":1795931983337,"scenario":"set","send":"links.state","seq":41,"links":"3000/relay/wait","egress":"direct/null","status":200,"result":"applied"}
+{"t":"2026-11-29T05:59:43.338Z","ms":1795931983338,"scenario":"set","end":true}
+{"t":"2026-11-29T05:59:46.186Z","ms":1795931986187,"scenario":"set","start":true,"codespace":"links-new-cs"}
+{"t":"2026-11-29T05:59:46.195Z","ms":1795931986195,"scenario":"set","state":"proxyOn"}
+{"t":"2026-11-29T05:59:46.259Z","ms":1795931986259,"scenario":"set","send":"links.state","seq":42,"links":"9050/ssh/open","egress":"laptop/true","status":200,"result":"applied"}
+{"t":"2026-11-29T05:59:46.260Z","ms":1795931986260,"scenario":"set","end":true}
+{"t":"2026-11-29T05:59:49.091Z","ms":1795931989092,"scenario":"set","start":true,"codespace":"links-new-cs"}
+{"t":"2026-11-29T05:59:49.094Z","ms":1795931989094,"scenario":"set","state":"proxyPaused"}
+{"t":"2026-11-29T05:59:49.145Z","ms":1795931989145,"scenario":"set","send":"links.state","seq":43,"links":"9050/ssh/wait","egress":"laptop/false","status":200,"result":"applied"}
+{"t":"2026-11-29T05:59:49.145Z","ms":1795931989145,"scenario":"set","end":true}
+{"t":"2026-11-29T05:59:52.004Z","ms":1795931992004,"scenario":"set","start":true,"codespace":"links-new-cs"}
+{"t":"2026-11-29T05:59:52.007Z","ms":1795931992007,"scenario":"set","state":"proxyLocked"}
+{"t":"2026-11-29T05:59:52.058Z","ms":1795931992058,"scenario":"set","send":"links.state","seq":44,"links":"","egress":"laptop/lock/false","status":200,"result":"applied"}
+{"t":"2026-11-29T05:59:52.059Z","ms":1795931992059,"scenario":"set","end":true}
+{"t":"2026-11-29T05:59:54.903Z","ms":1795931994904,"scenario":"set","start":true,"codespace":"links-new-cs"}
+{"t":"2026-11-29T05:59:54.910Z","ms":1795931994910,"scenario":"set","state":"direct"}
+{"t":"2026-11-29T05:59:54.979Z","ms":1795931994979,"scenario":"set","send":"links.state","seq":45,"links":"","egress":"direct/null","status":200,"result":"applied"}
+{"t":"2026-11-29T05:59:54.980Z","ms":1795931994980,"scenario":"set","end":true}
+{"t":"2026-11-29T06:00:29.476Z","ms":1795932029476,"scenario":"set","start":true,"codespace":"links-new-cs"}
+{"t":"2026-11-29T06:00:29.479Z","ms":1795932029479,"scenario":"set","state":"sshWait"}
+{"t":"2026-11-29T06:00:29.538Z","ms":1795932029538,"scenario":"set","send":"links.state","seq":46,"links":"8081/ssh/wait","egress":"direct/null","status":200,"result":"applied"}
+{"t":"2026-11-29T06:00:29.539Z","ms":1795932029539,"scenario":"set","end":true}
+{"t":"2026-11-29T06:00:32.903Z","ms":1795932032904,"scenario":"set","start":true,"codespace":"links-new-cs"}
+{"t":"2026-11-29T06:00:32.907Z","ms":1795932032907,"scenario":"set","state":"sshOpen"}
+{"t":"2026-11-29T06:00:32.961Z","ms":1795932032961,"scenario":"set","send":"links.state","seq":47,"links":"8081/ssh/open","egress":"direct/null","status":200,"result":"applied"}
+{"t":"2026-11-29T06:00:32.961Z","ms":1795932032961,"scenario":"set","end":true}
+{"t":"2026-11-29T06:00:36.311Z","ms":1795932036312,"scenario":"set","start":true,"codespace":"links-new-cs"}
+{"t":"2026-11-29T06:00:36.317Z","ms":1795932036317,"scenario":"set","state":"relayOpen"}
+{"t":"2026-11-29T06:00:36.377Z","ms":1795932036377,"scenario":"set","send":"links.state","seq":48,"links":"8081/ssh/open,3000/relay/open","egress":"direct/null","status":200,"result":"applied"}
+{"t":"2026-11-29T06:00:36.378Z","ms":1795932036378,"scenario":"set","end":true}
+{"t":"2026-11-29T06:00:39.692Z","ms":1795932039692,"scenario":"set","start":true,"codespace":"links-new-cs"}
+{"t":"2026-11-29T06:00:39.697Z","ms":1795932039697,"scenario":"set","state":"empty"}
+{"t":"2026-11-29T06:00:39.743Z","ms":1795932039743,"scenario":"set","send":"links.state","seq":49,"links":"","egress":"direct/null","status":200,"result":"applied"}
+{"t":"2026-11-29T06:00:39.744Z","ms":1795932039744,"scenario":"set","end":true}
+{"t":"2026-11-29T06:01:12.907Z","ms":1795932072908,"scenario":"set","start":true,"codespace":"links-new-cs"}
+{"t":"2026-11-29T06:01:12.911Z","ms":1795932072911,"scenario":"set","state":"proxyLocked"}
+{"t":"2026-11-29T06:01:12.969Z","ms":1795932072969,"scenario":"set","send":"links.state","seq":50,"links":"","egress":"laptop/lock/false","status":200,"result":"applied"}
+{"t":"2026-11-29T06:01:12.969Z","ms":1795932072969,"scenario":"set","end":true}
+{"t":"2026-11-29T06:01:20.449Z","ms":1795932080450,"scenario":"set","start":true,"codespace":"links-new-cs"}
+{"t":"2026-11-29T06:01:20.457Z","ms":1795932080457,"scenario":"set","state":"proxyPaused"}
+{"t":"2026-11-29T06:01:20.507Z","ms":1795932080507,"scenario":"set","send":"links.state","seq":51,"links":"9050/ssh/wait","egress":"laptop/false","status":200,"result":"applied"}
+{"t":"2026-11-29T06:01:20.507Z","ms":1795932080507,"scenario":"set","end":true}

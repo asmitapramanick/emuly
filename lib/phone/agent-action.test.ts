@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { adbCommandLabel, adbEventMeta, parseAdbAction, parseWmSize } from "./agent-action.ts";
+import { adbCommandLabel, adbEventMeta, parseAdbAction, parseWmSize, setsDisplaySize } from "./agent-action.ts";
 
 test("taps parse with or without a shell prefix and round fractional coordinates", () => {
   assert.deepEqual(parseAdbAction(["shell", "input", "tap", "540", "1200"]), { type: "tap", x: 540, y: 1200 });
@@ -119,4 +119,12 @@ test("adbCommandLabel keeps command names and never an argument value", () => {
   ];
   for (const [args, label] of cases) assert.equal(adbCommandLabel(args), label, args.join(" "));
   for (const [args] of cases) assert.doesNotMatch(adbCommandLabel(args), /hunter2|token|secret|sdcard/);
+});
+
+test("only a wm size with an argument clears the stored display size", () => {
+  assert.equal(setsDisplaySize(["shell", "wm", "size", "720x1280"]), true);
+  assert.equal(setsDisplaySize(["shell", "wm size reset"]), true);
+  assert.equal(setsDisplaySize(["shell", "wm", "size"]), false);
+  assert.equal(setsDisplaySize(["shell", "wm", "density", "320"]), false);
+  assert.equal(setsDisplaySize(["shell", "input", "tap", "1", "2"]), false);
 });

@@ -1,16 +1,9 @@
 import { Fragment } from "react";
 import s from "@/components/console.module.css";
-import type { LogPart } from "@/lib/shared/fixtures";
+import type { LogRow } from "@/lib/shared/log-row";
 import { utcLabel } from "@/lib/shared/relative-time";
 
-/** `at` is the ISO time used to show when the event happened. */
-export type LogRow = {
-  time: string; at?: string; ok?: boolean; error?: boolean; parts: LogPart[];
-  /** True for a call an agent made. The row starts with an [agent] tag. */
-  agent?: boolean;
-  /** The stored command. A click on the row shows it under the text. */
-  detail?: string;
-};
+export type { LogRow };
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** Rows shown before the rest folds under "View all". */
@@ -45,7 +38,7 @@ function FeedRow({ row }: { row: LogRow }) {
 
 export function LogFeed({ title, rows, live = true, running, emptyMessage = "No activity yet. Updates will appear when this phone connects." }: {
   /** Heading above the feed. Omit when the tab label already names the list. */
-  title?: string; rows: LogRow[]; live?: boolean; emptyMessage?: string;
+  title?: string; rows: readonly LogRow[]; live?: boolean; emptyMessage?: string;
   /** Text for a step that still runs, such as "Setting up…". */
   running?: string;
 }) {

@@ -17,21 +17,26 @@ export const LINK_UNUSED_MS = 120_000;
 /** Pause a TCP socket when the websocket has this many bytes waiting. */
 const HIGH_WATER = 1024 * 1024;
 
-export function createLinks({ adb, booted }) {
+/** The ports that listen in this codespace, from the kernel tables. */
+async function procListening() {
+  const ports = new Set();
+  for (const file of ["/proc/net/tcp", "/proc/net/tcp6"]) {
+    const text = await readFile(file, "utf8").catch(() => "");
+    for (const port of listeningPorts(text)) ports.add(port);
+  }
+  return ports;
+}
+
+/**
+ * onChange: a link was added, removed or cleared, or a relay opened or closed (links-notifier.mjs).
+ * listening: gives the Set of listening ports. The default reads /proc/net/tcp; tests on other OSes pass their own.
+ */
+export function createLinks({ adb, booted, onChange = () => {}, listening = procListening }) {
   /** @type {Map<number, { port: number, route: string, created_at: string, applied: boolean, relay?: Relay, seen?: boolean, lost_at?: number }>} */
   const links = new Map();
 
   async function reverse(port) {
     await adb(["reverse", `tcp:${port}`, `tcp:${port}`], { timeout: 10_000 });
-  }
-
-  async function listening() {
-    const ports = new Set();
-    for (const file of ["/proc/net/tcp", "/proc/net/tcp6"]) {
-      const text = await readFile(file, "utf8").catch(() => "");
-      for (const port of listeningPorts(text)) ports.add(port);
-    }
-    return ports;
   }
 
   async function list() {
@@ -53,6 +58,7 @@ export function createLinks({ adb, booted }) {
       // Before boot, the link waits; POST /boot applies it.
       if (ready) { await reverse(port); link.applied = true; }
     }
+    onChange();
     return list();
   }
 
@@ -65,6 +71,7 @@ export function createLinks({ adb, booted }) {
       link.relay?.close();
       await adb(["reverse", "--remove", `tcp:${port}`], { timeout: 10_000 }).catch(() => {});
     }
+    onChange();
     return list();
   }
 
@@ -114,6 +121,7 @@ export function createLinks({ adb, booted }) {
   function clear() {
     for (const link of links.values()) link.relay?.close();
     links.clear();
+    onChange();
   }
 
   /**
@@ -128,12 +136,14 @@ export function createLinks({ adb, booted }) {
     if (missing) { ws.close(4404, `No relay link for port ${missing}. Call POST /links first.`); return; }
     const owned = new Relay(ws, checked, () => {
       for (const port of checked) if (links.get(port)?.relay === owned) links.get(port).relay = undefined;
+      onChange();
     });
     for (const port of checked) {
       const link = links.get(port);
       link.relay?.close();
       link.relay = owned;
     }
+    onChange();
     owned.listen().catch(error => ws.close(4409, String(error?.code === "EADDRINUSE"
       ? "A process in the codespace already uses this port." : "The relay could not listen.").slice(0, 120)));
   }

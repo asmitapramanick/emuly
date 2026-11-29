@@ -31,8 +31,11 @@ function safeFailure(error) {
     : { errorCode: "install_failed", message: "The APK could not be installed. Check the file and try again." };
 }
 
-/** Durable runner-owned operations. All paths derive from generated IDs, never filenames. */
-export async function createApps({ root, sdk, run, adb, exclusive, booted }) {
+/**
+ * Durable runner-owned operations. All paths derive from generated IDs, never filenames.
+ * @param {{ root: any, sdk: any, run: any, adb: any, exclusive: any, booted: any, onChange?: (view: any) => void }} deps
+ */
+export async function createApps({ root, sdk, run, adb, exclusive, booted, onChange }) {
   await mkdir(root, { recursive: true, mode: 0o700 });
   const rootInfo = await lstat(root);
   if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) throw new Error("Invalid app staging directory");
@@ -49,10 +52,14 @@ export async function createApps({ root, sdk, run, adb, exclusive, booted }) {
   const dir = id => { if (!validId(id)) fail(404, "not_found", "Installation not found."); return join(root, id); };
   const file = id => join(dir(id), "source.apk");
   const save = async record => {
+    // seq lives in operation.json, so it keeps rising after a restart and Emuly drops older pushes.
+    record.seq = (record.seq ?? 0) + 1;
     record.updatedAt = new Date().toISOString();
     const target = join(dir(record.id), "operation.json");
     await writeFile(`${target}.new`, JSON.stringify(record), { mode: 0o600, flag: "w" });
     await rename(`${target}.new`, target);
+    // Push is only a hint for Emuly, so a fault here must never break an install.
+    try { onChange?.(view(record)); } catch {}
   };
   const get = id => { dir(id); const record = records.get(id); if (!record) fail(404, "not_found", "Installation not found."); return record; };
   const view = record => {

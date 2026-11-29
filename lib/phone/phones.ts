@@ -7,7 +7,7 @@ import { phoneStatus } from "./phone-status.ts";
 import { eventRow, type StoredEvent } from "./event-row.ts";
 
 import type { PhoneRow } from "@/lib/shared/fixtures";
-import type { LogRow } from "@/components/ui/log-feed";
+import type { LogRow } from "../shared/log-row.ts";
 import { regionLabel } from "../shared/regions.ts";
 
 export type Phone = {
@@ -39,10 +39,12 @@ export type Phone = {
   device_preset: string;
   /** GitHub region, for example "CentralIndia". NULL until the first sync after create. */
   location?: string | null;
+  /** Runner version the codespace reported; decides install push (lib/phone/install-view.ts). */
+  runner_version?: number | null;
 };
 
 const columns = `id, codespace_name, machine, state, state_detail, created_at, retention_at, idle_timeout_min,
-  last_started_at, last_stopped_at, cores, retention_min, android_state, android_started_at, android_error, android_ready_at, device_preset, last_activity_at, location,
+  last_started_at, last_stopped_at, cores, retention_min, android_state, android_started_at, android_error, android_ready_at, device_preset, last_activity_at, location, runner_version,
   EXISTS(SELECT 1 FROM phone_keeps WHERE phone_id = phones.id) AS keeping,
   EXISTS(SELECT 1 FROM phone_setup_attempts WHERE phone_id = phones.id AND failed = 1) AS setup_failed`;
 
@@ -80,7 +82,7 @@ export function phoneCard(phone: Phone): PhoneRow {
 }
 
 export async function phoneEvents(userId: number, id: string): Promise<LogRow[]> {
-  const rows = (await asyncDb().execute({ sql: `SELECT ts, kind, message, meta FROM events WHERE user_id = ? AND phone_id = ?
+  const rows = (await asyncDb().execute({ sql: `SELECT id, ts, kind, message, meta FROM events WHERE user_id = ? AND phone_id = ?
     ORDER BY ts DESC, id DESC LIMIT 50`, args: [userId, id] })).rows as unknown as StoredEvent[];
   return rows.map(eventRow);
 }

@@ -13,6 +13,12 @@ export const LINKS_MAX = 16;
 export const RELAY_MAX_PAYLOAD = 128 * 1024;
 export const LINK_ROUTES = ["ssh", "relay"];
 
+/** One rule for the runner push and the page: an ssh link is open when its tunnel listens, a relay link when its websocket is connected. */
+/** @param {{ route?: string, listening?: boolean, relay_connected?: boolean } | undefined} link */
+export function linkOpen(link) {
+  return link?.route === "ssh" ? Boolean(link.listening) : Boolean(link?.relay_connected);
+}
+
 
 /** The runner sends `status` as the HTTP status. */
 export class LinkError extends Error { status = 400; }

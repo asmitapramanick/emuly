@@ -18,11 +18,15 @@ import { PhoneScreen, AndroidElapsed } from "@/components/phone/phone-screen";
 import s from "../../../../../components/console.module.css";
 import { Topbar, Avatar } from "@/components/shell/topbar";
 import { Tabs, type Tab } from "@/components/ui/tabs";
-import { LogFeed } from "@/components/ui/log-feed";
+import { PhoneLog } from "@/components/phone/phone-log";
+import { viewVersion } from "../../../../../lib/phone/view-version";
 import { DangerPanel } from "@/components/phone/danger-panel";
 import { Pill } from "@/components/ui/pill";
 import { streamQuality } from "../../../../../lib/shared/display-settings";
 import { PhoneApps } from "@/components/phone/phone-apps";
+import { installPushOn } from "../../../../../lib/phone/install-view";
+import { linksPushOn } from "../../../../../lib/phone/links-state";
+import { runnerEventsUrl } from "../../../../../lib/phone/runner-events";
 import { HostSpecs } from "@/components/phone/host-specs";
 import { PhoneLinks } from "@/components/phone/phone-links";
 import { AgentTasks } from "@/components/phone/agent-tasks";
@@ -89,7 +93,8 @@ async function StoredPhone({ phone, user, search }: {
       <Avatar initials={user.initials} login={user.login} avatarUrl={user.avatarUrl} />
     </Topbar>
     <main className={`${s.detail} ${screenReady ? s.detailLive : ""} ${screenReady && isWide(phone.device_preset) ? s.detailWide : ""}`} id="main-content" tabIndex={-1}>
-      {(!syncError || syncError.kind === "other") && <PhoneRefresh />}
+      {/* Always open: the stream carries agent actions. A sync error only turns the page refresh off. */}
+      <PhoneRefresh phoneId={phone.id} version={viewVersion(phones, syncError)} refresh={!syncError || syncError.kind === "other"} />
         <h1 className={s.srOnly}>Phone details</h1>
       <section className={`${s.stage} ${s.disconnected} ${screenReady ? s.liveStage : ""}`} aria-label="Phone screen">
         {screenReady &&
@@ -114,12 +119,11 @@ async function StoredPhone({ phone, user, search }: {
         {mood && <AgentTasks id={phone.id} name={phone.name} mood={mood} base={env.baseUrl.replace(/\/$/, "")} />}
         <Tabs active={tab} phoneId={phone.id} />
         <section role="tabpanel" className={s.tabPanel} id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} tabIndex={0}>
-        {tab === "danger" ? <DangerPanel phoneName={phone.id} /> : tab === "apps" ? <PhoneApps key={phone.id} id={phone.id} ready={screenReady} /> :
-          <LogFeed rows={tab === "log" ? events : []} live={false}
-            running={tab === "log" ? `Current status: ${status.title}` : undefined} emptyMessage="No activity yet." />}
+        {tab === "danger" ? <DangerPanel phoneName={phone.id} /> : tab === "apps" ? <PhoneApps key={phone.id} id={phone.id} ready={screenReady} push={installPushOn(phone.runner_version, runnerEventsUrl(process.env.EMULY_BASE_URL))} /> :
+          <PhoneLog key={phone.id} phoneId={phone.id} rows={events} running={`Current status: ${status.title}`} />}
         </section>
         <HostSpecs rows={[["Screen", devicePreset(phone.device_preset)?.short ?? "Generic"], ...machineRows(phone.machine, phone.cores), ["Idle stop", idleLabel(phone.idle_timeout_min)]]} />
-        <PhoneLinks id={phone.id} running={phone.state === "running"} />
+        <PhoneLinks id={phone.id} running={phone.state === "running"} push={linksPushOn(phone.runner_version, runnerEventsUrl(process.env.EMULY_BASE_URL))} />
         <p className={s.fineprint}><a href="https://docs.github.com/en/codespaces/setting-your-user-preferences/setting-your-timeout-period-for-github-codespaces" target="_blank" rel="noreferrer">GitHub timeout settings</a></p>
       </div>
     </main>

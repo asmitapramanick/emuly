@@ -75,6 +75,12 @@ export function adbCommandLabel(args: string[]): string {
 
 const WM_SIZE = /^\s*(Physical|Override) size:\s*(\d+)x(\d+)\s*$/gm;
 
+/** `adb shell wm size 720x1280`, `wm size reset` (any argument) changes the display, so the stored size is stale. A bare `wm size` only reads. */
+export function setsDisplaySize(args: string[]): boolean {
+  const tokens = args.flatMap(arg => arg.trim().split(/\s+/)).filter(Boolean);
+  return tokens.length > 3 && tokens[0] === "shell" && tokens[1] === "wm" && tokens[2] === "size";
+}
+
 /**
  * Parses `adb shell wm size` into the real display size. An override (density or
  * resolution testing) wins over the physical panel, since that is what adb taps

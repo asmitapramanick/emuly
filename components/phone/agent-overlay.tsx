@@ -4,7 +4,7 @@ import s from "@/components/phone/phone-screen.module.css";
 import type { AgentAction } from "@/lib/phone/agent-action";
 
 type Display = { width: number; height: number };
-type Feed = { display: Display | null; actions: { id: number; at: string; action: AgentAction; note?: string }[] };
+type Feed = { phoneId: string; display: Display | null; actions: { id: number; at: string; action: AgentAction; note?: string }[] };
 type Mark = { key: number; action: AgentAction; note?: string; display: Display | null };
 type Size = { w: number; h: number };
 
@@ -60,49 +60,35 @@ export function AgentOverlay({ id, live, delayMs, onActivity }: {
     };
   }, []);
 
+  // The highest action id shown. Ids only grow, so a repeat after a reconnect is skipped.
+  const shown = useRef(0);
+
+  // Actions come in the /app/events stream; PhoneRefresh sends them as `emuly:actions`.
   useEffect(() => {
     if (!live) return;
-    let source: EventSource | undefined;
 
     const schedule = (fn: () => void, ms: number) => {
       const timer = setTimeout(() => { timers.current.delete(timer); fn(); }, ms);
       timers.current.add(timer);
     };
 
-    const open = () => {
-      if (source || document.visibilityState !== "visible") return;
-      source = new EventSource(`/app/phones/${encodeURIComponent(id)}/actions`);
-      source.onmessage = event => {
-        let feed: Feed;
-        try { feed = JSON.parse(event.data) as Feed; } catch { return; }
-        if (!feed || !Array.isArray(feed.actions)) return;
-        for (const item of feed.actions) {
-          schedule(() => {
-            activity.current?.(Date.now());
-            const mark: Mark = { key: nextKey.current++, action: item.action, note: typeof item.note === "string" ? item.note : undefined, display: feed.display };
-            setMarks(current => [...current, mark]);
-            schedule(() => setMarks(current => current.filter(entry => entry.key !== mark.key)), 1500);
-          }, Number.isFinite(delay.current) ? Math.max(0, delay.current) : 0);
-        }
-      };
+    const onActions = (event: Event) => {
+      const feed = (event as CustomEvent<Feed | undefined>).detail;
+      if (!feed || feed.phoneId !== id || !Array.isArray(feed.actions)) return;
+      for (const item of feed.actions) {
+        if (item.id <= shown.current) continue;
+        shown.current = item.id;
+        schedule(() => {
+          activity.current?.(Date.now());
+          const mark: Mark = { key: nextKey.current++, action: item.action, note: typeof item.note === "string" ? item.note : undefined, display: feed.display };
+          setMarks(current => [...current, mark]);
+          schedule(() => setMarks(current => current.filter(entry => entry.key !== mark.key)), 1500);
+        }, Number.isFinite(delay.current) ? Math.max(0, delay.current) : 0);
+      }
     };
 
-    const close = () => {
-      source?.close();
-      source = undefined;
-    };
-
-    const visibility = () => {
-      if (document.visibilityState === "visible") open();
-      else close();
-    };
-
-    open();
-    document.addEventListener("visibilitychange", visibility);
-    return () => {
-      close();
-      document.removeEventListener("visibilitychange", visibility);
-    };
+    window.addEventListener("emuly:actions", onActions);
+    return () => window.removeEventListener("emuly:actions", onActions);
   }, [id, live]);
 
   // Chips never stack: only the newest non-finger mark renders.

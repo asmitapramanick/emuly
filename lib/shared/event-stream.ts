@@ -7,6 +7,8 @@ export type EventStreamOptions = {
   quietIntervalMs?: number;
   /** How long after the last change the stream stays active. */
   quietAfterMs?: number;
+  /** Changes the wait the rules above chose, for example to read faster while an agent acts. */
+  delay?: (defaultMs: number) => number;
 };
 
 /**
@@ -40,7 +42,8 @@ export function eventStream(request: Request, read: () => Promise<unknown | unde
             controller.enqueue(encoder.encode(`data: ${next}\n\n`)); previous = next;
           }
           else controller.enqueue(encoder.encode(": heartbeat\n\n"));
-          const delay = nextReadDelay(lastChangeAt, Date.now(), options);
+          const base = nextReadDelay(lastChangeAt, Date.now(), options);
+          const delay = options.delay ? options.delay(base) : base;
           await new Promise<void>(resolve => {
             const done = () => { clearTimeout(timer); signal.removeEventListener("abort", done); resolve(); };
             const timer = setTimeout(done, delay);

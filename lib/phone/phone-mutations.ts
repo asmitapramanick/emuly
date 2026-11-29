@@ -19,6 +19,7 @@ import { candidatePhoneName, PHONE_ID } from "../shared/phone-name.ts";
 import { createDiagnostics, measure, newDiagnosticId } from "../diagnostics/diagnostics.ts";
 import { createStateCounts, stateErrorOf, type StateReason } from "../diagnostics/state-usage.ts";
 import { publicAddress } from "../webhooks/webhook-security.ts";
+import { RUNNER_VERSION } from "../../phone/runner/contracts.mjs";
 
 type GitHub = ReturnType<typeof createGitHubClient>;
 type StoredPhone = {
@@ -232,7 +233,11 @@ export function createPhoneService({ database, github, clock = Date.now, maxPhon
           if (state === "failed") throw new Error("Phone setup failed.");
           return state;
         }, { attempt }));
-      } catch { status = "failed"; }
+      } catch {
+        // measure() already stored the error class as a failed setup_check step. The message is not
+        // logged: it can hold a token from the SSH output.
+        status = "failed";
+      }
       // Recheck the attempt and phone inside the transaction after the remote call.
       const committed = await transaction(database, async queries => {
         const current = (await queries.execute({ sql: `SELECT p.machine, p.last_started_at FROM phone_setup_attempts a JOIN phones p ON p.id = a.phone_id
@@ -256,8 +261,10 @@ export function createPhoneService({ database, github, clock = Date.now, maxPhon
           await queries.execute({ sql: "DELETE FROM phone_setup_attempts WHERE phone_id = ? AND attempt_id = ?", args: [id, attemptId] });
           // Mark Android as booting in the same write. A sync before the boot claim would read
           // running + idle as "needs setup" and set the phone back to booting.
-          await queries.execute({ sql: `UPDATE phones SET state = 'running', state_detail = NULL, android_state = 'booting', android_started_at = ?, android_error = NULL
-            WHERE user_id = ? AND id = ?`, args: [iso(), userId, id] });
+          // Setup says ready only when the runner is this server's version or newer, so record it now.
+          // The update loop records it only at a quiet time, and the Apps panel needs it for install push.
+          await queries.execute({ sql: `UPDATE phones SET state = 'running', state_detail = NULL, android_state = 'booting', android_started_at = ?, android_error = NULL,
+            runner_version = max(coalesce(runner_version, 0), ?) WHERE user_id = ? AND id = ?`, args: [iso(), RUNNER_VERSION, userId, id] });
           // Diagnostics (anonymous): booting to running is the cold-start time, measured from the start request.
           states.record({ from: "booting", to: "running", reason: "user", since: current.last_started_at as string | null });
           await event(userId, id, "step", "Phone runner ready", queries);
