@@ -128,18 +128,43 @@ Gaps:
 - An open tunnel needs `/proc/net/tcp`, so that state is given as a runner state, not a real listener.
 - The 1.5 s read tier (30 s to 5 min after an action) is checked only by the `phoneReadDelay` unit test.
 
+### 2.7 Part A follow-ups (next, before Part B)
+
+1. **Real listening tunnel on any OS.** Add a `listening` option to `createLinks` in
+   `phone/runner/links.mjs`. The default stays the `/proc/net/tcp` reader. `push.ts` passes a function
+   that checks real ports on the laptop, opens a real TCP server on a free port, and checks:
+   link waits → tunnel listens (open) → tunnel stops → pruned after `LINK_LOST_MS` (fake `now` in
+   `prune`). Raise `RUNNER_VERSION` to 45 in `runner.mjs`, `contracts.mjs` and `lib/phone/phone-setup.ts`.
+   Add a unit test for the option.
+2. **`--slow` flag.** Adds the 1.5 s read tier: an agent action, wait 31 s, then the heartbeat gaps
+   are about 1500 ms (not 400, not 4000). CI runs with `--slow`.
+3. **One run in a codespace** before the merge: install `sqld`, run `pnpm verify:push --slow` there,
+   so `turso dev` gives the network hop. Ask the user before a codespace starts (it costs hours).
+   Later the Linux CI job (Part E) does this on each push.
+
 ## 3. Part B: page checks in a browser (`pnpm verify:ui`)
 
-1. Start the production build on port 4321 against the local database of Part A.
-2. Use Playwright (a dev dependency; Chromium only) to sign in with a seeded test session cookie.
-3. Open `/app` and a phone page at 1280×800 and 375×812. Save screenshots to `.verify/ui/`.
-4. Drive the phone page with pushes from Part A. Check that the Apps and Links panels change with
-   no reload and with no page render (count the RSC requests).
-5. Check the install backstop: stop the pushes. After 60 s (fake time in the page) the panel asks
-   once. After 120 s it asks again.
-6. Fail on any console error.
+Reuse the start code of `scripts/verify/push.ts` (database, production build, seed, `VERCEL=1`,
+fresh test keys). Move it to `scripts/verify/world.ts` so both scripts share it. Use
+`scripts/verify/runner-sim.ts` for the pushes.
 
-Done when: it passes in under 90 s and the screenshots show each panel state.
+1. Start the production build on a free port against the local database of Part A.
+2. Playwright (dev dependency, Chromium only). Set the seeded session cookie `emuly_session`
+   (`EMULY_COOKIE_INSECURE=1`) on the context; no GitHub sign-in.
+3. Open `/app` and the phone page of the running phone at 1280×800 and 375×812. Save screenshots
+   to `.verify/ui/` (gitignored).
+4. Drive the page with real runner pushes: install stages (upload → succeeded, failed, cancelled)
+   and links states (wait, open, relay, laptop proxy, direct). Check that the Apps and Links panels
+   change with no reload and no page render: count the RSC (`?_rsc=`) requests; expect 0.
+5. An agent adb row: the Log tab shows it once; the action mark shows on the screen.
+6. Install backstop: stop the pushes. With Playwright's fake clock, after 60 s the panel asks once,
+   after 120 s again.
+7. A stopped phone: its install panel is empty; a push for it changes nothing.
+8. Fail on any console error and on any failed request except the expected 404s.
+9. Print one table (scenario, result, time), write `.verify/ui.jsonl`, add `"verify:ui"` to `package.json`.
+
+Done when: it passes in under 90 s on Windows and Linux, and the screenshots show each panel state.
+The phone video needs a runner, so the video area is not checked here (Part C checks it).
 
 ## 4. Part C: real phone check (`pnpm verify:phone`)
 
