@@ -115,7 +115,7 @@ This script works on Linux and macOS:
 file="$HOME/app.apk"
 opkey=$(cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen | tr '[:upper:]' '[:lower:]')
 total=$(wc -c < "$file" | tr -d ' ')
-op=$(curl -sS -X POST "$base/v1/phones/$id/app-installs" -H "$auth" -H "content-type: application/json" \
+op=$(curl -sS -X POST "$base/v1/phones/$id/app-installs" -H "$auth" -H "$skill" -H "content-type: application/json" \
   --data "{\"source\":\"upload\",\"key\":\"$opkey\",\"filename\":\"$(basename "$file")\",\"totalBytes\":$total}")
 opid=$(printf '%s' "$op" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
 offset=0
@@ -123,12 +123,12 @@ while [ "$offset" -lt "$total" ]; do
   chunk=$(mktemp)
   dd if="$file" of="$chunk" bs=4194304 skip=$((offset / 4194304)) count=1 2>/dev/null
   sha=$( (sha256sum "$chunk" 2>/dev/null || shasum -a 256 "$chunk") | cut -d' ' -f1)
-  curl -sS -X PUT "$base/v1/phones/$id/app-installs/$opid/content" -H "$auth" \
+  curl -sS -X PUT "$base/v1/phones/$id/app-installs/$opid/content" -H "$auth" -H "$skill" \
     -H "content-type: application/octet-stream" -H "x-upload-offset: $offset" -H "x-chunk-sha256: $sha" \
     --data-binary "@$chunk"
   offset=$((offset + $(wc -c < "$chunk" | tr -d ' ')))
   rm -f "$chunk"
 done
-curl -sS -X POST "$base/v1/phones/$id/app-installs/$opid/complete" -H "$auth"
-curl -sS -H "$auth" "$base/v1/phones/$id/app-installs/$opid"
+curl -sS -X POST "$base/v1/phones/$id/app-installs/$opid/complete" -H "$auth" -H "$skill"
+curl -sS -H "$auth" -H "$skill" "$base/v1/phones/$id/app-installs/$opid"
 ~~~

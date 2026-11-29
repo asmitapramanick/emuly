@@ -33,3 +33,30 @@ export function skillUpdate(request: Request | undefined, latest: string, baseUr
       + `${base}/.well-known/skills/${skill}/<file> into <your skills folder>/${skill}/. Keep the paths.`,
   };
 }
+
+/** Bodies larger than this pass through unchanged, so a big reply is never parsed again. */
+const BODY_LIMIT = 64 * 1024;
+
+/**
+ * Adds `skill_update` to any /v1 JSON object reply, success or error, when the caller sent an
+ * `X-Emuly-Skill` header that is not the latest. So an old skill hears about the update on its
+ * first call, not only on `GET /v1/phones`. A caller with no header (curl, the CLI, a script)
+ * gets nothing here: only the phone list tells them, as before. Status and headers stay the same.
+ */
+export async function withSkillUpdate(response: Response, request: Request, latest: string, baseUrl: string, skill: string): Promise<Response> {
+  if (!request.headers.get(SKILL_HEADER)?.trim()) return response;
+  if (!(response.headers.get("content-type") ?? "").includes("application/json") || !response.body) return response;
+  if (Number(response.headers.get("content-length") ?? 0) > BODY_LIMIT) return response;
+  const update = skillUpdate(request, latest, baseUrl, skill);
+  if (!update) return response;
+  let body: unknown;
+  try {
+    const text = await response.clone().text();
+    if (text.length > BODY_LIMIT) return response;
+    body = JSON.parse(text);
+  } catch { return response; }
+  if (!body || typeof body !== "object" || Array.isArray(body) || "skill_update" in body) return response;
+  const headers = new Headers(response.headers);
+  headers.delete("content-length");
+  return new Response(JSON.stringify({ ...body, skill_update: update }), { status: response.status, statusText: response.statusText, headers });
+}

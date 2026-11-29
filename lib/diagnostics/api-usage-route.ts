@@ -4,6 +4,8 @@ import { asyncDb } from "../data/async-db";
 import { createApiUsage, errorOf } from "./api-usage";
 import { withAgentHelp } from "../agent-help";
 import { env } from "../env";
+import { withSkillUpdate } from "../skill-update";
+import { SKILL_NAME, skillVersion } from "../agent-runbook";
 
 // One recorder per function instance. On Vercel, waitUntil keeps the instance alive for the flush
 // after the response is sent, so a request never waits for it.
@@ -18,7 +20,10 @@ export function withApiUsage<C>(route: (request: Request, context: C) => Respons
   // Every JSON error also gets agent help (lib/agent-help.ts): a fix, retry limits and the CLI install.
   const handler = async (request: Request, context: C) => {
     const response = await route(request, context);
-    try { return await withAgentHelp(response, request, env.baseUrl); } catch { return response; }
+    let helped = response;
+    try { helped = await withAgentHelp(response, request, env.baseUrl); } catch { /* keep the reply */ }
+    // An old skill that sends its version hears about the update on any /v1 call (lib/skill-update.ts).
+    try { return await withSkillUpdate(helped, request, skillVersion(), env.baseUrl, SKILL_NAME); } catch { return helped; }
   };
   return async (request: Request, context: C): Promise<Response> => {
     if (process.env.EMULY_DIAGNOSTICS !== "1") return handler(request, context);

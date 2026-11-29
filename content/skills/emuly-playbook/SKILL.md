@@ -85,9 +85,9 @@ Only when the task needs it:
 ## Updates and notices
 
 This skill is version `{{EMULY_SKILL_VERSION}}`. Send the header
-`X-Emuly-Skill: {{EMULY_SKILL_VERSION}}` with every `GET /v1/phones`
-(your machine file shows how). If the reply has a `skill_update`, `update` or
-`network_hint` field, or a call returns `runner_update_required`, read
+`X-Emuly-Skill: {{EMULY_SKILL_VERSION}}` with every `/v1` call
+(your machine file sets it up with the key). If any reply has a `skill_update` field,
+or `GET /v1/phones` has an `update` or `network_hint` field, or a call returns `runner_update_required`, read
 `references/notices.md`.
 
 ## When a call fails

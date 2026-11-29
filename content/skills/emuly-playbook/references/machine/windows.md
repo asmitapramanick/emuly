@@ -10,7 +10,7 @@ $base = [Environment]::GetEnvironmentVariable('EMULY_BASE_URL','User')
 if (-not $base) { $base = (Get-Content "$HOME\.config\emuly\base-url" -ErrorAction SilentlyContinue | Select-Object -First 1) }
 if (-not $base) { $base = "{{EMULY_BASE_URL}}" }
 $key = [Environment]::GetEnvironmentVariable('EMULY_KEY','User')
-$headers = @{ Authorization = "Bearer $key" }
+$headers = @{ Authorization = "Bearer $key"; "X-Emuly-Skill" = "{{EMULY_SKILL_VERSION}}" }
 ~~~
 
 ~~~bash
@@ -18,6 +18,7 @@ base=$(powershell.exe -NoProfile -Command "[Environment]::GetEnvironmentVariable
 base="${base:-$(head -n1 ~/.config/emuly/base-url 2>/dev/null | tr -d '\r')}"; base="${base:-{{EMULY_BASE_URL}}}"
 key=$(powershell.exe -NoProfile -Command "[Environment]::GetEnvironmentVariable('EMULY_KEY','User')" | tr -d '\r')
 auth="Authorization: Bearer $key"
+skill="X-Emuly-Skill: {{EMULY_SKILL_VERSION}}"
 ~~~
 
 Use PowerShell `Invoke-RestMethod`, or Git Bash with `curl.exe` (not the `curl` alias).
@@ -26,12 +27,12 @@ Optional installs come only from `winget`: `Genymobile.scrcpy` and `GitHub.cli` 
 ## List, start, create and stop
 
 ~~~powershell
-$phones = Invoke-RestMethod -Uri "$base/v1/phones" -Headers ($headers + @{ "X-Emuly-Skill" = "{{EMULY_SKILL_VERSION}}" })
+$phones = Invoke-RestMethod -Uri "$base/v1/phones" -Headers $headers
 $phones.phones | Format-Table id, name, state, android_state, idle_timeout_min, browser_url
 ~~~
 
 ~~~bash
-curl.exe -sS -H "$auth" -H "X-Emuly-Skill: {{EMULY_SKILL_VERSION}}" "$base/v1/phones"
+curl.exe -sS -H "$auth" -H "$skill" "$base/v1/phones"
 ~~~
 
 ~~~powershell
@@ -42,8 +43,8 @@ Invoke-RestMethod -Uri "$base/v1/phones/$id" -Headers $headers
 
 ~~~bash
 id="phone-quiet-falcon"
-curl.exe -sS -X POST "$base/v1/phones/$id/start" -H "$auth"
-curl.exe -sS -H "$auth" "$base/v1/phones/$id"
+curl.exe -sS -X POST "$base/v1/phones/$id/start" -H "$auth" -H "$skill"
+curl.exe -sS -H "$auth" -H "$skill" "$base/v1/phones/$id"
 ~~~
 
 ~~~powershell
@@ -53,7 +54,7 @@ Write-Output $phoneLink
 ~~~
 
 ~~~bash
-response=$(curl.exe -sS -X POST "$base/v1/phones" -H "$auth" -H "content-type: application/json" --data '{"idle_timeout_min":240}')
+response=$(curl.exe -sS -X POST "$base/v1/phones" -H "$auth" -H "$skill" -H "content-type: application/json" --data '{"idle_timeout_min":240}')
 id=$(printf '%s' "$response" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
 printf '%s\n' "$base/app/phones/$id"
 ~~~
@@ -63,7 +64,7 @@ Invoke-RestMethod -Method Post -Uri "$base/v1/phones/$id/stop" -Headers $headers
 ~~~
 
 ~~~bash
-curl.exe -sS -X POST "$base/v1/phones/$id/stop" -H "$auth"
+curl.exe -sS -X POST "$base/v1/phones/$id/stop" -H "$auth" -H "$skill"
 ~~~
 
 ## adb calls
@@ -77,7 +78,7 @@ function EmulyAdb([string]$json) { Invoke-RestMethod -Method Post -Uri "$base/v1
 Git Bash wrapper (define it once, then call it with a JSON array):
 
 ~~~bash
-emulyadb() { curl.exe -sS -X POST "$base/v1/phones/$id/adb" -H "$auth" -H "content-type: application/json" --data "{\"args\":$1}"; }
+emulyadb() { curl.exe -sS -X POST "$base/v1/phones/$id/adb" -H "$auth" -H "$skill" -H "content-type: application/json" --data "{\"args\":$1}"; }
 ~~~
 
 Call it with any argument array from `references/tasks/adb.md`:
@@ -97,7 +98,7 @@ Invoke-WebRequest -Method Post -Uri "$base/v1/phones/$id/adb" -Headers $headers 
 ~~~
 
 ~~~bash
-curl.exe -sS -X POST "$base/v1/phones/$id/adb" -H "$auth" -H "content-type: application/json" --data '{"args":["exec-out","screencap","-p"]}' -o screen.png
+curl.exe -sS -X POST "$base/v1/phones/$id/adb" -H "$auth" -H "$skill" -H "content-type: application/json" --data '{"args":["exec-out","screencap","-p"]}' -o screen.png
 ~~~
 
 ## Files, installs and downloads
@@ -119,7 +120,7 @@ Git Bash helper:
 emulyadbfile() {
   local json="$1"; shift
   local timeout="${EMULY_ADB_TIMEOUT:-30}"
-  local call=(-sS -X POST "$base/v1/phones/$id/adb" -H "$auth" -F "args=$json" -F "timeout_s=$timeout")
+  local call=(-sS -X POST "$base/v1/phones/$id/adb" -H "$auth" -H "$skill" -F "args=$json" -F "timeout_s=$timeout")
   local i=0
   for file in "$@"; do call+=(-F "file$i=@$file"); i=$((i + 1)); done
   curl.exe "${call[@]}"
@@ -162,8 +163,8 @@ curl.exe -sS -X POST "$base/v1/phones/$id/adb" -H "Authorization: Bearer $key" -
 ~~~
 
 ~~~bash
-curl.exe -sS -X POST "$base/v1/phones/$id/adb" -H "$auth" -F 'args=["pull","/sdcard/x.png"]' -o "/c/Users/me/x.png"
-curl.exe -sS -X POST "$base/v1/phones/$id/adb" -H "$auth" -F 'args=["bugreport"]' -F 'timeout_s=300' -o "/c/Users/me/bugreport.zip"
+curl.exe -sS -X POST "$base/v1/phones/$id/adb" -H "$auth" -H "$skill" -F 'args=["pull","/sdcard/x.png"]' -o "/c/Users/me/x.png"
+curl.exe -sS -X POST "$base/v1/phones/$id/adb" -H "$auth" -H "$skill" -F 'args=["bugreport"]' -F 'timeout_s=300' -o "/c/Users/me/bugreport.zip"
 ~~~
 
 ## Apps endpoint
@@ -178,9 +179,9 @@ Invoke-RestMethod -Uri "$base/v1/phones/$id/app-installs/<operation-id>" -Header
 
 ~~~bash
 uuid=$(powershell.exe -NoProfile -Command "[guid]::NewGuid().ToString()" | tr -d '\r')
-curl.exe -sS -X POST "$base/v1/phones/$id/app-installs" -H "$auth" -H "content-type: application/json" \
+curl.exe -sS -X POST "$base/v1/phones/$id/app-installs" -H "$auth" -H "$skill" -H "content-type: application/json" \
   --data "{\"source\":\"url\",\"key\":\"$uuid\",\"url\":\"https://example.com/app.apk\"}"
-curl.exe -sS -H "$auth" "$base/v1/phones/$id/app-installs/<operation-id>"
+curl.exe -sS -H "$auth" -H "$skill" "$base/v1/phones/$id/app-installs/<operation-id>"
 ~~~
 
 For a local file, create an `upload` operation, then send 4 MiB chunks with
@@ -194,7 +195,7 @@ until its `stage` is `succeeded`, `failed`, `cancelled` or `interrupted`.
 file="/c/Users/me/app.apk"
 key=$(powershell.exe -NoProfile -Command "[guid]::NewGuid().ToString()" | tr -d '\r')
 total=$(stat -c %s "$file")
-op=$(curl.exe -sS -X POST "$base/v1/phones/$id/app-installs" -H "$auth" -H "content-type: application/json" \
+op=$(curl.exe -sS -X POST "$base/v1/phones/$id/app-installs" -H "$auth" -H "$skill" -H "content-type: application/json" \
   --data "{\"source\":\"upload\",\"key\":\"$key\",\"filename\":\"$(basename "$file")\",\"totalBytes\":$total}")
 opid=$(printf '%s' "$op" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
 offset=0
@@ -202,14 +203,14 @@ while [ "$offset" -lt "$total" ]; do
   chunk=$(mktemp)
   dd if="$file" of="$chunk" bs=4194304 skip=$((offset / 4194304)) count=1 status=none
   sha=$(sha256sum "$chunk" | cut -d' ' -f1)
-  curl.exe -sS -X PUT "$base/v1/phones/$id/app-installs/$opid/content" -H "$auth" \
+  curl.exe -sS -X PUT "$base/v1/phones/$id/app-installs/$opid/content" -H "$auth" -H "$skill" \
     -H "content-type: application/octet-stream" -H "x-upload-offset: $offset" -H "x-chunk-sha256: $sha" \
     --data-binary "@$chunk"
   offset=$((offset + $(stat -c %s "$chunk")))
   rm -f "$chunk"
 done
-curl.exe -sS -X POST "$base/v1/phones/$id/app-installs/$opid/complete" -H "$auth"
-curl.exe -sS -H "$auth" "$base/v1/phones/$id/app-installs/$opid"
+curl.exe -sS -X POST "$base/v1/phones/$id/app-installs/$opid/complete" -H "$auth" -H "$skill"
+curl.exe -sS -H "$auth" -H "$skill" "$base/v1/phones/$id/app-installs/$opid"
 ~~~
 
 Open an installed app and read the inventory:
@@ -220,8 +221,8 @@ Invoke-RestMethod -Method Post -Uri "$base/v1/phones/$id/apps/open" -Headers $he
 ~~~
 
 ~~~bash
-curl.exe -sS -H "$auth" "$base/v1/phones/$id/apps"
-curl.exe -sS -X POST "$base/v1/phones/$id/apps/open" -H "$auth" -H "content-type: application/json" --data '{"packageId":"com.example.app"}'
+curl.exe -sS -H "$auth" -H "$skill" "$base/v1/phones/$id/apps"
+curl.exe -sS -X POST "$base/v1/phones/$id/apps/open" -H "$auth" -H "$skill" -H "content-type: application/json" --data '{"packageId":"com.example.app"}'
 ~~~
 
 ## Usage
@@ -231,7 +232,7 @@ Invoke-RestMethod -Uri "$base/v1/usage" -Headers $headers
 ~~~
 
 ~~~bash
-curl.exe -sS -H "$auth" "$base/v1/usage"
+curl.exe -sS -H "$auth" -H "$skill" "$base/v1/usage"
 ~~~
 
 ## Delete a phone
@@ -257,21 +258,21 @@ try {
 ~~~
 
 ~~~bash
-deleted=$(curl.exe -sS -o /tmp/emuly-delete.json -w '%{http_code}' -X DELETE "$base/v1/phones/$id" -H "$auth")
+deleted=$(curl.exe -sS -o /tmp/emuly-delete.json -w '%{http_code}' -X DELETE "$base/v1/phones/$id" -H "$auth" -H "$skill")
 if [ "$deleted" = "200" ]; then
   settings=$(sed -n 's/.*"settings_url":"\([^"]*\)".*/\1/p' /tmp/emuly-delete.json)
   printf 'I deleted %s. To require approval again, turn off '\''Let agents delete phones without asking'\'' at %s.\n' "$name" "$settings"
 else
   page=$(sed -n 's/.*"manage_url":"\([^"]*\)".*/\1/p' /tmp/emuly-delete.json)
   [ -z "$page" ] || printf 'The browser page is %s.\n' "$page"
-  status=$(curl.exe -sS -X POST "$base/v1/phones/$id/delete-requests" -H "$auth")
+  status=$(curl.exe -sS -X POST "$base/v1/phones/$id/delete-requests" -H "$auth" -H "$skill")
   request_id=$(printf '%s' "$status" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
   approve=$(printf '%s' "$status" | sed -n 's/.*"approve_url":"\([^"]*\)".*/\1/p')
   printf 'Approve this deletion: %s\n' "$approve"
   waited=0
   while [ "$waited" -lt 600 ]; do
     waited=$((waited + 25))
-    result=$(curl.exe -sS -m 40 -H "$auth" "$base/v1/phones/$id/delete-requests/$request_id?wait=25")
+    result=$(curl.exe -sS -m 40 -H "$auth" -H "$skill" "$base/v1/phones/$id/delete-requests/$request_id?wait=25")
     state=$(printf '%s' "$result" | sed -n 's/.*"status":"\([^"]*\)".*/\1/p')
     if [ "$state" = "done" ]; then printf 'I deleted %s.\n' "$name"; break; fi
     if [ "$state" = "denied" ]; then printf 'The user kept %s.\n' "$name"; break; fi
@@ -289,6 +290,6 @@ Invoke-RestMethod -Uri "$base/v1/webhooks" -Headers $headers
 ~~~
 
 ~~~bash
-curl.exe -sS -X POST "$base/v1/webhooks" -H "$auth" -H "content-type: application/json" --data '{"url":"https://example.com/emuly","events":"*"}'
-curl.exe -sS -H "$auth" "$base/v1/webhooks"
+curl.exe -sS -X POST "$base/v1/webhooks" -H "$auth" -H "$skill" -H "content-type: application/json" --data '{"url":"https://example.com/emuly","events":"*"}'
+curl.exe -sS -H "$auth" -H "$skill" "$base/v1/webhooks"
 ~~~

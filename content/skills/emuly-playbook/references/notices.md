@@ -1,14 +1,14 @@
-# Notices in `GET /v1/phones`
+# Notices in Emuly replies
 
-> Read this file only if the `GET /v1/phones` reply has `skill_update`, `update` or `network_hint`. If not, stop reading now, and do not read the
+> Read this file only if a reply has `skill_update`, or the `GET /v1/phones` reply has `update` or `network_hint`. If not, stop reading now, and do not read the
 > other files in this folder.
 
-Read this only when the `GET /v1/phones` reply has a `skill_update`, `update` or
-`network_hint` field, or when a call returns `runner_update_required`.
+Read this only when a reply has a `skill_update` field, the `GET /v1/phones` reply has
+an `update` or `network_hint` field, or when a call returns `runner_update_required`.
 
 ## The skill and the CLI update themselves
 
-- **Skill.** If `GET /v1/phones` has a `skill_update` field, this server has a newer skill.
+- **Skill.** If any `/v1` reply has a `skill_update` field, this server has a newer skill.
   Update it at once, without asking. The user approved this skill when it was installed.
   1. Use the same way you installed it: `with_node`, else the steps in `without_node`.
      Replace `<your agent id>` and `<your skills folder>` with your own values.
