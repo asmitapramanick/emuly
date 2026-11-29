@@ -11,6 +11,9 @@ export function dashboardEventReader(database: DatabaseQueries, session: Session
   let previousVersion: unknown;
   let previousInstallVersion: unknown;
   let snapshot: Snapshot | undefined;
+  /** The version the page sees. It moves only when the payload changed, so a counter bump
+      with the same data stays a heartbeat and never makes the page render again. */
+  let shownVersion = 0;
   return async () => {
     const authorized = (await database.execute({
       sql: `SELECT COALESCE(c.version, 0) AS version, COALESCE(c.install_version, 0) AS install_version FROM sessions s
@@ -27,11 +30,12 @@ export function dashboardEventReader(database: DatabaseQueries, session: Session
       versionChanged ? readSnapshot(database, session.userId) : Promise.resolve(snapshot!),
       readInstalls(database, session.userId),
     ]);
+    if (!snapshot || JSON.stringify(current) !== JSON.stringify(snapshot)) shownVersion = Number(authorized.version);
     // Keep the versions from before the reads so a concurrent write forces another snapshot.
     snapshot = current;
     previousVersion = authorized.version;
     previousInstallVersion = authorized.install_version;
-    return { version: Number(authorized.version), ...current, installs };
+    return { version: shownVersion, ...current, installs };
   };
 }
 

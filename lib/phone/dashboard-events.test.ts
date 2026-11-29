@@ -97,9 +97,9 @@ test("dashboard sends changes and skips payload reads for irrelevant writes", as
   }
   before = calls;
   await database.execute("DELETE FROM events WHERE id = 10");
-  // The message carries version, so a counter bump always sends a frame, even when the rest is the same.
-  assert.equal((await snapshot()).events[0].id, 11);
-  assert.equal(calls - before, 5);
+  // A counter bump with the same payload keeps the shown version, so the page gets a heartbeat and no render.
+  assert.equal(await frame(), ": heartbeat\n\n");
+  assert.equal(calls - before, 5, "a counter bump can leave the payload identical");
   await database.execute("DELETE FROM phones WHERE id = 'phone-aaaa'");
   const deleted = await snapshot();
   assert.deepEqual(deleted.phones, []);
