@@ -3,9 +3,9 @@
 // It reuses a running or stopped phone (it creates one only with --create) and NEVER deletes one.
 // Each step records pass/fail; the table goes to .verify/phone/result.md (times in IST).
 //
-// Usage: pnpm verify:phone --key-file <path> [--base https://emuly.xyz] [--phone <id>] [--apk <file>]
+// Usage: pnpm verify:phone [--key-file <path>] [--base https://emuly.xyz] [--phone <id>] [--apk <file>]
 //        [--create] [--keep-running] [--no-browser] [--only <text>]
-// The agent key is read from the file and sent only in the Authorization header. It is never printed.
+// The agent key is found as bin/emuly.mjs finds it (see findKey) and sent only in the Authorization header. It is never printed.
 // The Links and Apps panel checks open a real Chromium window with its own profile in
 // .verify/phone/profile; sign in there once, the script waits up to 5 min.
 // The runner version is read from GET /health in the codespace over `gh codespace ssh`.
@@ -14,6 +14,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { fileURLToPath } from "node:url";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import type { BrowserContext, Page } from "playwright";
 import { PORTS, RUNNER_VERSION } from "../../phone/runner/contracts.mjs";
 import { ROOT, sleep } from "./runner-sim.ts";
@@ -23,14 +25,12 @@ const OUT = new URL(".verify/phone/", ROOT);
 const argv = process.argv.slice(2);
 const flag = (name: string) => argv.includes(name);
 const option = (name: string) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
-const keyFile = option("--key-file");
-if (!keyFile) { console.error("Give the agent key file: pnpm verify:phone --key-file <path>"); process.exit(2); }
-const KEY = readFileSync(keyFile, "utf8").trim();
+const KEY = findKey();
 const BASE = (option("--base") ?? "https://emuly.xyz").replace(/\/$/, "");
 const only = option("--only") ?? "";
 const CHUNK = 4 * 1024 * 1024;
 // Small F-Droid apps. The current build is looked up at run time (F-Droid keeps only recent builds).
-const UPLOAD_PACKAGE = "org.fossify.calculator";
+const UPLOAD_PACKAGE = "org.fossify.math";
 const URL_PACKAGES = ["de.markusfisch.android.binaryeye", "org.fossify.notes"];
 const BIG_PACKAGE = "org.mozilla.fennec_fdroid"; // about 80 MB, so a cancel lands before it finishes
 const LINK_PORT = 38777;
@@ -59,7 +59,7 @@ async function main() {
       await sleep(15_000); // The home screen loads a little after android_state is ready.
       return `${id} (${phone.device_preset ?? "generic"})`;
     });
-    if (!id) throw new Error("no phone");
+    if (!results.at(-1)?.ok) throw new Error("the phone is not ready, so the other steps cannot run");
     await step(`runner: /health version is ${RUNNER_VERSION}`, async () => {
       codespace = (await api("GET", `/v1/phones/${id}/links`)).codespace_name;
       check(codespace, "no codespace_name");
@@ -93,7 +93,7 @@ async function main() {
     });
     if (!flag("--no-browser")) await step("browser: signed in on the phone page", async () => {
       const { chromium } = await import("playwright");
-      browser = await chromium.launchPersistentContext(fileURLToPath(new URL("profile", OUT)), { headless: false, viewport: { width: 1400, height: 900 } });
+      browser = await chromium.launchPersistentContext(fileURLToPath(new URL("profile", OUT)), { channel: "chrome", headless: false, viewport: { width: 1400, height: 900 } });
       const page = browser.pages()[0] ?? await browser.newPage();
       await page.goto(`${BASE}/app/phones/${id}`);
       if (!page.url().includes(`/app/phones/${id}`)) console.log(`Sign in to ${new URL(BASE).host} in the Chromium window. Waiting up to 5 min.`);
@@ -146,7 +146,7 @@ async function main() {
       return "all 3 listed";
     });
     await step(`link: emuly link ${LINK_PORT} opens; the phone reaches this computer`, async () => {
-      const server = createServer(socket => socket.end(`${LINK_REPLY}\n`)).listen(LINK_PORT, "127.0.0.1");
+      const server = createServer(socket => { socket.on("error", () => {}); socket.end(`${LINK_REPLY}\n`); }).listen(LINK_PORT, "127.0.0.1");
       servers.push(server);
       const cli = spawn(process.execPath, ["bin/emuly.mjs", "link", id, String(LINK_PORT)], {
         cwd: fileURLToPath(ROOT), env: { ...process.env, EMULY_KEY: KEY, EMULY_BASE_URL: BASE }, stdio: ["ignore", "pipe", "pipe"] });
@@ -185,6 +185,8 @@ async function main() {
       await waitFor(id, "stopped", 5 * 60_000);
       return "stopped";
     });
+  } catch (error) {
+    console.log(`STOP ${error instanceof Error ? error.message : error}`);
   } finally {
     for (const child of children) child.kill();
     for (const server of servers) server.close();
@@ -223,6 +225,21 @@ function report(id: string) {
 }
 
 // ---------------------------------------------------------------- API helpers
+
+/** The agent key, from the same places as bin/emuly.mjs: --key-file, EMULY_KEY, the Windows user variable, ~/.config/emuly/key. */
+function findKey() {
+  const file = option("--key-file");
+  if (file) return readFileSync(file, "utf8").trim();
+  if (process.env.EMULY_KEY?.trim()) return process.env.EMULY_KEY.trim();
+  if (process.platform === "win32") {
+    const out = spawnSync("reg", ["query", "HKCU\\Environment", "/v", "EMULY_KEY"], { encoding: "utf8" }).stdout ?? "";
+    const match = /EMULY_KEY\s+REG_\w+\s+(\S+)/.exec(out);
+    if (match) return match[1]!;
+  }
+  try { return readFileSync(join(homedir(), ".config", "emuly", "key"), "utf8").trim(); } catch {}
+  console.error("No agent key. Set EMULY_KEY, save it in ~/.config/emuly/key, or pass --key-file <path>.");
+  process.exit(2);
+}
 
 function call(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
   const json = body !== undefined && !(body instanceof Uint8Array);
