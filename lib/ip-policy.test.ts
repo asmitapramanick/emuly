@@ -31,3 +31,25 @@ test("an IPv6 form that carries a public IPv4 address is judged by that address 
   }
   assert.equal(lanBlocked("64:ff9b:1::808:808"), true);
 });
+
+const lanCases: [string, boolean][] = [
+  ["127.0.0.53", true], ["172.31.255.1", true], ["0.0.0.0", true], ["::ffff:169.254.169.254", true], ["64:ff9b::10.0.0.1", true],
+  ["64:ff9b:1::1", true], ["64:ff9b:0:0:0:0:7f00:1", true],
+  // Mapped IPv4 in hex and long forms: 127.0.0.1, 10.0.0.1 and 169.254.169.254.
+  ["::FFFF:7F00:0001", true], ["0:0:0:0:0:ffff:7f00:1", true], ["0000::ffff:127.0.0.1", true], ["::7f00:1", true],
+  ["::ffff:a00:1", true], ["::ffff:a9fe:a9fe", true],
+  ["140.82.112.4", false], ["172.32.0.1", false], ["100.128.0.1", false], ["2606:4700:4700::1111", false],
+  ["64:ff9b::681a:dcd", false], ["64:ff9b::1.1.1.1", false], ["::ffff:808:808", false], ["0:0:0:0:0:ffff:101:101", false],
+];
+
+test("lanBlocked: range edges, and mapped IPv4 in hex, long and NAT64 forms", () => {
+  for (const [address, expected] of lanCases) assert.equal(lanBlocked(address), expected, address);
+});
+
+const publicCases: [string, boolean][] = [
+  ["0.0.0.0", false], ["100.100.100.100", false], ["64:ff9b::7f00:1", false], ["2002:7f00:1::", false],
+];
+
+test("publicOnly: unspecified, CGNAT, and NAT64 or 6to4 forms of loopback are not public", () => {
+  for (const [address, expected] of publicCases) assert.equal(publicOnly(address), expected, address);
+});

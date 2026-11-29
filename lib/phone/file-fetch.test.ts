@@ -4,7 +4,7 @@ import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
-import { httpsUrl, publicAddress, safeDownload } from "../../phone/runner/safe-download.mjs";
+import { httpsUrl, safeDownload } from "../../phone/runner/safe-download.mjs";
 import { createFileFetches, fetchDest } from "../../phone/runner/file-fetch.mjs";
 
 const never = async () => { assert.fail("A blocked URL must not reach a socket or write bytes"); };
@@ -17,14 +17,6 @@ test("URL rules: HTTPS on 443 only, no credentials, no fragment, at most 4096 ch
     "file:///etc/passwd", "ftp://example.com/a", "data:text/plain,hi", `https://example.com/${"a".repeat(4100)}`, "not a url"])
     assert.throws(() => httpsUrl(url), (error: { code: string }) => error.code === "invalid_url", url);
   assert.equal(httpsUrl("https://example.com:443/a?b=c").hostname, "example.com");
-});
-
-test("Address rules: loopback, private, metadata, CGNAT, and IPv6 transition forms are not public", () => {
-  for (const address of ["127.0.0.1", "0.0.0.0", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1",
-    "100.100.100.100", "224.0.0.1", "::1", "::ffff:127.0.0.1", "::ffff:7f00:1", "fd00::1", "fe80::1", "64:ff9b::7f00:1",
-    "2002:7f00:1::", "2001:db8::1", "::"])
-    assert.equal(publicAddress(address), false, address);
-  for (const address of ["93.184.216.34", "8.8.8.8", "2606:4700::1111"]) assert.equal(publicAddress(address), true, address);
 });
 
 test("A blocked address fails before any socket: literal IPs, and DNS answers", async () => {

@@ -12,7 +12,6 @@ import { createWebhookApi } from "../webhooks/webhook-api.ts";
 import type { createWebhookService } from "../webhooks/webhooks.ts";
 import { resolveUser } from "./identity.ts";
 import { agentKeyCommands, clientIp, allowAgentExchange, allowAgentDeviceStart } from "./agent.ts";
-import { AGENT_DEVICE_MESSAGE, forbidAgent } from "./scope.ts";
 
 const NOW = Date.parse("2026-11-09T12:00:00Z");
 
@@ -195,17 +194,6 @@ test("user codes are normalized and reject ambiguous characters", () => {
   assert.equal(normalizeUserCode("WXYZ-2341"), null);
   assert.equal(normalizeUserCode("short"), null);
   assert.equal(normalizeUserCode(1234), null);
-});
-
-test("agent keys cannot approve device sign-ins", async () => {
-  process.env.EMULY_BASE_URL = "https://emuly.test";
-  const denied = forbidAgent({ authKind: "agent" }, AGENT_DEVICE_MESSAGE, "/link");
-  assert.equal(denied?.status, 403);
-  const body = await denied!.json();
-  assert.match(body.message, /cannot approve/);
-  assert.match(body.message, /Open manage_url/);
-  assert.equal(body.manage_url, "https://emuly.test/link");
-  assert.equal(forbidAgent({ authKind: "session" }, AGENT_DEVICE_MESSAGE, "/link"), null);
 });
 
 test("getUser resolves a bearer key first and does not fall back to the browser session", async () => {

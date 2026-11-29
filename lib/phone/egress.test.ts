@@ -5,7 +5,7 @@ import { createSocket } from "node:dgram";
 import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { blockedAddress, createEgress, egressSetting, parseHead } from "../../phone/runner/egress.mjs";
+import { createEgress, egressSetting, parseHead } from "../../phone/runner/egress.mjs";
 import { createDnsForwarder, queryOverLink, servfail, tcpFrame } from "../../phone/runner/egress-dns.mjs";
 
 const dir = () => mkdtempSync(join(tmpdir(), "egress-"));
@@ -77,19 +77,6 @@ test("parseHead reads CONNECT, IPv6 and the absolute http form", () => {
   assert.throws(() => parseHead(Buffer.from("GET /local HTTP/1.1\r\n\r\n")), /CONNECT/);
   assert.throws(() => parseHead(Buffer.from("CONNECT a:99999 HTTP/1.1\r\n\r\n")), /port/i);
   assert.throws(() => parseHead(Buffer.alloc(20_000, 65)), /too large/);
-});
-
-test("blockedAddress refuses private, loopback, link-local and mapped ranges", () => {
-  for (const ip of ["10.1.2.3", "127.0.0.53", "172.16.0.1", "172.31.255.1", "192.168.1.1", "169.254.169.254", "100.64.0.1",
-    "0.0.0.0", "224.0.0.1", "255.255.255.255", "::1", "::", "fe80::1", "fd00::1", "::ffff:10.0.0.1", "::ffff:169.254.169.254", "64:ff9b::a00:1", "64:ff9b::10.0.0.1", "64:ff9b:1::1", "not-an-ip",
-    // Mapped IPv4 in hex and long forms: 127.0.0.1, 10.0.0.1 and 169.254.169.254.
-    "::ffff:7f00:1", "::FFFF:7F00:0001", "0:0:0:0:0:ffff:7f00:1", "0000::ffff:127.0.0.1", "::7f00:1", "::ffff:a00:1", "::ffff:a9fe:a9fe",
-    "64:ff9b:0:0:0:0:7f00:1", "2001:db8::1"]) {
-    assert.equal(blockedAddress(ip), true, ip);
-  }
-  for (const ip of ["1.1.1.1", "140.82.112.4", "172.32.0.1", "100.128.0.1", "2606:4700:4700::1111", "::ffff:8.8.8.8", "64:ff9b::681a:dcd", "64:ff9b::1.1.1.1", "::ffff:808:808", "0:0:0:0:0:ffff:101:101"]) {
-    assert.equal(blockedAddress(ip), false, ip);
-  }
 });
 
 test("egressSetting checks the mode and the link port", () => {
