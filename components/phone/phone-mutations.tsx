@@ -136,12 +136,16 @@ function NewPhoneSkeleton() {
   </div>;
 }
 
-// TODO(audit 2026-11-26 item 17): `received` is set once per mount, so each reconnect (every 270 s and on
-// tab show) refreshes the page and every phone preview with no change, and the first snapshot after mount
-// is dropped. Send `user_changes.version` in each message and in the page render; refresh only when it differs.
-/** With `phoneId` the stream also carries that phone's agent actions, sent as `emuly:actions`.
-    `refresh={false}` keeps the stream for actions but never renders the page again. */
-export function PhoneRefresh({ phoneId, refresh: refreshPage = true }: { phoneId?: string; refresh?: boolean } = {}) {
+/** A tab hidden longer than this renders once on show: `/app` shows hours that are not in the version. */
+const STALE_AFTER_HIDE_MS = 5 * 60_000;
+/** A broken stream renders the page at most this often, so the page still moves without it. */
+const BROKEN_STREAM_MS = 30_000;
+
+/** The stream sends `version`, a key of the shown data (lib/phone/view-version.ts). The page renders
+    the same key, so the client renders again only on a real change, never on a reconnect.
+    With `phoneId` the stream also carries that phone's agent actions (`emuly:actions`) and new Log rows
+    (`emuly:log`). `refresh={false}` keeps the stream for those but never renders the page again. */
+export function PhoneRefresh({ phoneId, version, refresh: refreshPage = true }: { phoneId?: string; version?: number; refresh?: boolean } = {}) {
   const router = useRouter();
   useEffect(() => {
     let lastRefresh = -Infinity;
@@ -150,45 +154,62 @@ export function PhoneRefresh({ phoneId, refresh: refreshPage = true }: { phoneId
       lastRefresh = performance.now();
       router.refresh();
     };
+    const changed = () => {
+      if (!refreshPage) return;
+      refresh();
+      window.dispatchEvent(new Event("emuly:changed"));
+    };
     let stream: EventSource | undefined;
-    // Last seen version; installs change without it, so they alone never refresh the page.
-    let last: number | undefined;
-    let healthy = false;
+    // The page's own key, so a change between the render and the connect is seen. Installs change without it.
+    let last = version;
+    // When the stream failed with no data message since. Null while it is fine.
+    let brokenSince: number | null = null;
+    let hiddenAt: number | null = null;
     const connect = () => {
       stream?.close();
-      healthy = false;
       if (document.hidden) return;
       stream = new EventSource(phoneId ? `/app/events?phone=${encodeURIComponent(phoneId)}` : "/app/events");
       stream.onmessage = event => {
-        healthy = true;
+        brokenSince = null;
         let message: ReturnType<typeof parseDashboardMessage>;
         try { message = parseDashboardMessage(JSON.parse(event.data)); }
         catch {
           // An unknown message shape: refresh so nothing breaks in silence.
-          if (refreshPage) { refresh(); window.dispatchEvent(new Event("emuly:changed")); }
+          changed();
           return;
         }
-        if (phoneId) window.dispatchEvent(new CustomEvent("emuly:actions", { detail: { phoneId, actions: message.actions, display: message.display } }));
-        const changed = dashboardChanged(last, message.version);
+        if (phoneId) {
+          window.dispatchEvent(new CustomEvent("emuly:actions", { detail: { phoneId, actions: message.actions, display: message.display } }));
+          if (message.log.length) window.dispatchEvent(new CustomEvent("emuly:log", { detail: { phoneId, rows: message.log } }));
+        }
+        const isChange = dashboardChanged(last, message.version);
         last = message.version;
-        if (changed && refreshPage) { refresh(); window.dispatchEvent(new Event("emuly:changed")); }
+        if (isChange) changed();
         window.dispatchEvent(new CustomEvent("emuly:installs", { detail: message.installs }));
         window.dispatchEvent(new CustomEvent("emuly:links", { detail: message.links }));
       };
-      stream.onerror = () => { healthy = false; };
+      stream.onerror = () => { brokenSince ??= performance.now(); };
+    };
+    const onVisibility = () => {
+      // Keep the first hide time: a second hidden event must not shorten the hide.
+      if (document.hidden) { hiddenAt ??= performance.now(); connect(); return; }
+      const longHide = hiddenAt !== null && performance.now() - hiddenAt > STALE_AFTER_HIDE_MS;
+      hiddenAt = null;
+      connect();
+      // A short hide needs no render: the first message's version tells whether anything changed.
+      if (longHide) refresh();
     };
     connect();
-    const timer = setInterval(() => { if (!healthy) refresh(); }, 30_000);
-    document.addEventListener("visibilitychange", connect);
-    document.addEventListener("visibilitychange", refresh);
-    window.addEventListener("focus", refresh);
+    const timer = setInterval(() => {
+      if (brokenSince !== null && performance.now() - brokenSince >= BROKEN_STREAM_MS) refresh();
+    }, BROKEN_STREAM_MS);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       clearInterval(timer);
       stream?.close();
-      document.removeEventListener("visibilitychange", connect);
-      document.removeEventListener("visibilitychange", refresh);
-      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
+    // `version` is only the start value: a new render's key must not reopen the stream.
   }, [router, phoneId, refreshPage]);
   return null;
 }

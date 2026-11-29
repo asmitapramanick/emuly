@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { backstopDue, dashboardChanged, installForPanel, installPushOn, parseDashboardMessage } from "./install-view.ts";
+import { backstopDue, dashboardChanged, installForPanel, installPushOn, mergeLogRows, parseDashboardMessage } from "./install-view.ts";
 import type { AppInstall } from "./phone-apps-contract.ts";
 
 const install = (id: string): AppInstall => ({ id, source: "upload", filename: "a.apk", stage: "installing", bytesReceived: 1, totalBytes: 2, canCancel: false });
@@ -16,7 +16,7 @@ test("install push needs runner 42 and an events URL", () => {
 
 test("dashboard message drops a bad install and keeps a good one", () => {
   const result = parseDashboardMessage({ version: 3, phones: [], installs: { p1: install(idA), p2: { id: "bad" } } });
-  assert.deepEqual(result, { version: 3, installs: { p1: install(idA) }, links: {}, actions: [], display: null });
+  assert.deepEqual(result, { version: 3, installs: { p1: install(idA) }, links: {}, actions: [], display: null, log: [] });
   assert.deepEqual(parseDashboardMessage({ version: 1 }).installs, {});
   assert.throws(() => parseDashboardMessage({ installs: {} }));
 });
@@ -54,4 +54,18 @@ test("backstop runs only for an unfinished install after 60 s", () => {
   assert.equal(backstopDue(0, 120_000, "succeeded"), false);
   assert.equal(backstopDue(0, 59_999, "installing"), false);
   assert.equal(backstopDue(0, 60_000, "installing"), true);
+});
+
+test("dashboard message keeps good log rows and drops bad ones", () => {
+  const row = { id: 7, time: "10:00:00 UTC", at: "2026-11-08T10:00:00Z", ok: true, error: false, parts: [{ type: "text", value: "Started" }] };
+  const result = parseDashboardMessage({ version: 1, log: [row, { ...row, id: "8" }, { ...row, id: 9, parts: [{ type: "bold", value: "x" }] }, null] });
+  assert.deepEqual(result.log, [row]);
+  assert.deepEqual(parseDashboardMessage({ version: 1, log: "nope" }).log, []);
+});
+
+test("new log rows go on top, each id once, at most the limit", () => {
+  const row = (id: number) => ({ id, time: "t", parts: [] });
+  const current = [row(2), row(1)];
+  assert.deepEqual(mergeLogRows(current, [row(4), row(3), row(2)], 3).map(item => item.id), [4, 3, 2]);
+  assert.equal(mergeLogRows(current, [row(2)]), current, "nothing new keeps the same array");
 });

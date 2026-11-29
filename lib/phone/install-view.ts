@@ -1,6 +1,7 @@
 import { installFinished, type AppInstall, type AppInstallStage } from "./phone-apps-contract.ts";
 import { parseAppInstall } from "./phone-response.ts";
 import { parseLinksMap, type LinksSummary } from "./links-state.ts";
+import type { LogRow } from "@/components/ui/log-feed";
 import { asAgentActionEvent, asDisplay, type AgentActionEvent, type Display } from "./agent-actions-feed.ts";
 
 /** First runner that pushes install state. A literal, so the check does not follow RUNNER_VERSION. */
@@ -16,9 +17,10 @@ export function installPushOn(runnerVersion: number | null | undefined, eventsUr
 /** Reads one /app/events message. Throws when `version` is missing, so the caller refreshes. */
 export function parseDashboardMessage(value: unknown): {
   version: number; installs: Record<string, AppInstall>; links: Record<string, LinksSummary>; actions: AgentActionEvent[]; display: Display | null;
+  log: LogRow[];
 } {
   if (!value || typeof value !== "object") throw new Error("Bad dashboard message.");
-  const { version, installs, links, actions, display } = value as { version?: unknown; installs?: unknown; links?: unknown; actions?: unknown; display?: unknown };
+  const { version, installs, links, actions, display, log } = value as { version?: unknown; installs?: unknown; links?: unknown; actions?: unknown; display?: unknown; log?: unknown };
   if (typeof version !== "number" || !Number.isFinite(version)) throw new Error("Bad dashboard version.");
   const result: Record<string, AppInstall> = {};
   if (installs && typeof installs === "object") {
@@ -29,7 +31,32 @@ export function parseDashboardMessage(value: unknown): {
   }
   // Agent actions come only with ?phone=. A bad one is dropped and never hides installs or links.
   const parsedActions = Array.isArray(actions) ? actions.flatMap(item => { const action = asAgentActionEvent(item); return action ? [action] : []; }) : [];
-  return { version, installs: result, links: parseLinksMap(links), actions: parsedActions, display: asDisplay(display) };
+  // Log rows come only with ?phone=, like actions. A bad row is dropped.
+  const parsedLog = Array.isArray(log) ? log.flatMap(item => { const row = asLogRow(item); return row ? [row] : []; }) : [];
+  return { version, installs: result, links: parseLinksMap(links), actions: parsedActions, display: asDisplay(display), log: parsedLog };
+}
+
+/** A streamed Log row. It needs an id, because the Log tab drops a row it already shows by id. */
+export function asLogRow(value: unknown): LogRow | null {
+  if (value === null || typeof value !== "object") return null;
+  const { id, time, at, ok, error, parts, agent, detail } = value as Record<string, unknown>;
+  if (typeof id !== "number" || !Number.isFinite(id) || typeof time !== "string" || !Array.isArray(parts)) return null;
+  const goodParts = parts.every(part => part !== null && typeof part === "object"
+    && ((part as { type?: unknown }).type === "text" || (part as { type?: unknown }).type === "code")
+    && typeof (part as { value?: unknown }).value === "string");
+  if (!goodParts) return null;
+  return { id, time, parts: parts as LogRow["parts"],
+    ...(typeof at === "string" ? { at } : {}), ...(typeof ok === "boolean" ? { ok } : {}),
+    ...(typeof error === "boolean" ? { error } : {}), ...(typeof agent === "boolean" ? { agent } : {}),
+    ...(typeof detail === "string" ? { detail } : {}) };
+}
+
+/** New rows on top, each id once, at most `limit` rows. Rows without an id are server rows and stay. */
+export function mergeLogRows(current: readonly LogRow[], incoming: readonly LogRow[], limit = 50): readonly LogRow[] {
+  const seen = new Set(current.flatMap(row => row.id === undefined ? [] : [row.id]));
+  const fresh = incoming.filter(row => row.id === undefined || !seen.has(row.id));
+  // The same array when nothing is new, so React keeps the render.
+  return fresh.length ? [...fresh, ...current].slice(0, limit) : current;
 }
 
 /** The first message only sets the baseline; the page already shows that data. */

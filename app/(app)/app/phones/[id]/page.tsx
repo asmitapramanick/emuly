@@ -18,7 +18,8 @@ import { PhoneScreen, AndroidElapsed } from "@/components/phone/phone-screen";
 import s from "../../../../../components/console.module.css";
 import { Topbar, Avatar } from "@/components/shell/topbar";
 import { Tabs, type Tab } from "@/components/ui/tabs";
-import { LogFeed } from "@/components/ui/log-feed";
+import { PhoneLog } from "@/components/phone/phone-log";
+import { viewVersion } from "../../../../../lib/phone/view-version";
 import { DangerPanel } from "@/components/phone/danger-panel";
 import { Pill } from "@/components/ui/pill";
 import { streamQuality } from "../../../../../lib/shared/display-settings";
@@ -93,7 +94,7 @@ async function StoredPhone({ phone, user, search }: {
     </Topbar>
     <main className={`${s.detail} ${screenReady ? s.detailLive : ""} ${screenReady && isWide(phone.device_preset) ? s.detailWide : ""}`} id="main-content" tabIndex={-1}>
       {/* Always open: the stream carries agent actions. A sync error only turns the page refresh off. */}
-      <PhoneRefresh phoneId={phone.id} refresh={!syncError || syncError.kind === "other"} />
+      <PhoneRefresh phoneId={phone.id} version={viewVersion(phones, syncError)} refresh={!syncError || syncError.kind === "other"} />
         <h1 className={s.srOnly}>Phone details</h1>
       <section className={`${s.stage} ${s.disconnected} ${screenReady ? s.liveStage : ""}`} aria-label="Phone screen">
         {screenReady &&
@@ -119,8 +120,7 @@ async function StoredPhone({ phone, user, search }: {
         <Tabs active={tab} phoneId={phone.id} />
         <section role="tabpanel" className={s.tabPanel} id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} tabIndex={0}>
         {tab === "danger" ? <DangerPanel phoneName={phone.id} /> : tab === "apps" ? <PhoneApps key={phone.id} id={phone.id} ready={screenReady} push={installPushOn(phone.runner_version, runnerEventsUrl(process.env.EMULY_BASE_URL))} /> :
-          <LogFeed rows={tab === "log" ? events : []} live={false}
-            running={tab === "log" ? `Current status: ${status.title}` : undefined} emptyMessage="No activity yet." />}
+          <PhoneLog key={phone.id} phoneId={phone.id} rows={events} running={`Current status: ${status.title}`} />}
         </section>
         <HostSpecs rows={[["Screen", devicePreset(phone.device_preset)?.short ?? "Generic"], ...machineRows(phone.machine, phone.cores), ["Idle stop", idleLabel(phone.idle_timeout_min)]]} />
         <PhoneLinks id={phone.id} running={phone.state === "running"} push={linksPushOn(phone.runner_version, runnerEventsUrl(process.env.EMULY_BASE_URL))} />

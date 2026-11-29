@@ -5,7 +5,9 @@ import type { AppInstall } from "./phone-apps-contract.ts";
 import type { LinksSummary } from "./links-state.ts";
 import { listPhones } from "./phones.ts";
 import { readSyncError } from "./sync-gate.ts";
-import { latestPhoneEventId, parseDisplaySize, readPhoneActions, type AgentActionEvent, type Display } from "./agent-actions-feed.ts";
+import { latestPhoneEventId, parseDisplaySize, readPhoneActions, readPhoneLog, type AgentActionEvent, type Display } from "./agent-actions-feed.ts";
+import type { LogRow } from "@/components/ui/log-feed";
+import { viewVersion } from "./view-version.ts";
 
 type Snapshot = Awaited<ReturnType<typeof readSnapshot>>;
 
@@ -39,9 +41,9 @@ export function dashboardEventReader(database: DatabaseQueries, session: Session
   let display: Display | null = null;
   let displayTriedAt = -Infinity;
   let lastActionAt = -Infinity;
-  /** The version the page sees. It moves only when the payload changed, so a counter bump
-      with the same data stays a heartbeat and never makes the page render again. */
-  let shownVersion = 0;
+  /** Log cursor, seeded with the action cursor. It runs apart because it reads every kind of row. */
+  let logCursor: number | undefined;
+  let moreLog = false;
   const read = async () => {
     const authorized = (await database.execute({
       sql: `SELECT COALESCE(c.version, 0) AS version, COALESCE(c.install_version, 0) AS install_version FROM sessions s
@@ -54,28 +56,36 @@ export function dashboardEventReader(database: DatabaseQueries, session: Session
     const pushChanged = versionChanged || authorized.install_version !== previousInstallVersion;
     // Each adb row raises the version, so a quiet tab reads no actions.
     const actionsDue = phone !== undefined && cursor !== undefined && (versionChanged || moreActions);
-    if (!pushChanged && !actionsDue) return HEARTBEAT;
+    const logDue = phone !== undefined && logCursor !== undefined && (versionChanged || moreLog);
+    if (!pushChanged && !actionsDue && !logDue) return HEARTBEAT;
 
     // An install push changes only install_version, so the costly phone reads are reused.
     // A links push changes it the same way. The reads run at once, so they add no wait.
-    const [current, nextInstalls, nextLinks, seed, batch] = await Promise.all([
+    const [current, nextInstalls, nextLinks, seed, batch, logBatch] = await Promise.all([
       versionChanged ? readSnapshot(database, session.userId) : Promise.resolve(snapshot!),
       pushChanged ? readInstalls(database, session.userId) : Promise.resolve(installs),
       pushChanged ? readLinks(database, session.userId) : Promise.resolve(links),
       phone && cursor === undefined ? latestPhoneEventId(database, session.userId, phone.phoneId) : Promise.resolve(undefined),
       actionsDue ? readPhoneActions(database, session.userId, phone.phoneId, cursor!) : Promise.resolve(undefined),
+      logDue ? readPhoneLog(database, session.userId, phone.phoneId, logCursor!) : Promise.resolve(undefined),
     ]);
-    if (!snapshot || JSON.stringify(current) !== JSON.stringify(snapshot)) shownVersion = Number(authorized.version);
     // Keep the versions from before the reads so a concurrent write forces another snapshot.
     snapshot = current;
     installs = nextInstalls;
     links = nextLinks;
     previousVersion = authorized.version;
     previousInstallVersion = authorized.install_version;
-    const message = { version: shownVersion, ...current, installs, links };
+    // The page renders the same key from the same data, so a reconnect with no change never renders.
+    const message = { version: viewVersion(current.phones, current.syncError), ...current, installs, links };
     if (!phone) return message;
 
-    if (seed !== undefined) cursor = seed;
+    if (seed !== undefined) cursor = logCursor = seed;
+    let log: LogRow[] = [];
+    if (logBatch) {
+      logCursor = logBatch.last;
+      moreLog = logBatch.full;
+      log = logBatch.log;
+    }
     let actions: AgentActionEvent[] = [];
     if (batch) {
       cursor = batch.last;
@@ -85,7 +95,7 @@ export function dashboardEventReader(database: DatabaseQueries, session: Session
       if (actions.length) lastActionAt = now();
       if (!display && actions.some(item => item.action.type === "tap" || item.action.type === "swipe")) display = await fillDisplay(phone);
     }
-    return { ...message, actions, display };
+    return { ...message, actions, display, log };
   };
 
   /** Reads the size from the runner once and stores it, so later streams need no runner call. */
@@ -116,12 +126,8 @@ export function dashboardEventReader(database: DatabaseQueries, session: Session
 }
 
 async function readSnapshot(database: DatabaseQueries, userId: number) {
-  const [phones, events, syncError] = await Promise.all([
-    listPhones(userId, database),
-    database.execute({ sql: "SELECT max(id) AS id FROM events WHERE user_id = ?", args: [userId] }),
-    readSyncError(database, userId),
-  ]);
-  return { phones, events: events.rows, syncError };
+  const [phones, syncError] = await Promise.all([listPhones(userId, database), readSyncError(database, userId)]);
+  return { phones, syncError };
 }
 
 /** The latest install of each phone. The runner pushed it and the server checked it before storing. */

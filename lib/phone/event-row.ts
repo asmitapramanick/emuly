@@ -2,7 +2,7 @@ import type { LogRow } from "@/components/ui/log-feed";
 import { shortMessage } from "../shared/short-message.ts";
 import { phoneEventMessage } from "./phone-status.ts";
 
-export type StoredEvent = { ts: string; kind: string; message: string; meta: string | null };
+export type StoredEvent = { id?: number; ts: string; kind: string; message: string; meta: string | null };
 
 type Meta = { agent_key_id?: unknown; action?: unknown; note?: unknown; command?: unknown };
 
@@ -47,7 +47,7 @@ function actionLabel(action: unknown): string | null {
  * The stored command is already trimmed (adb keeps 3 args), so typed text and file contents never show.
  */
 export function eventRow(event: StoredEvent): LogRow {
-  const base = { time: `${event.ts.slice(11, 19)} UTC`, at: event.ts, ok: event.kind === "step", error: event.kind === "error" };
+  const base = { ...(event.id === undefined ? {} : { id: Number(event.id) }), time: `${event.ts.slice(11, 19)} UTC`, at: event.ts, ok: event.kind === "step", error: event.kind === "error" };
   const meta = parseMeta(event.meta);
   const agent = typeof meta.agent_key_id === "number";
   const note = typeof meta.note === "string" && meta.note ? meta.note : null;

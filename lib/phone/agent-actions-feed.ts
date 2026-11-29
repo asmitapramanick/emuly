@@ -1,5 +1,7 @@
 import type { DatabaseQueries } from "../data/async-database.ts";
 import type { AgentAction } from "./agent-action.ts";
+import type { LogRow } from "@/components/ui/log-feed";
+import { eventRow, type StoredEvent } from "./event-row.ts";
 
 export type AgentActionEvent = { id: number; at: string; action: AgentAction; note?: string };
 
@@ -89,6 +91,24 @@ export async function readPhoneActions(database: DatabaseQueries, userId: number
   });
   const last = found.length ? Number(found[found.length - 1]!.id) : afterId;
   return { actions, last, displaySize: rows[0]?.display_size ?? null, full: found.length === ACTION_BATCH };
+}
+
+/** Log rows read in one query, the same as the Log tab holds. */
+export const LOG_BATCH = 50;
+
+/**
+ * Every new event of the phone after `afterId`, as Log tab rows, newest first like `phoneEvents`.
+ * `full` means more rows may wait for the next read.
+ */
+export async function readPhoneLog(database: DatabaseQueries, userId: number, phoneId: string, afterId: number) {
+  const rows = (await database.execute({
+    sql: `SELECT id, ts, kind, message, meta FROM events WHERE user_id = ? AND phone_id = ? AND id > ?
+      ORDER BY id LIMIT ${LOG_BATCH}`,
+    args: [userId, phoneId, afterId],
+  })).rows as unknown as StoredEvent[];
+  const last = rows.length ? Number(rows[rows.length - 1]!.id) : afterId;
+  const log: LogRow[] = rows.map(eventRow).reverse();
+  return { log, last, full: rows.length === LOG_BATCH };
 }
 
 /** Cursor seed for a new stream, so actions recorded before it started are not replayed. */

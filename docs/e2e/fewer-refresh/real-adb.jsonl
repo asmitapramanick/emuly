@@ -1,0 +1,12 @@
+{"sent":1795938711102,"done":1795938713020,"code":200,"args":["shell","input","keyevent","KEYCODE_HOME"]}
+{"sent":1795938715083,"done":1795938716218,"code":200,"args":["shell","input","tap","360","720"]}
+{"sent":1795938718277,"done":1795938719084,"code":200,"args":["shell","input","tap","200","400"]}
+{"sent":1795938721147,"done":1795938722368,"code":200,"args":["shell","input","tap","500","1000"]}
+{"sent":1795938724424,"done":1795938724981,"code":200,"args":["shell","input","tap","360","300"]}
+{"sent":1795938727027,"done":1795938727478,"code":200,"args":["shell","input","tap","100","1200"]}
+{"sent":1795938729541,"done":1795938730506,"code":200,"args":["shell","input","swipe","360","1200","360","400"]}
+{"sent":1795938732573,"done":1795938736546,"code":200,"args":["shell","input","keyevent","KEYCODE_BACK"]}
+{"sent":1795938738604,"done":1795938739112,"code":200,"args":["shell","input","keyevent","KEYCODE_HOME"]}
+{"sent":1795938741170,"done":1795938741668,"code":200,"args":["shell","input","tap","600","200"]}
+{"sent":1795938743738,"done":1795938744594,"code":200,"args":["shell","input","swipe","100","700","600","700"]}
+{"sent":1795938746647,"done":1795938747135,"code":200,"args":["shell","input","keyevent","KEYCODE_HOME"]}

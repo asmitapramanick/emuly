@@ -90,19 +90,15 @@ test("dashboard sends changes and skips payload reads for irrelevant writes", as
   await database.execute("UPDATE user_syncs SET error = NULL WHERE user_id = 1");
   assert.equal((await snapshot()).syncError, null);
 
-  for (const id of [10, 11]) {
-    await database.execute({ sql: "INSERT INTO events (id, phone_id, user_id, ts, kind, message) VALUES (?, 'phone-aaaa', 1, '2026-11-08', 'step', 'event')", args: [id] });
-    assert.equal((await snapshot()).events[0].id, id);
-  }
   before = calls;
-  await database.execute("DELETE FROM events WHERE id = 10");
-  // A counter bump with the same payload keeps the shown version, so the page gets a heartbeat and no render.
+  await database.execute("INSERT INTO events (id, phone_id, user_id, ts, kind, message) VALUES (10, 'phone-aaaa', 1, '2026-11-08', 'step', 'event')");
+  // An event raises the counter but leaves the payload identical, so the page gets a heartbeat and no render.
   assert.equal(await frame(), ": heartbeat\n\n");
-  assert.equal(calls - before, 6, "a counter bump can leave the payload identical");
+  assert.equal(calls - before, 5, "a counter bump can leave the payload identical");
   await database.execute("DELETE FROM phones WHERE id = 'phone-aaaa'");
   const deleted = await snapshot();
   assert.deepEqual(deleted.phones, []);
-  assert.equal(deleted.events[0].id, null);
+  assert.equal(deleted.events, undefined);
 
   await database.execute("DELETE FROM sessions WHERE id = 'test-session'");
   assert.equal(await frame(), undefined);
@@ -358,4 +354,44 @@ test("a links push sends links with the same version, only for this user's runni
   assert.equal(next.version, first.version, "the page does not render again");
   assert.deepEqual(next.links, { "phone-aaaa": summary }, "never another user's links");
   assert.equal(await read(), HEARTBEAT);
+});
+
+const step = (id: number, phone = "phone-aaaa", user = 1) => ({
+  sql: "INSERT INTO events (id, phone_id, user_id, ts, kind, message) VALUES (?, ?, ?, '2026-11-08T10:00:00Z', 'step', ?)",
+  args: [id, phone, user, `step ${id}`],
+});
+
+test("an agent adb row keeps the version and comes once as a log row of its own phone", async t => {
+  const database = await fixture(t);
+  await database.execute(createPhone);
+  await database.execute(createPhone.replaceAll("phone-aaaa", "phone-bbbb").replace("fixture-space", "other-space"));
+  await database.execute(step(1));
+  const { next, read } = phoneReader(database);
+  const first = await next();
+  assert.deepEqual(first.log, [], "rows from before the stream are never sent");
+
+  await database.execute(adb(2, tap));
+  await database.execute(step(3, "phone-bbbb"));
+  const second = await next();
+  assert.equal(second.version, first.version, "an adb row does not render the page");
+  assert.deepEqual(second.log.map(row => row.id), [2]);
+
+  await database.execute(step(4));
+  await database.execute(step(5));
+  assert.deepEqual((await next()).log.map(row => row.id), [5, 4], "newest first, each row once");
+  assert.equal(await read(), HEARTBEAT);
+});
+
+test("two streams over the same data send the same version", async t => {
+  const database = await fixture(t);
+  await database.execute(createPhone);
+  await database.execute("INSERT INTO user_syncs (user_id, next_at, error) VALUES (1, 0, '{\"kind\":\"other\",\"message\":\"m\"}')");
+  const a = await dashboardEventReader(database, session)();
+  const b = await phoneReader(database).next();
+  assert.ok(a && a !== HEARTBEAT);
+  assert.equal(a.version, b.version);
+  await database.execute("UPDATE phones SET state = 'running'");
+  const c = await dashboardEventReader(database, session)();
+  assert.ok(c && c !== HEARTBEAT);
+  assert.notEqual(c.version, a.version);
 });

@@ -17,6 +17,7 @@ import { redirect } from "next/navigation";
 import { KeyboardTools } from "@/components/shell/keyboard-tools";
 import { hoursWarning } from "../../../lib/shared/hours";
 import { retentionStatus } from "../../../lib/data/retention";
+import { viewVersion } from "../../../lib/phone/view-version";
 
 // A Stop server action may call the runner three times, up to 80 s each.
 export const maxDuration = 300;
@@ -62,7 +63,7 @@ async function Dashboard({ clock = Date.now }: { clock?: () => number }) {
       {cards.some(phone => phone.retention?.warning) && <p role="status" className={s.hoursBanner}>
         GitHub deletes some stopped phones in less than 2 days. Choose Keep it to reset their countdown.
       </p>}
-      {(!syncError || syncError.kind === "other") && <PhoneRefresh />}
+      {(!syncError || syncError.kind === "other") && <PhoneRefresh version={viewVersion(phones, syncError)} />}
       <KeyboardTools phones={phones.map(phone => ({ id: phone.id, name: phone.name }))} />
       <QuotaStrip usage={usage} defaultCores={defaultCores} />
 

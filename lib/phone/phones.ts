@@ -82,7 +82,7 @@ export function phoneCard(phone: Phone): PhoneRow {
 }
 
 export async function phoneEvents(userId: number, id: string): Promise<LogRow[]> {
-  const rows = (await asyncDb().execute({ sql: `SELECT ts, kind, message, meta FROM events WHERE user_id = ? AND phone_id = ?
+  const rows = (await asyncDb().execute({ sql: `SELECT id, ts, kind, message, meta FROM events WHERE user_id = ? AND phone_id = ?
     ORDER BY ts DESC, id DESC LIMIT 50`, args: [userId, id] })).rows as unknown as StoredEvent[];
   return rows.map(eventRow);
 }
