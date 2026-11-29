@@ -91,6 +91,14 @@ export function createPhoneAppsApi({ user, phone, runner, upgrade, sharedAdmissi
       if (!identity) bad(401, "Sign in again.");
       const stored = await phone(identity.id, id);
       if (!stored) bad(404, "Phone not found.");
+      const route = parts.join("/");
+      const known = appsRoute(request.method, route, Boolean(upgrade));
+      // Route first, state second: a wrong path must get its 404 even on a stopped phone. A
+      // phone_not_ready there would tell the agent to start a codespace for a call that cannot work.
+      if (!known) {
+        const body = unknownRouteBody(request.method, new URL(request.url).pathname);
+        return Response.json({ ...body, error: "not_found" }, { status: 404, headers });
+      }
       if (stored.state !== "running" || stored.android_state !== "ready") {
         // The next step depends on the state: a booting phone needs only a wait, not a start.
         const notReady = phoneNotReady(id, stored);
@@ -101,19 +109,10 @@ export function createPhoneAppsApi({ user, phone, runner, upgrade, sharedAdmissi
         // Origin, or any foreign Origin, is still rejected.
         if (crossOrigin(request, identity.authKind)) bad(403, "Forbidden.");
       }
-      const route = parts.join("/");
-      if (route === "apps/update" && request.method === "POST" && upgrade) {
-        return Response.json(parseRunnerUpdate(await upgrade(identity.id, id)), { headers });
+      if (known === "update") {
+        return Response.json(parseRunnerUpdate(await upgrade!(identity.id, id)), { headers });
       }
-      const resource = /^app-installs\/([0-9a-f-]{36})(?:\/(content|complete|cancel))?$/.exec(route);
-      const fetchJob = /^file-fetches\/([0-9a-f-]{36})(?:\/(cancel))?$/.exec(route);
-      const allowed = (request.method === "GET" && (["apps", "app-installs", "file-fetches"].includes(route) || (resource && !resource[2]) || (fetchJob && !fetchJob[2])))
-        || (request.method === "POST" && (["apps/open", "app-installs", "file-fetches"].includes(route) || (resource && ["complete", "cancel"].includes(resource[2])) || fetchJob?.[2] === "cancel"))
-        || (request.method === "PUT" && resource?.[2] === "content");
-      if (!allowed) {
-        const body = unknownRouteBody(request.method, new URL(request.url).pathname);
-        return Response.json({ ...body, error: "not_found" }, { status: 404, headers });
-      }
+      const { resource, fetchJob } = known;
       const options: AppsRequest = { method: request.method as AppsRequest["method"], signal: request.signal };
       const admissionId = `${identity.id}:${id}`;
       let admissionKey = await sharedAdmission?.current(identity.id, id);
@@ -218,4 +217,18 @@ export function createPhoneAppsApi({ user, phone, runner, upgrade, sharedAdmissi
       return apiError("connection_unavailable", "Phone connection unavailable. Refresh status before retrying.", 502, headers);
     } finally { if (transfer) global.__appTransfers = Math.max(0, (global.__appTransfers ?? 1) - 1); }
   };
+}
+
+/**
+ * Is `method route` one of this handler's routes? Pure, so the handler can answer a wrong path
+ * before it looks at the phone's state. "update" is the runner update; otherwise the matched ids.
+ */
+function appsRoute(method: string, route: string, canUpdate: boolean) {
+  if (route === "apps/update" && method === "POST" && canUpdate) return "update" as const;
+  const resource = /^app-installs\/([0-9a-f-]{36})(?:\/(content|complete|cancel))?$/.exec(route);
+  const fetchJob = /^file-fetches\/([0-9a-f-]{36})(?:\/(cancel))?$/.exec(route);
+  const allowed = (method === "GET" && (["apps", "app-installs", "file-fetches"].includes(route) || (resource && !resource[2]) || (fetchJob && !fetchJob[2])))
+    || (method === "POST" && (["apps/open", "app-installs", "file-fetches"].includes(route) || (resource && ["complete", "cancel"].includes(resource[2]!)) || fetchJob?.[2] === "cancel"))
+    || (method === "PUT" && resource?.[2] === "content");
+  return allowed ? { resource, fetchJob } : undefined;
 }

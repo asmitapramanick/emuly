@@ -16,6 +16,17 @@ test("Apps rejects unauthenticated, foreign-owner, stopped and cross-origin requ
     assert.equal(reached, false);
   }
 });
+test("a wrong path gets a 404 on a stopped phone too, never a phone_not_ready that says start", async () => {
+  // Seen live: POST /v1/phones/<id>/tap on a stopped phone told the agent to start a codespace.
+  const api = createPhoneAppsApi({ user: async () => ({ id: 1 }), phone: () => ({ state: "stopped", android_state: "idle" }),
+    runner: async () => Response.json({}) });
+  const wrong = await api(request("POST", "{}"), "one", ["tap"]);
+  assert.equal(wrong.status, 404);
+  assert.equal((await wrong.json()).error, "not_found");
+  const real = await api(request("GET"), "one", ["apps"]);
+  assert.equal(real.status, 409);
+  assert.equal((await real.json()).error, "phone_not_ready");
+});
 test("Apps rejects oversized streaming chunks even without Content-Length", async () => {
   let reached = false;
   const api = createPhoneAppsApi({ user: async () => ({ id: 8 }), phone: () => ({ state: "running", android_state: "ready" }),
