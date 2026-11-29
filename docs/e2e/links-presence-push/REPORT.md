@@ -5,7 +5,7 @@ Date: 29 Nov 2026, about 11:20 to 11:35 IST. Tester: Claude, on the laptop. Code
 ## 1. Setup
 
 - **Server:** the local dev server on `localhost:4321`, branch code, run with `EMULY_BASE_URL=https://localhost:4321` (push on) and `EMULY_MOCK=1` (poller off). `pnpm dev` created the new `phone_links_state` table in the local SQLite database.
-- **Runner:** `harness.ts.txt` runs the **real** runner modules on the laptop: `phone/runner/links-notifier.mjs` (with its real `linksSummary`) and `events.mjs`, wired as in `runner.mjs`. Only the links and egress state is fake: the harness gives it in the same shape as `GET /links` and `egressStatus()`. The events are signed with the real phone key from `.env.local`. The key is never logged.
+- **Runner:** `scripts/verify/links-cli.ts` (was `harness.ts.txt`) runs the **real** runner modules on the laptop: `phone/runner/links-notifier.mjs` (with its real `linksSummary`) and `events.mjs`, wired as in `runner.mjs`. Only the links and egress state is fake: the harness gives it in the same shape as `GET /links` and `egressStatus()`. The events are signed with the real phone key from `.env.local`. The key is never logged.
 - **Raw events:** for bodies that a real runner never sends (forged, bad, too large, out of order), the harness signs and posts them itself.
 - **Browser:** the built-in browser of the Claude app, signed in as the local test user (user 3), on test phones from `fixture.ts.txt`:
 
@@ -85,7 +85,7 @@ Notes (not bugs in this change):
 
 ## 6. Files
 
-- `harness.ts.txt`: the runner harness. It reads the token key from `.env.local` and never logs it.
+- `scripts/verify/links-cli.ts` (was `harness.ts.txt`): the runner harness. It reads the token key from `.env.local` and never logs it.
 - `fixture.ts.txt`: the test rows and the test session. `teardown` removes them.
 - `harness-log.jsonl`: every event from every run (233 lines).
 - `01-ports-open.jpg`: the panel after a push, `Port 8081 Open`, `Port 3000 Open`.

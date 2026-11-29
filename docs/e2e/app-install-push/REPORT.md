@@ -5,7 +5,7 @@ Date: 29 Nov 2026, about 10:15 to 10:30 IST. Tester: Claude, on the laptop.
 ## 1. Setup
 
 - **Server:** the local dev server on `localhost:4321`, branch code, run with `EMULY_BASE_URL=https://localhost:4321` (push on) and `EMULY_MOCK=1` (poller off). The local SQLite database got the new migration (version 34).
-- **Runner:** `harness.ts.txt` runs the **real** runner modules on the laptop: `phone/runner/apps.mjs`, `install-notifier.mjs` and `events.mjs`, wired as in `runner.mjs`. Only Android, adb and the APK tools are fake. The events are signed with the real phone key.
+- **Runner:** `scripts/verify/install-cli.ts` (was `harness.ts.txt`) runs the **real** runner modules on the laptop: `phone/runner/apps.mjs`, `install-notifier.mjs` and `events.mjs`, wired as in `runner.mjs`. Only Android, adb and the APK tools are fake. The events are signed with the real phone key.
 - **Raw events:** for bodies that a real runner never sends (forged, too large, out of order), the harness signs and posts them itself.
 - **Browser:** the built-in browser of the Claude app, signed in as the local test user (user 3), on test phones from `fixture.ts.txt`:
 
@@ -68,7 +68,7 @@ Each new SSE connection repeats the stored install in its first message. The pan
 
 ## 6. Files
 
-- `harness.ts.txt`: the runner harness. It reads the token key from `.env.local` and never logs it.
+- `scripts/verify/install-cli.ts` (was `harness.ts.txt`): the runner harness. It reads the token key from `.env.local` and never logs it.
 - `fixture.ts.txt`: the test rows. `teardown` removes them.
 - `harness-log.jsonl`: every event from every run.
 - `01` to `04`: screenshots.

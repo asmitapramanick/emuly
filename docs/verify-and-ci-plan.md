@@ -107,6 +107,27 @@ user and a test session in the local database only. It never connects to product
 - `pnpm verify:push` passes on Windows and Linux in under 60 s.
 - Each fixed bug of the PR #52 review has a scenario that failed before the fix.
 
+### 2.6 Status (29 Nov 2026)
+
+Done: `pnpm verify:push` (`scripts/verify/push.ts`) runs 22 scenarios. They all pass on Windows.
+The shared runner pieces are in `scripts/verify/runner-sim.ts`. The two old harnesses are now
+`scripts/verify/install-cli.ts` and `scripts/verify/links-cli.ts`. `lib/phone/hot-read-plans.test.ts` checks
+the query plans in `pnpm test`, and it fails when `events_user_phone_id` is dropped.
+
+Each server fix and runner fix of the PR #52 review was checked: with the code from before `7f3d9cc`,
+7 scenarios fail (throttle, lost done, read-failure log, same-millisecond order, stopped-phone install,
+byte limit, read delay).
+
+Gaps:
+- `sqld` has no Windows build. On Windows the server uses a local libSQL file, so there is no network
+  hop. Linux and CI use `turso dev`. The table prints which database ran.
+- The run takes about 90 s with the build (about 75 s of scenarios), not 60 s. The throttle and
+  read-delay scenarios wait on real 5 s and 4 s timers.
+- The server runs with `VERCEL=1`, as in production. Without it, `instrumentation.ts` asks GitHub about
+  each running phone each 60 s, and the fake token ends the test session.
+- An open tunnel needs `/proc/net/tcp`, so that state is given as a runner state, not a real listener.
+- The 1.5 s read tier (30 s to 5 min after an action) is checked only by the `phoneReadDelay` unit test.
+
 ## 3. Part B: page checks in a browser (`pnpm verify:ui`)
 
 1. Start the production build on port 4321 against the local database of Part A.
