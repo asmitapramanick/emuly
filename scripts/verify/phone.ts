@@ -4,7 +4,7 @@
 // Each step records pass/fail; the table goes to .verify/phone/result.md (times in IST).
 //
 // Usage: pnpm verify:phone [--key-file <path>] [--base https://emuly.xyz] [--phone <id>] [--apk <file>]
-//        [--gh-user <login>] [--create] [--keep-running] [--no-browser] [--only <text>]
+//        [--gh-user <login>] [--login (sign in once, then exit)] [--create] [--keep-running] [--no-browser] [--only <text>]
 // The agent key is found as bin/emuly.mjs finds it (see findKey) and sent only in the Authorization header. It is never printed.
 // The Links and Apps panel checks open a real Chromium window with its own profile in
 // .verify/phone/profile; sign in there once, the script waits up to 5 min.
@@ -49,6 +49,20 @@ async function main() {
   let id = option("--phone") ?? "";
   let codespace = "";
   try {
+    // Sign-in first, while the person is at the screen. The profile keeps it, so later runs skip it.
+    if (!flag("--no-browser")) await step("browser: signed in to the Emuly console", async () => {
+      const { chromium } = await import("playwright");
+      browser = await chromium.launchPersistentContext(fileURLToPath(new URL("profile", OUT)), { channel: "chrome", headless: false, viewport: { width: 1400, height: 900 } });
+      const tab = browser.pages()[0] ?? await browser.newPage();
+      await tab.goto(`${BASE}/app`);
+      if (new URL(tab.url()).pathname.startsWith("/login")) {
+        console.log(`WAITING: sign in to ${new URL(BASE).host} in the Chrome window (one time; the profile in .verify/phone/profile keeps it). Up to 5 min.`);
+        await tab.waitForURL(url => url.pathname.startsWith("/app"), { timeout: 5 * 60_000 });
+      }
+      return "signed in";
+    });
+    const page = browser?.pages()[0];
+    if (flag("--login")) return;
     await step("phone: reuse or start, wait for Android ready", async () => {
       id ||= await pickPhone();
       const phone = await api("GET", `/v1/phones/${id}`);
@@ -91,17 +105,11 @@ async function main() {
       writeFileSync(new URL("recording.mp4", OUT), mp4);
       return `${stopped.frames} frames, ${stopped.duration_ms} ms, first frame ${started.first_frame_ms} ms, ${mp4.length} bytes`;
     });
-    if (!flag("--no-browser")) await step("browser: signed in on the phone page", async () => {
-      const { chromium } = await import("playwright");
-      browser = await chromium.launchPersistentContext(fileURLToPath(new URL("profile", OUT)), { channel: "chrome", headless: false, viewport: { width: 1400, height: 900 } });
-      const page = browser.pages()[0] ?? await browser.newPage();
+    if (page) await step("browser: the phone page shows the running phone", async () => {
       await page.goto(`${BASE}/app/phones/${id}`);
-      if (!page.url().includes(`/app/phones/${id}`)) console.log(`Sign in to ${new URL(BASE).host} in the Chromium window. Waiting up to 5 min.`);
-      await page.waitForURL(url => url.pathname === `/app/phones/${id}`, { timeout: 5 * 60_000 });
       await page.getByText("running", { exact: true }).first().waitFor({ timeout: 30_000 });
       return page.url();
     });
-    const page = browser?.pages()[0];
     await step("apps: 1 APK upload in 4 MiB chunks, succeeded", async () => {
       const file = option("--apk") ?? await fetchApk(UPLOAD_PACKAGE);
       const operation = await uploadApk(id, file);
@@ -198,7 +206,7 @@ async function main() {
 // ---------------------------------------------------------------- steps and report
 
 async function step(name: string, work: () => Promise<string>) {
-  if (only && !name.includes(only) && !name.startsWith("phone: reuse")) return;
+  if (only && !name.includes(only) && !name.startsWith("phone: reuse") && !name.startsWith("browser: signed in")) return;
   const at = new Date();
   console.log(`... ${name}`);
   try {
