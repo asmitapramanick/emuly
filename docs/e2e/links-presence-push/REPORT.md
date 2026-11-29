@@ -90,3 +90,24 @@ Notes (not bugs in this change):
 - `harness-log.jsonl`: every event from every run (233 lines).
 - `01-ports-open.jpg`: the panel after a push, `Port 8081 Open`, `Port 3000 Open`.
 - `02-proxy-locked.jpg`: the panel after a push, `Internet Off until you turn it back on`.
+
+## Real phone (29 Nov 2026, 11:35 to 11:45 IST)
+
+**Setup:**
+- **Phone:** `phone-bright-fox` (ditipriya02), a real codespace. It booted with **runner 43**.
+- **Server:** the local dev server, with `EMULY_BASE_URL` set to a Tailscale Funnel URL and `EMULY_DIAGNOSTICS=1`. The Funnel was closed after the test, and the phone was stopped.
+- **Measure:** a page probe recorded each `emuly:links` push, each change in the panel text, and each request. The page stayed open for 7 min.
+
+| Check | Result |
+|---|---|
+| First push after boot | seq 1 (direct mode, no links) was stored in `phone_links_state` |
+| `POST /links` with a relay link and no tunnel | Panel showed "Port 8081 · Waiting" **1.75 s** later, including the Funnel round trip |
+| The runner removed the link by itself (no tunnel, about 128 s) | The panel hid the row when the push arrived (seq 3) |
+| `GET /links` and `GET /proxy` after the page opened | **0 in 7 min** (the old code makes 14 of each) |
+| Presence | Steps at 06:09:01 and 06:14:01 UTC, **exactly 5 min apart**, each with `presenceLeaseMs` 330000 |
+| `/timing` calls from 88 s to 420 s | **1** (the old code makes about 11) |
+| Viewing sessions | One session, still `running` while the page was open, so no false close |
+
+The other `/timing` calls came in bursts when the video connected or reconnected. They are `first_decoded`, `first_painted`, `direct_path` and `screenshot_fallback`, which are one-time milestones, not polls.
+
+**Limits:** during the run, someone also clicked in the page, which moved it to the Log tab. That did not change the request counts above. No before run on the same phone: the old cadence (2 calls each minute for each of `/links`, `/proxy` and `/timing`) comes from the old code and from the local runner 42 test (30.1 s gaps).
