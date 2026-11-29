@@ -4,7 +4,7 @@
 // Each step records pass/fail; the table goes to .verify/phone/result.md (times in IST).
 //
 // Usage: pnpm verify:phone [--key-file <path>] [--base https://emuly.xyz] [--phone <id>] [--apk <file>]
-//        [--create] [--keep-running] [--no-browser] [--only <text>]
+//        [--gh-user <login>] [--create] [--keep-running] [--no-browser] [--only <text>]
 // The agent key is found as bin/emuly.mjs finds it (see findKey) and sent only in the Authorization header. It is never printed.
 // The Links and Apps panel checks open a real Chromium window with its own profile in
 // .verify/phone/profile; sign in there once, the script waits up to 5 min.
@@ -63,7 +63,7 @@ async function main() {
     await step(`runner: /health version is ${RUNNER_VERSION}`, async () => {
       codespace = (await api("GET", `/v1/phones/${id}/links`)).codespace_name;
       check(codespace, "no codespace_name");
-      const out = spawnSync("gh", ["codespace", "ssh", "-c", codespace, "--", "curl", "-s", `127.0.0.1:${PORTS.RUNNER}/health`], { encoding: "utf8", timeout: 90_000 });
+      const out = spawnSync("gh", ["codespace", "ssh", "-c", codespace, "--", "curl", "-s", `127.0.0.1:${PORTS.RUNNER}/health`], { encoding: "utf8", timeout: 90_000, env: ghEnv() });
       const health = JSON.parse(out.stdout.slice(out.stdout.indexOf("{")));
       check(health.version === RUNNER_VERSION, `runner ${health.version}, want ${RUNNER_VERSION}`);
       check(health.booted === true, "runner says Android is not booted");
@@ -225,6 +225,15 @@ function report(id: string) {
 }
 
 // ---------------------------------------------------------------- API helpers
+
+/** gh as --gh-user (a login in gh's keyring) without a switch of the active account. The token stays in this process. */
+function ghEnv() {
+  const user = option("--gh-user");
+  if (!user) return process.env;
+  const token = spawnSync("gh", ["auth", "token", "-u", user], { encoding: "utf8" }).stdout.trim();
+  check(token, `gh has no login for ${user}`);
+  return { ...process.env, GH_TOKEN: token };
+}
 
 /** The agent key, from the same places as bin/emuly.mjs: --key-file, EMULY_KEY, the Windows user variable, ~/.config/emuly/key. */
 function findKey() {
