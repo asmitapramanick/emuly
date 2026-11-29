@@ -4,6 +4,7 @@ import { createClient } from "../data/async-database.ts";
 import { migrateHosted } from "../data/hosted-migrations.ts";
 import { handleRunnerEvent, runnerEventKey } from "./runner-events.ts";
 import { decideLinksEvent, linksPushOn, parseLinksEvent } from "./links-state.ts";
+import { storedLinks } from "./links-events.ts";
 import { signEvent } from "../../phone/runner/events.mjs";
 
 const SECRET = "s".repeat(48);
@@ -100,4 +101,61 @@ test("forged, bad, too large and stopped-phone events change nothing", async () 
   assert.equal(padded.status, 400);
   assert.equal((await send(client, event(1, {}, "space-stopped"))).body.result, "stale");
   assert.equal((await client.execute("SELECT count(*) AS n FROM phone_links_state")).rows[0]!.n, 0);
+});
+
+const setStarted = (client: ReturnType<typeof createClient>, phone: string, at: string | null) =>
+  client.execute({ sql: "UPDATE phones SET last_started_at = ? WHERE id = ?", args: [at, phone] });
+const updatedAt = async (client: ReturnType<typeof createClient>) =>
+  String((await client.execute("SELECT updated_at FROM phone_links_state WHERE phone_id = 'p1'")).rows[0]?.updated_at);
+
+test("the phone page gets the stored links of this run only", async () => {
+  const client = await database();
+  assert.equal(await storedLinks(client, 1, "p1"), null, "no push yet: the panel reads the runner once");
+  await send(client, event(1));
+  assert.deepEqual(await storedLinks(client, 1, "p1"), { links, egress });
+  assert.equal(await storedLinks(client, 2, "p1"), null, "never another user's phone");
+  // A start after the last push: the row is from the previous run, and its links may be gone.
+  await setStarted(client, "p1", new Date(NOW + 60_000).toISOString());
+  assert.equal(await storedLinks(client, 1, "p1"), null);
+  await setStarted(client, "p1", new Date(NOW - 60_000).toISOString());
+  assert.deepEqual(await storedLinks(client, 1, "p1"), { links, egress }, "a push after the start is current");
+  await setStarted(client, "p1", null);
+  assert.deepEqual(await storedLinks(client, 1, "p1"), { links, egress }, "no start time: the row counts");
+  await client.execute("UPDATE phones SET state = 'stopped' WHERE id = 'p1'");
+  assert.equal(await storedLinks(client, 1, "p1"), null, "a stopped phone shows no links");
+});
+
+test("a damaged stored row reads as none, so the panel asks the runner", async () => {
+  const client = await database();
+  await client.execute("INSERT INTO phone_links_state (phone_id, seq, body, updated_at) VALUES ('p1', 1, '{not json', '2026-11-29T10:00:00.000Z')");
+  assert.equal(await storedLinks(client, 1, "p1"), null);
+  await client.execute("UPDATE phone_links_state SET body = '{\"links\":\"x\"}' WHERE phone_id = 'p1'");
+  assert.equal(await storedLinks(client, 1, "p1"), null);
+});
+
+test("an unchanged push at a runner start marks the row current, without a version bump", async () => {
+  const client = await database();
+  const at = (ms: number) => handleRunnerEvent(event(ms === NOW ? 1 : 2), { database: client, secrets: [SECRET],
+    baseUrl: "https://emuly.example", clock: () => ms, confirmBooted: async () => true });
+  await at(NOW);
+  assert.equal(await updatedAt(client), new Date(NOW).toISOString());
+  const version = await installVersion(client);
+  // The phone stops and starts again. The runner sends the same state with the next seq.
+  const later = NOW + 3_600_000;
+  await setStarted(client, "p1", new Date(later - 1_000).toISOString());
+  assert.equal(await storedLinks(client, 1, "p1"), null, "before the runner push the old row is not used");
+  const reply = await (await at(later)).json() as { result?: string };
+  assert.equal(reply.result, "already");
+  assert.equal(await updatedAt(client), new Date(later).toISOString());
+  assert.deepEqual(await storedLinks(client, 1, "p1"), { links, egress });
+  assert.equal(await installVersion(client), version, "nothing shown changed, so no stream render");
+});
+
+test("an older seq does not mark the row current", async () => {
+  const client = await database();
+  await send(client, event(5));
+  const before = await updatedAt(client);
+  await handleRunnerEvent(event(4), { database: client, secrets: [SECRET], baseUrl: "https://emuly.example",
+    clock: () => NOW + 60_000, confirmBooted: async () => true });
+  assert.equal(await updatedAt(client), before);
 });

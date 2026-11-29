@@ -3,6 +3,7 @@ import type { DatabaseQueries } from "../data/async-database.ts";
 import { HEARTBEAT } from "../shared/event-stream.ts";
 import type { AppInstall } from "./phone-apps-contract.ts";
 import type { LinksSummary } from "./links-state.ts";
+import { FRESH_LINKS } from "./links-events.ts";
 import { listPhones } from "./phones.ts";
 import { readSyncError } from "./sync-gate.ts";
 import { latestPhoneEventId, parseDisplaySize, readPhoneActions, readPhoneLog, type AgentActionEvent, type Display } from "./agent-actions-feed.ts";
@@ -161,6 +162,6 @@ async function readInstalls(database: DatabaseQueries, userId: number) {
 /** The latest links summary of each running phone of this user. The server checked it before storing. */
 async function readLinks(database: DatabaseQueries, userId: number) {
   const rows = (await database.execute({ sql: `SELECT l.phone_id, l.body FROM phone_links_state l JOIN phones p ON p.id = l.phone_id
-    WHERE p.user_id = ? AND p.state = 'running'`, args: [userId] })).rows;
+    WHERE p.user_id = ? AND p.state = 'running' AND ${FRESH_LINKS}`, args: [userId] })).rows;
   return Object.fromEntries(rows.map(row => [String(row.phone_id), JSON.parse(String(row.body)) as LinksSummary])) as Record<string, LinksSummary>;
 }

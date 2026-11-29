@@ -26,6 +26,7 @@ import { streamQuality } from "../../../../../lib/shared/display-settings";
 import { PhoneApps } from "@/components/phone/phone-apps";
 import { installPushOn } from "../../../../../lib/phone/install-view";
 import { linksPushOn } from "../../../../../lib/phone/links-state";
+import { storedLinks } from "../../../../../lib/phone/links-events";
 import { runnerEventsUrl } from "../../../../../lib/phone/runner-events";
 import { HostSpecs } from "@/components/phone/host-specs";
 import { PhoneLinks } from "@/components/phone/phone-links";
@@ -72,12 +73,15 @@ async function StoredPhone({ phone, user, search }: {
   search: Promise<{ tab?: string }>;
 }) {
   const screenReady = !phone.keeping && phone.state === "running" && phone.android_state === "ready";
-  const [{ tab: rawTab }, syncError, events, phones, quality] = await Promise.all([
+  const linksPush = linksPushOn(phone.runner_version, runnerEventsUrl(process.env.EMULY_BASE_URL));
+  const [{ tab: rawTab }, syncError, events, phones, quality, links] = await Promise.all([
     search,
     lastSyncError(user.id),
     phoneEvents(user.id, phone.id),
     listPhones(user.id),
     screenReady ? streamQuality(asyncDb(), user.id) : undefined,
+    // Speed: the runner's pushed links, so the Links panel needs no runner read through GitHub (1 to 4 s).
+    linksPush && phone.state === "running" ? storedLinks(asyncDb(), user.id, phone.id) : null,
   ]);
   const tab = (rawTab && tabSet.has(rawTab) ? rawTab : "log") as Tab;
   const status = phoneStatus(phone);
@@ -123,7 +127,7 @@ async function StoredPhone({ phone, user, search }: {
           <PhoneLog key={phone.id} phoneId={phone.id} rows={events} running={`Current status: ${status.title}`} />}
         </section>
         <HostSpecs rows={[["Screen", devicePreset(phone.device_preset)?.short ?? "Generic"], ...machineRows(phone.machine, phone.cores), ["Idle stop", idleLabel(phone.idle_timeout_min)]]} />
-        <PhoneLinks id={phone.id} running={phone.state === "running"} push={linksPushOn(phone.runner_version, runnerEventsUrl(process.env.EMULY_BASE_URL))} />
+        <PhoneLinks id={phone.id} running={phone.state === "running"} push={linksPush} stored={links} />
         <p className={s.fineprint}><a href="https://docs.github.com/en/codespaces/setting-your-user-preferences/setting-your-timeout-period-for-github-codespaces" target="_blank" rel="noreferrer">GitHub timeout settings</a></p>
       </div>
     </main>

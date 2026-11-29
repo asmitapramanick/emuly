@@ -412,3 +412,23 @@ test("a stopped phone's last install is not sent", async t => {
   const running = await read() as { installs: Record<string, unknown> };
   assert.deepEqual(Object.keys(running.installs), ["phone-aaaa"]);
 });
+
+test("the stream leaves out a links row from before the phone's last start", async t => {
+  const database = await fixture(t);
+  const summary = { links: [{ port: 3000, route: "ssh", open: true }], egress: { mode: "direct", port: null, lock: false, laptop_connected: null, udp: "open" } };
+  await database.executeMultiple(`${createPhone};
+    UPDATE phones SET state = 'running', last_started_at = '2026-11-29T12:00:00.000Z' WHERE id = 'phone-aaaa';
+    INSERT INTO phone_links_state (phone_id, seq, body, updated_at) VALUES ('phone-aaaa', 1, '${JSON.stringify(summary)}', '2026-11-29T11:00:00.000Z');`);
+  const read = dashboardEventReader(database, session);
+  const first = await read();
+  assert.ok(first && first !== HEARTBEAT);
+  assert.deepEqual(first.links, {}, "the old run's port 3000 is not shown");
+  await database.batch([
+    { sql: "UPDATE phone_links_state SET updated_at = '2026-11-29T12:00:05.000Z' WHERE phone_id = 'phone-aaaa'", args: [] },
+    { sql: `INSERT INTO user_changes (user_id, version, install_version) VALUES (1, 0, 1)
+      ON CONFLICT(user_id) DO UPDATE SET install_version = user_changes.install_version + 1`, args: [] },
+  ], "write");
+  const next = await read();
+  assert.ok(next && next !== HEARTBEAT);
+  assert.deepEqual(next.links, { "phone-aaaa": summary }, "the runner's push for this run is shown");
+});

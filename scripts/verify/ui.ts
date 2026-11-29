@@ -141,6 +141,66 @@ const SCENARIOS: [string, Scenario][] = [
       tab.done();
     } finally { notifier.stop(); await tab.close(); }
   }],
+  ["links: the stored summary shows at load, with no runner read", async ({ world, sim, browser }) => {
+    await world.database.execute({ sql: "UPDATE phones SET last_started_at = ? WHERE id = ?", args: [new Date(Date.now() - 600_000).toISOString(), RUN.id] });
+    const notifier = sim.linksRunner(RUN.cs, async () => LINK_STATES.sshOpen);
+    try {
+      await notifier.check(); await notifier.idle();
+      const at = Date.now();
+      const tab = await open(browser, world, phonePath(RUN.id));
+      try {
+        // In the first HTML: no wait for the stream or a runner read.
+        await tab.page.getByText("Port 8081").waitFor({ timeout: 5000 });
+        const shownMs = Date.now() - at;
+        check(await tab.page.getByText("Port 8081").locator("..").getByText("Open").count() > 0, "Port 8081 Open");
+        await tab.stream();
+        await sleep(2000);
+        check(tab.runner.linkReads === 0 && tab.runner.proxyReads === 0, `runner reads: links ${tab.runner.linkReads}, proxy ${tab.runner.proxyReads}`);
+        await tab.page.screenshot({ path: shot("links-stored") });
+        tab.done();
+        return `shown ${shownMs} ms after the page opened, 0 runner reads`;
+      } finally { await tab.close(); }
+    } finally { notifier.stop(); }
+  }],
+  ["links: a row from before the last start is not shown; one links and proxy read, at the same time", async ({ world, browser }) => {
+    const started = new Date(Date.now() - 60_000).toISOString();
+    await world.database.execute({ sql: "UPDATE phones SET last_started_at = ? WHERE id = ?", args: [started, RUN.id] });
+    const old = { links: [{ port: 3000, route: "ssh", open: true }], egress: { mode: "direct", port: null, lock: false, laptop_connected: null, udp: "open" } };
+    await world.database.execute({ sql: "INSERT INTO phone_links_state (phone_id, seq, body, updated_at) VALUES (?, 1, ?, ?)",
+      args: [RUN.id, JSON.stringify(old), new Date(Date.parse(started) - 3_600_000).toISOString()] });
+    const tab = await open(browser, world, phonePath(RUN.id));
+    tab.runner.delayMs = 1000;
+    tab.runner.links = [{ port: 5173, route: "ssh", listening: true }];
+    try {
+      await tab.page.getByText("Port 5173").waitFor({ timeout: 8000 });
+      check(await tab.page.getByText("Port 3000").count() === 0, "the old run's Port 3000 shows");
+      await tab.stream();
+      await sleep(2000);
+      check(await tab.page.getByText("Port 3000").count() === 0, "the stream brought back the old Port 3000");
+      check(tab.runner.linkReads === 1 && tab.runner.proxyReads === 1, `runner reads: links ${tab.runner.linkReads}, proxy ${tab.runner.proxyReads}`);
+      check(tab.runner.peak === 2, `links and proxy ran one after the other (peak ${tab.runner.peak})`);
+      tab.done();
+      return "old row hidden; links and proxy read once each, both at once";
+    } finally { await tab.close(); }
+  }],
+  ["links: an old runner (42) polls links and proxy together every 30 s (fake clock)", async ({ world, browser }) => {
+    await world.database.execute({ sql: "UPDATE phones SET runner_version = 42 WHERE id = ?", args: [RUN.id] });
+    try {
+      const tab = await open(browser, world, phonePath(RUN.id), { clock: true });
+      tab.runner.delayMs = 500;
+      try {
+        const settled = () => tab.runner.inFlight === 0;
+        await until(async () => check(tab.runner.linkReads === 1 && tab.runner.proxyReads === 1 && settled(), `first reads ${tab.runner.linkReads}/${tab.runner.proxyReads}`), 8000);
+        check(tab.runner.peak === 2, `first poll peak ${tab.runner.peak}`);
+        tab.runner.peak = 0;
+        await tab.page.clock.runFor(31_000);
+        await until(async () => check(tab.runner.linkReads === 2 && tab.runner.proxyReads === 2 && settled(), `after 31 s ${tab.runner.linkReads}/${tab.runner.proxyReads}`), 5000);
+        check(tab.runner.peak === 2, `second poll peak ${tab.runner.peak}`);
+        tab.done({ ignore: /EventSource|events/ });
+        return "2 polls, each with links and proxy at once";
+      } finally { await tab.close(); }
+    } finally { await world.database.execute({ sql: "UPDATE phones SET runner_version = 45 WHERE id = ?", args: [RUN.id] }); }
+  }],
   ["an agent adb row: the Log tab shows it once, the screen gets one action", async ({ world, browser }) => {
     const tab = await open(browser, world, phonePath(RUN.id));
     try {
@@ -211,7 +271,10 @@ async function insertAction(database: Client) {
 
 // ---------------------------------------------------------------- the browser
 
-type Tab = { page: Page; context: BrowserContext; runner: { operations: unknown[]; installReads: number };
+/** The fake runner of one tab. links and proxy reads are counted; `delayMs` holds their replies, `peak` is the most at once. */
+type FakeRunner = { operations: unknown[]; installReads: number; linkReads: number; proxyReads: number; links: unknown[];
+  delayMs: number; inFlight: number; peak: number };
+type Tab = { page: Page; context: BrowserContext; runner: FakeRunner;
   renders(): number; navigations(): number; navigated(): string; stream(): Promise<void>;
   /** Fails on a console error or a failed request since the open. */
   done(opts?: { ignore?: RegExp }): void; close(): Promise<void> };
@@ -224,11 +287,19 @@ async function open(browser: Browser, world: World, path: string, { viewport = {
   const context = await browser.newContext({ viewport });
   const host = new URL(world.base).hostname;
   await context.addCookies([{ name: "emuly_session", value: world.session, domain: host, path: "/", httpOnly: true, sameSite: "Lax" }]);
-  const runner = { operations: [] as unknown[], installReads: 0 };
-  await context.route(/\/v1\/phones\/[^/]+\/(apps|app-installs|links|proxy)(\?|$)/, route => {
+  const runner: FakeRunner = { operations: [], installReads: 0, linkReads: 0, proxyReads: 0, links: [], delayMs: 0, inFlight: 0, peak: 0 };
+  await context.route(/\/v1\/phones\/[^/]+\/(apps|app-installs|links|proxy)(\?|$)/, async route => {
     const name = /\/(apps|app-installs|links|proxy)(\?|$)/.exec(route.request().url())![1];
     if (name === "app-installs") runner.installReads++;
-    const body = { apps: { apps: [] }, "app-installs": { operations: runner.operations }, links: { links: [] },
+    const linkCall = name === "links" || name === "proxy";
+    if (name === "links") runner.linkReads++;
+    if (name === "proxy") runner.proxyReads++;
+    if (linkCall) {
+      runner.peak = Math.max(runner.peak, ++runner.inFlight);
+      await sleep(runner.delayMs);
+      runner.inFlight--;
+    }
+    const body = { apps: { apps: [] }, "app-installs": { operations: runner.operations }, links: { links: runner.links },
       proxy: { mode: "direct", port: null, lock: false, laptop_connected: null, udp: "open" } }[name!];
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
   });
