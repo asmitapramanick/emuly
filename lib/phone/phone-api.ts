@@ -7,6 +7,7 @@ import { phoneInputReply } from "./phone-errors.ts";
 import { PHONE_MACHINE } from "../github/github.ts";
 import { IDLE_MAX, IDLE_MIN, validIdle } from "../shared/idle.ts";
 import type { Usage } from "../data/usage.ts";
+import { openPhone } from "./open-phone.ts";
 
 /** What POST /v1/phones takes. Emuly picks the region from the caller's IP, so `location` is refused, not ignored. */
 export const CREATE_FIELDS: BodyFields = {
@@ -15,7 +16,7 @@ export const CREATE_FIELDS: BodyFields = {
 };
 
 /** HTTP boundary shared by route handlers. Identity always comes from the session. */
-export function createPhoneApi({ user, service, template, usage, defaults, clientIp }: {
+export function createPhoneApi({ user, service, template, usage, defaults, clientIp, baseUrl }: {
   user: () => Promise<{ id: number; login?: string; name?: string | null; avatarUrl?: string | null; authKind?: "session" | "agent" } | null>;
   service: Pick<ReturnType<typeof createPhoneService>, "create" | "keep">;
   template: () => { repository: string; repositoryId: number; devcontainerPath?: string };
@@ -23,6 +24,8 @@ export function createPhoneApi({ user, service, template, usage, defaults, clien
   defaults: (userId: number) => { default_machine: string | null; default_idle_min: number } | Promise<{ default_machine: string | null; default_idle_min: number }>;
   /** The caller IP. GitHub creates the codespace in the region closest to it. */
   clientIp?: (request: Request) => string;
+  /** With it, a create reply has the wait path and how to open the phone. */
+  baseUrl?: () => string;
 }) {
   return {
     async keep(request: Request, id: string) {
@@ -74,7 +77,10 @@ export function createPhoneApi({ user, service, template, usage, defaults, clien
         }
         const id = await service.create(identity.id, { ...template(), machine, idleTimeoutMin: idle, devicePreset: preset as string,
           clientIp: clientIp?.(request) });
-        return json({ id }, 201);
+        if (!baseUrl) return json({ id }, 201);
+        const wait = `/v1/phones/${encodeURIComponent(id)}?wait_for=ready&timeout_s=60`;
+        return json({ id, status: "starting", wait, open_phone: openPhone(baseUrl(), id),
+          message: `Create accepted. GET ${wait} answers when Android is ready, or after 60 s. Repeat it until done is true.` }, 201);
       } catch (error) {
         if (error instanceof PhoneInputError) { const reply = phoneInputReply(error); return json(reply.body, reply.status, reply.headers); }
         return errorResponse(error, identity.login, "The request could not be confirmed. Check GitHub before trying again.");

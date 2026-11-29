@@ -19,7 +19,7 @@ Use the first rule that fits:
    `idle_timeout_min` and `device_preset`. Any other key, such as `location`, gets **400**
    `invalid_input` with that `field`. Emuly picks the region from your IP address.
 
-A start returns **202** with `status: "starting"` and a `wait` path. If the phone is already
+A create returns **201** with the `id`, a `wait` path and `open_phone`. A start returns **202** with `status: "starting"`, a `wait` path and `open_phone`. If the phone is already
 ready, it returns **200** with `status: "ready"`, and nothing changes. Call
 `GET /v1/phones/<id>?wait_for=ready&timeout_s=60`. The server holds the request and answers
 when Android is ready, when the start fails, or after 60 s. The answer has
@@ -80,6 +80,10 @@ user for this. Check it yourself, once per session:
    (`references/tasks/native-adb.md` step 2) and put the real name in the commands. If `gh` does
    not work here, use the lookup form in case A below.
 3. **The port.** Use 5555. If it is in use where the tunnel runs, use 5556.
+
+Start, create and `GET /v1/phones/<id>` replies have `open_phone`. It holds `browser_url` and
+`window`: one command for `windows` and one for `unix` (macOS and Linux). In case A, give the
+user only that one command for their OS. It installs scrcpy if needed and opens the window.
 
 Then pick exactly one case and give only its commands. Never give the commands of a case
 that does not match.

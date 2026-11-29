@@ -18,6 +18,7 @@ import type { RecordingAction } from "./phone-link.ts";
 import { notesVtt, type RecordingNote } from "./recording-notes.ts";
 import { runnerUpdateMessage } from "./phone-response.ts";
 import { bootProgress } from "./boot-progress.ts";
+import { browserUrl, openPhone } from "./open-phone.ts";
 import { checkScreenFirst } from "../agent-help.ts";
 import { phoneNotReady } from "./phone-not-ready.ts";
 import { NOT_HEADING_TO_READY, phoneStage, type PhoneFacts, type PhoneStage } from "./phone-stage.ts";
@@ -209,7 +210,7 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
     id: stored.id, name: stored.name, state: stored.state, android_state: stored.android_state,
     idle_timeout_min: stored.idle_timeout_min, idle_stop_at: idleStopAt(stored), device_preset: stored.device_preset ?? "generic",
     location: stored.location ?? null, boot: bootProgress(stored, Date.now()),
-    browser_url: `${baseUrl().replace(/\/$/, "")}/app/phones/${encodeURIComponent(stored.id)}`,
+    browser_url: browserUrl(baseUrl(), stored.id),
   });
   const record = async (identity: Identity, id: string, args: string[], exitCode: number, note: string | null) => {
     try { await log?.({ userId: identity.id, phoneId: id, args, agentKeyId: identity.agentKeyId, exitCode, note }); } catch {}
@@ -236,10 +237,12 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
       // A phone already at the target stage needs no GitHub call: say so with 200, not a 202 that promises a change.
       const stored = await phone(identity.id, id);
       const done = stored ? alreadyThere(id, operation, phoneStage(stored)) : null;
-      if (done) return json(done);
+      // A start reply shows how to open the phone, so an agent with no skill still offers it.
+      const open = operation === "start" ? { open_phone: openPhone(baseUrl(), id) } : {};
+      if (done) return json({ ...done, ...open });
       if (operation === "stop") await (service.requestStop ?? service.stop)(identity.id, id);
       else await service.start(identity.id, id);
-      return json(changeAccepted(id, operation), 202);
+      return json({ ...changeAccepted(id, operation), ...open }, 202);
     } catch (error) {
       return fail(identity, error, `The ${operation} request could not be confirmed. Check the phone before retrying.`);
     }
@@ -278,10 +281,11 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
         for (;;) {
           const stored = await phone(identity.id, id);
           if (!stored) return json({ error: "not_found", message: "Phone not found." }, 404);
-          if (waitFor === null) return json(view(stored));
+          const one = { ...view(stored), open_phone: openPhone(baseUrl(), stored.id) };
+          if (waitFor === null) return json(one);
           const result = waitResult(stored, waitFor);
           if (result.done || result.failed || Date.now() >= deadline || request.signal.aborted) {
-            return json({ ...view(stored), wait: { for: waitFor, ...result, timed_out: !result.done && !result.failed } });
+            return json({ ...one, wait: { for: waitFor, ...result, timed_out: !result.done && !result.failed } });
           }
           await new Promise(resolve => setTimeout(resolve, Math.min(waitStepMs, Math.max(0, deadline - Date.now()))));
         }
