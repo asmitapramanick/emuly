@@ -504,4 +504,9 @@ export const MIGRATIONS = [
   CREATE INDEX events_user_phone_id ON events(user_id, phone_id, id);
   CREATE INDEX phone_app_installs_user ON phone_app_installs(user_id);
   `,
+  // The diagnostic_health counters split by UTC day, so a report can show when write failures happened.
+  // diagnostic_health keeps the all-time totals. Fixed codes only; rows live 90 days.
+  `CREATE TABLE diagnostic_health_daily (
+    day TEXT NOT NULL, code TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY(day, code)
+  );`,
 ];

@@ -16,6 +16,12 @@ export async function diagnosticReport(database: DatabaseQueries, mode: string, 
     counters: (await database.execute({ sql: "SELECT code, count FROM diagnostic_health LIMIT 16", args: [] })).rows.filter(r =>
       (["writeFailures", "invalidRecords", "droppedRecords", "collectorFailures"].includes(String(r.code))
         || /^writeFailures_(constraint|busy|timeout|schema|other)$/.test(String(r.code))) && integer(r.count)),
+    // The same counters by UTC day, last 14 days, newest first.
+    daily: (await database.execute({ sql: "SELECT day, code, count FROM diagnostic_health_daily WHERE day >= ? ORDER BY day DESC, code LIMIT 200",
+      args: [new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10)] })).rows.filter(r => /^\d{4}-\d{2}-\d{2}$/.test(String(r.day))
+      && (["writeFailures", "invalidRecords", "droppedRecords", "collectorFailures"].includes(String(r.code))
+        || /^writeFailures_(constraint|busy|timeout|schema|other)$/.test(String(r.code))) && integer(r.count))
+      .map(r => ({ day: r.day, code: r.code, count: r.count })),
     databaseBytes: Number((await database.execute({ sql: "PRAGMA page_count", args: [] })).rows[0]?.page_count ?? 0) * Number((await database.execute({ sql: "PRAGMA page_size", args: [] })).rows[0]?.page_size ?? 0),
   };
   if (mode === "aggregate") return aggregate(database);

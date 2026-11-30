@@ -185,13 +185,19 @@ function diagnosticQueries(database: DatabaseQueries, starts: Map<string, number
   }
   async function prune() {
     if (!allowed()) return;
+    const today = new Date().toISOString().slice(0, 10);
     for (const code of Object.keys(flushed) as (keyof typeof flushed)[]) {
       const delta = diagnosticHealth[code] - flushed[code];
-      if (delta > 0) await database.execute({ sql: "INSERT INTO diagnostic_health VALUES (?, ?) ON CONFLICT DO UPDATE SET count = count + excluded.count", args: [code, delta] });
+      if (delta > 0) {
+        await database.execute({ sql: "INSERT INTO diagnostic_health VALUES (?, ?) ON CONFLICT DO UPDATE SET count = count + excluded.count", args: [code, delta] });
+        // The same delta by day. A flush counts on the day it runs, so a failure just before midnight can land on the next day.
+        await database.execute({ sql: "INSERT INTO diagnostic_health_daily VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET count = count + excluded.count", args: [today, code, delta] });
+      }
       flushed[code] = diagnosticHealth[code];
     }
     // Step detail keeps exact times, so it lives 14 days. The anonymous daily counts live 90 days.
     const cutoff = new Date(Date.now() - 14 * 86400000).toISOString();
+    await database.execute({ sql: "DELETE FROM diagnostic_health_daily WHERE rowid IN (SELECT rowid FROM diagnostic_health_daily WHERE day < ? LIMIT 500)", args: [new Date(Date.now() - 90 * 86400000).toISOString().slice(0, 10)] });
     await database.execute({ sql: "DELETE FROM diagnostic_operations WHERE id IN (SELECT id FROM diagnostic_operations WHERE started_at < ? LIMIT 100)", args: [cutoff] });
     await database.execute({ sql: "DELETE FROM diagnostic_daily WHERE rowid IN (SELECT rowid FROM diagnostic_daily WHERE day < ? LIMIT 500)", args: [new Date(Date.now() - 90 * 86400000).toISOString().slice(0, 10)] });
     // Anonymous API usage counts live 180 days.
