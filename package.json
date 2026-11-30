@@ -11,7 +11,8 @@
     "verify:ui": "node --conditions=react-server --experimental-strip-types scripts/verify/ui.ts",
     "verify:phone": "node --conditions=react-server --experimental-strip-types scripts/verify/phone.ts",
     "prepare": "node scripts/install-hooks.mjs",
-    "lint": "node node_modules/typescript7/bin/tsc --noEmit",
+    "lint": "node node_modules/typescript7/bin/tsc --noEmit && oxlint --type-aware",
+    "lint:fix": "oxlint --type-aware --fix",
     "lint:ts5": "node node_modules/typescript/bin/tsc --noEmit",
     "test": "node --expose-gc --conditions=react-server --test --test-timeout=5000 --experimental-strip-types \"lib/**/*.test.ts\"",
     "emuly": "node bin/emuly.mjs",
@@ -41,6 +42,8 @@
     "@types/react-dom": "^19",
     "@types/ssh2": "1.15.5",
     "@types/ws": "^8.18.2",
+    "oxlint": "1.96.0",
+    "oxlint-tsgolint": "7.0.2009",
     "playwright": "^1.65.1",
     "typescript": "^5",
     "typescript7": "npm:typescript@7.0.2"

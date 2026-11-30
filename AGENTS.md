@@ -47,7 +47,8 @@ Use pnpm. The dev server is on http://localhost:4321.
 
 ```sh
 pnpm dev        # local SQLite migrations, then the server
-pnpm lint       # TypeScript 7 type check (about 1 s). pnpm build still checks with TypeScript 5
+pnpm lint       # TypeScript 7 type check, then oxlint --type-aware (about 3 s). pnpm build still checks with TypeScript 5
+pnpm lint:fix   # oxlint auto-fixes. Rules are in .oxlintrc.json; open TODOs in docs/oxlint-plan.md
 pnpm test       # node --test, lib/**/*.test.ts
 pnpm build
 ```
