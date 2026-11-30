@@ -59,9 +59,14 @@ export async function readMonthlyRuns(database: DatabaseQueries, userId: number,
 }
 
 export async function readUsage(database: DatabaseQueries, userId: number, clock: () => number = Date.now) {
+  return (await readUsageAndSettings(database, userId, clock)).usage;
+}
+
+/** The usage estimate and the settings it read, in one parallel round, so a caller does not read the settings again. */
+export async function readUsageAndSettings(database: DatabaseQueries, userId: number, clock: () => number = Date.now) {
   const now = clock();
   const [runs, settings] = await Promise.all([readMonthlyRuns(database, userId, now), userSettings(database, userId)]);
-  return estimateUsage(runs, settings.allowance_core_hours, () => now);
+  return { usage: estimateUsage(runs, settings.allowance_core_hours, () => now), settings };
 }
 
 /** SQL match for GitHub start errors about hours or billing. Keep in step with lib/shared/short-message.ts. */

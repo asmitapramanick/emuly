@@ -1,7 +1,7 @@
 import "server-only";
 import { transaction } from "../data/async-database.ts";
 import { GitHubError } from "../github/github.ts";
-import { readUsage, type Usage } from "../data/usage.ts";
+import { readUsageAndSettings, type Usage } from "../data/usage.ts";
 import { userSettings } from "../data/settings.ts";
 import { emitEvent, type EventEmitter } from "../data/events.ts";
 import type { Client } from "@libsql/client";
@@ -26,8 +26,16 @@ export function createStatePoller({ database, sync, autoStop, autoKeep, deliver,
       ["10%", left <= usage.allowance_core_hours * 0.1],
       ["30min", usage.hours_left_at_current_rate !== null && usage.hours_left_at_current_rate <= 0.5],
     ] as const;
-    for (const [threshold, reached] of thresholds) {
-      if (!reached) continue;
+    const reached = thresholds.filter(([, hit]) => hit).map(([threshold]) => threshold);
+    if (!reached.length) return;
+    // Once a threshold is reached, it stays reached for the rest of the month. One read finds the
+    // notices already sent, so each minute does not open an empty INSERT OR IGNORE transaction for each.
+    const sent = new Set((await database.execute({ sql: `SELECT kind FROM notices WHERE user_id = ? AND period = ?
+      AND kind IN (${reached.map(() => "?").join(", ")})`, args: [userId, usage.month, ...reached.map(t => `hours.low.${t}`)] }))
+      .rows.map(row => String(row.kind)));
+    for (const threshold of reached) {
+      if (sent.has(`hours.low.${threshold}`)) continue;
+      // INSERT OR IGNORE still decides: a second poller can send the same notice after the read above.
       await transaction(database, async queries => {
         const notice = await queries.execute({ sql: "INSERT OR IGNORE INTO notices (user_id, kind, period) VALUES (?, ?, ?)", args: [userId, `hours.low.${threshold}`, usage.month] });
         if (notice.rowsAffected) await emit({ userId, type: "hours.low", createdAt: new Date(clock()).toISOString(),
@@ -37,9 +45,10 @@ export function createStatePoller({ database, sync, autoStop, autoKeep, deliver,
   }
 
   async function protectBudget(userId: number) {
-    const usage = await readUsage(database, userId, clock);
+    // The settings come from the same read as the usage, so this costs no second settings query.
+    const { usage, settings } = await readUsageAndSettings(database, userId, clock);
     await notifyLow(userId, usage);
-    if (!autoStop || !(await userSettings(database, userId)).auto_stop_before_empty
+    if (!autoStop || !settings.auto_stop_before_empty
       || usage.hours_left_at_current_rate === null || usage.hours_left_at_current_rate > 0.5) return;
     // Continue after an individual failure, but stop immediately on provider rate limits.
     let failure: unknown;
