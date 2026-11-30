@@ -513,4 +513,8 @@ export const MIGRATIONS = [
   // create/start/stop/keep transaction) and the quota error check (lib/github/account-usage.ts).
   // events_user alone read every event of the user. Measured at 100,000 events: 6.7 ms -> 0.6 µs and 6.0 ms -> 0.2 ms.
   `CREATE INDEX events_user_kind_ts ON events(user_id, kind, ts);`,
+  // The /link read of a device code (getDeviceRequest in lib/data/agents.ts). It must also find expired
+  // and approved codes, so it cannot use the partial agent_device_codes_pending_code index and scanned
+  // the table. created_at serves its ORDER BY created_at DESC LIMIT 1.
+  `CREATE INDEX agent_device_codes_user_code ON agent_device_codes(user_code, created_at);`,
 ];
