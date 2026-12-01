@@ -1,8 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { directChunks, directStream, directStreamEnabled, ensureDirectPort, PUBLIC_WAIT_MS, recheckDirectPort, warmDirectPort } from "./direct-stream.ts";
+import { directChunks, directStream, directStreamEnabled, ensureDirectPort, memoryPortMarks, PUBLIC_WAIT_MS, recheckDirectPort, setPortMarks, waitForDirectPort, warmDirectPort } from "./direct-stream.ts";
 import { parseStreamTicket } from "./phone-response.ts";
 
+// The shared marks live in the database in production. Tests use memory, fresh per file.
+setPortMarks(memoryPortMarks());
 const input = { userId: 7, phoneId: "ph", codespaceName: "phone-a", sessionId: "s", quality: "auto", origin: "https://emuly.xyz" };
 function env(t: { after: (fn: () => void) => void }, values: Record<string, string | undefined>) {
   const old = Object.fromEntries(Object.keys(values).map(key => [key, process.env[key]]));
@@ -78,7 +80,8 @@ test("the port call runs once per codespace boot, and a failure is tried again",
   assert.equal(calls, 3);
 });
 
-test("a fast direct failure on a closed port reopens it; on a public port it is a real block", async () => {
+test("a fast direct failure on a closed port reopens it; on a public port it is a real block", async t => {
+  t.mock.method(console, "error", () => {});
   // Closed (a restart this server did not see): reopen it, and the next ticket needs no publish call.
   let publishes = 0;
   const publish = async () => { publishes++; return true; };
@@ -86,10 +89,91 @@ test("a fast direct failure on a closed port reopens it; on a public port it is 
   assert.equal(await ensureDirectPort(1, "cs-r", { boot: "b", publish, token }), true);
   assert.equal(publishes, 0);
   // Public: the port was fine, so the user's network blocks it. The caller saves the block.
-  assert.equal(await recheckDirectPort(1, "cs-r", { reopen: async () => "public", token }), "public");
+  assert.equal(await recheckDirectPort(1, "cs-r2", { boot: "b", reopen: async () => "public", token }), "public");
   // GitHub fails or public ports are not allowed: "unknown", so the caller keeps the block visible.
-  assert.equal(await recheckDirectPort(1, "cs-r", { reopen: async () => { throw new Error("GitHub 502"); }, token }), "unknown");
-  assert.equal(await recheckDirectPort(1, "cs-r", { reopen: async () => "unavailable", token }), "unknown");
+  assert.equal(await recheckDirectPort(1, "cs-r3", { boot: "b", reopen: async () => { throw new Error("GitHub 502"); }, token }), "unknown");
+  assert.equal(await recheckDirectPort(1, "cs-r4", { boot: "b", reopen: async () => "unavailable", token }), "unknown");
+});
+
+test("a recheck runs once per codespace boot in the limit window, so a looping or scripted report costs no GitHub calls", async () => {
+  let calls = 0;
+  // GitHub's answer never shows the port as public: without the limit this said "reopened" forever.
+  const reopen = async () => { calls++; return "reopened" as const; };
+  assert.equal(await recheckDirectPort(1, "cs-loop", { boot: "b1", reopen, token }), "reopened");
+  for (let i = 0; i < 20; i++) assert.equal(await recheckDirectPort(1, "cs-loop", { boot: "b1", reopen, token }), "unknown");
+  assert.equal(calls, 1, "the repeats were refused before any GitHub call");
+  // A new boot (Stop, then Wake) closes the port again, so it may be checked again.
+  assert.equal(await recheckDirectPort(1, "cs-loop", { boot: "b2", reopen, token }), "reopened");
+  assert.equal(calls, 2);
+});
+
+test("a recheck with no boot uses the cached boot, so the next ticket of that boot still hits the cache", async () => {
+  let publishes = 0;
+  const publish = async () => { publishes++; return true; };
+  assert.equal(await ensureDirectPort(1, "cs-nb", { boot: "b", publish, token }), true);
+  assert.equal(await recheckDirectPort(1, "cs-nb", { reopen: async () => "reopened", token }), "reopened");
+  assert.equal(await ensureDirectPort(1, "cs-nb", { boot: "b", publish, token }), true);
+  assert.equal(publishes, 1, "no second publish: the recheck kept boot b");
+});
+
+test("another server instance that saw the publish needs no GitHub call (shared marks)", async () => {
+  const shared = memoryPortMarks();
+  setPortMarks(shared);
+  try {
+    let publishes = 0;
+    const publish = async () => { publishes++; return true; };
+    // Instance A (the boot): publishes and marks boot b.
+    assert.equal(await ensureDirectPort(1, "cs-shared", { boot: "b", publish, token }), true);
+    // Instance B (the ticket route) has an empty map: simulate by clearing it.
+    (globalThis as { __directPorts?: Map<string, unknown> }).__directPorts?.delete("cs-shared");
+    assert.equal(await ensureDirectPort(1, "cs-shared", { boot: "b", publish, token }), true);
+    assert.equal(publishes, 1);
+    // A new boot is not marked, so it publishes.
+    assert.equal(await ensureDirectPort(1, "cs-shared", { boot: "b2", publish, token }), true);
+    assert.equal(publishes, 2);
+  } finally { setPortMarks(memoryPortMarks()); }
+});
+
+test("a database error in the shared marks only costs a publish; it never fails the port or hides a block", async t => {
+  const errors: unknown[] = [];
+  t.mock.method(console, "error", (line: unknown) => { errors.push(line); });
+  const broken = { known: async () => { throw new Error("db down"); }, mark: async () => { throw new Error("db down"); },
+    claimRecheck: async () => { throw new Error("db down"); } };
+  setPortMarks(broken);
+  try {
+    let publishes = 0;
+    assert.equal(await ensureDirectPort(1, "cs-db", { boot: "b", publish: async () => { publishes++; return true; }, token }), true,
+      "the port still opens: the marks are only a speed-up");
+    assert.equal(publishes, 1);
+    assert.equal(await recheckDirectPort(1, "cs-db", { boot: "b", reopen: async () => "reopened", token }), "unknown",
+      "no recheck without the limit: the block is saved and stays visible");
+    assert.ok(errors.length >= 3, "each database error is logged");
+  } finally { setPortMarks(memoryPortMarks()); }
+});
+
+test("publish errors are logged without the message, then forgotten", async t => {
+  const lines: string[] = [];
+  t.mock.method(console, "error", (line: string) => { lines.push(line); });
+  assert.equal(await ensureDirectPort(1, "cs-log", { boot: "b", publish: async () => { throw Object.assign(new Error("token ghs_secret"), { code: "E403" }); }, token }), false);
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /where=direct_port_publish name=Error code=E403/);
+  assert.ok(!lines[0].includes("ghs_secret"));
+});
+
+test("waitForDirectPort clears its timer when the port is ready first", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  await ensureDirectPort(1, "cs-timer", { boot: "b", publish: async () => true, token });
+  assert.equal(await waitForDirectPort(1, "cs-timer", "b", 60_000), true);
+  // MockTimers would still hold a pending 60 s timer if it leaked; ticking past it must resolve nothing new.
+  t.mock.timers.tick(60_000);
+});
+
+test("the port cache forgets the oldest codespaces past its limit", async () => {
+  const map = () => (globalThis as { __directPorts?: Map<string, unknown> }).__directPorts!;
+  for (let i = 0; i < 520; i++) await ensureDirectPort(1, `cs-many-${i}`, { boot: "b", publish: async () => true, token });
+  assert.ok(map().size <= 500);
+  assert.ok(!map().has("cs-many-0"));
+  assert.ok(map().has("cs-many-519"));
 });
 
 test("the browser parser drops a direct part that points elsewhere", () => {
@@ -112,11 +196,9 @@ test("warm-up: the boot publishes the port and sends one ticketless request; the
   assert.equal(published, 1);
   assert.deepEqual(sent, [{ url: "https://phone-warm-8791.app.github.dev/warm", method: "HEAD" }]);
   assert.ok(!sent[0].url.includes("ticket"), "the warm-up never carries a ticket or secret");
-  const started = Date.now();
   const stream = await directStream({ ...input, codespaceName: "phone-warm", boot: "boot-1" });
   assert.ok(stream, "the first viewer of this boot gets the direct path");
-  assert.ok(Date.now() - started < 100, "and its ticket waits for no GitHub call");
-  assert.equal(published, 1, "no second publish for the same boot");
+  assert.equal(published, 1, "its ticket made no second publish for the same boot, so it waited for no GitHub call");
 });
 
 test("warm-up: nothing happens with the flag off, and a failed publish sends no request", async t => {

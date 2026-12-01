@@ -68,7 +68,7 @@ export function createPhoneService({ database, github, clock = Date.now, maxPhon
   /** Runs `bootNow` in a separate request (on Vercel: a fresh function invocation). */
   dispatchBoot?: (userId: number, id: string) => Promise<void>;
   /** Opens and warms the direct video port during a boot; see warmDirectPort in direct-stream.ts. */
-  warmDirect?: (userId: number, id: string, boot: string) => Promise<unknown>;
+  warmDirect?: (userId: number, codespaceName: string, boot: string) => Promise<unknown>;
   disconnect?: (userId: number, id: string, codespaceName: string) => void;
   github: GitHub;
   /** Not used since phones stopped storing a runner secret. Callers may still pass it. */
@@ -131,9 +131,11 @@ export function createPhoneService({ database, github, clock = Date.now, maxPhon
     try {
       operationId = await diagnostics.current(userId, id);
       let firstStarted = started;
+      let codespaceName: string | undefined;
       const claimed = await transaction(database, async queries => {
         if (await busy.held(id, queries)) return false;
-        const before = (await queries.execute({ sql: "SELECT android_state, android_started_at FROM phones WHERE user_id = ? AND id = ?", args: [userId, id] })).rows[0];
+        const before = (await queries.execute({ sql: "SELECT android_state, android_started_at, codespace_name FROM phones WHERE user_id = ? AND id = ?", args: [userId, id] })).rows[0];
+        if (typeof before?.codespace_name === "string") codespaceName = before.codespace_name;
         // A retry joins a boot that is still running; keep its first start time for the total.
         const joining = before?.android_state === "booting" && typeof before.android_started_at === "string";
         if (joining) firstStarted = String(before.android_started_at);
@@ -147,7 +149,11 @@ export function createPhoneService({ database, github, clock = Date.now, maxPhon
       // Runs beside /boot, which waits ~40 s for Android, so it ends inside this request. It must
       // finish before the first viewer, so that viewer does not wait for GitHub's tunnel (warmDirectPort).
       // `started` is the new android_started_at: the ticket route then finds this boot in its port cache.
-      warming = warmDirect?.(userId, id, started).catch(() => {});
+      // A joining retry warms again on purpose. It writes a new android_started_at (the attempt that
+      // finishBoot and the runner's push event match on), and the ticket route looks up the port cache
+      // by that column. Warming with firstStarted would make every ticket of this boot miss the cache.
+      // The port is still public from the first attempt, so the second publish is short and harmless.
+      if (codespaceName) warming = warmDirect?.(userId, codespaceName, started).catch(error => logError("direct_port_warm", error));
       let booted = false;
       let runnerAlive = false;
       // True when the runner answered /boot. Its answer is final; only a broken call may still be booting.
@@ -189,6 +195,7 @@ export function createPhoneService({ database, github, clock = Date.now, maxPhon
     } finally {
       // Wait for the port warm-up only here, after the boot result is saved, so it never delays "ready".
       // On Vercel the function ends with this request; an unfinished warm-up would be cut off.
+      // It is bounded: at most 15 s for the publish and WARM_REQUEST_MS for the tunnel request.
       await warming;
       // Progress collection is independent of the readiness transaction.
       if (operationId && collectProgress) {

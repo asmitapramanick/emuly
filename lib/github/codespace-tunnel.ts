@@ -221,6 +221,10 @@ function varint(n: number) {
 }
 
 const DIRECT_PORT_ACCESS = { entries: [{ type: "Anonymous" as never, subjects: [], scopes: ["connect"] }] };
+type LoadedTunnel = Awaited<ReturnType<typeof loadCodespaceTunnel>>;
+const publicPortsAllowed = ({ body }: LoadedTunnel) => body.runtime_constraints?.allowed_port_privacy_settings?.includes("public") ?? true;
+const setDirectPortPublic = ({ tp, accessTokens, manager }: LoadedTunnel) => manager.createOrUpdateTunnelPort({ ...tp, accessTokens } as Tunnel,
+  { portNumber: PORTS.DIRECT, protocol: "http", labels: ["UserForwardedPort"], accessControl: DIRECT_PORT_ACCESS }, {});
 
 /**
  * Makes port 8791 (the runner's ticket-only stream port) public, as `gh codespace ports visibility`
@@ -229,12 +233,9 @@ const DIRECT_PORT_ACCESS = { entries: [{ type: "Anonymous" as never, subjects: [
  * start (see the port cache in lib/phone/direct-stream.ts).
  */
 export async function makeDirectPortPublic(token: string, codespaceName: string, signal?: AbortSignal) {
-  const { body, tp, accessTokens, manager } = await loadCodespaceTunnel(token, codespaceName, signal);
-  const allowed = body.runtime_constraints?.allowed_port_privacy_settings;
-  if (allowed && !allowed.includes("public")) return false;
-  const tunnel = { ...tp, accessTokens } as Tunnel;
-  await manager.createOrUpdateTunnelPort(tunnel, { portNumber: PORTS.DIRECT, protocol: "http", labels: ["UserForwardedPort"],
-    accessControl: DIRECT_PORT_ACCESS }, {});
+  const loaded = await loadCodespaceTunnel(token, codespaceName, signal);
+  if (!publicPortsAllowed(loaded)) return false;
+  await setDirectPortPublic(loaded);
   return true;
 }
 
@@ -245,13 +246,11 @@ export async function makeDirectPortPublic(token: string, codespaceName: string,
  * One more tunnel call than makeDirectPortPublic, so use it only to check a reported failure.
  */
 export async function reopenDirectPort(token: string, codespaceName: string, signal?: AbortSignal): Promise<"public" | "reopened" | "unavailable"> {
-  const { body, tp, accessTokens, manager, lookup } = await loadCodespaceTunnel(token, codespaceName, signal);
-  const allowed = body.runtime_constraints?.allowed_port_privacy_settings;
-  if (allowed && !allowed.includes("public")) return "unavailable";
-  const port = (await lookup()).ports?.find(item => item.portNumber === PORTS.DIRECT);
+  const loaded = await loadCodespaceTunnel(token, codespaceName, signal);
+  if (!publicPortsAllowed(loaded)) return "unavailable";
+  const port = (await loaded.lookup()).ports?.find(item => item.portNumber === PORTS.DIRECT);
   const anonymous = port?.accessControl?.entries?.some(entry => entry.type === TunnelAccessControlEntryType.Anonymous && !entry.isDeny && entry.scopes.includes("connect"));
   if (anonymous) return "public";
-  await manager.createOrUpdateTunnelPort({ ...tp, accessTokens } as Tunnel, { portNumber: PORTS.DIRECT, protocol: "http", labels: ["UserForwardedPort"],
-    accessControl: DIRECT_PORT_ACCESS }, {});
+  await setDirectPortPublic(loaded);
   return "reopened";
 }

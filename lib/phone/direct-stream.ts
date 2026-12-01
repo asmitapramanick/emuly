@@ -3,6 +3,8 @@ import { PORTS, runnerHost } from "../../phone/runner/contracts.mjs";
 import { getAccessToken } from "../github/github-token.ts";
 import { makeDirectPortPublic, reopenDirectPort } from "../github/codespace-tunnel.ts";
 import { issueChunkTicket, issueDirectTicket } from "./direct-ticket.ts";
+import { claimLease, leaseHeld } from "../data/coordination.ts";
+import { logError } from "../shared/log-error.ts";
 
 /** EMULY_DIRECT_STREAM: "off" (default), "all", or a comma list of user ids. */
 export function directStreamEnabled(userId: number, flag = process.env.EMULY_DIRECT_STREAM ?? "off") {
@@ -30,19 +32,95 @@ export const PUBLIC_WAIT_MS = 2_500;
 // existing phones would not get it; (3) an org policy that forbids public ports would ignore it.
 // It could only be a speed gain on top of this cache, never a replacement: keep this code as the safety net.
 type PortEntry = { boot: string | undefined; pending: Promise<boolean> };
-const g = globalThis as unknown as { __directPorts?: Map<string, PortEntry> };
+const g = globalThis as unknown as { __directPorts?: Map<string, PortEntry>; __directPortMarks?: PortMarks };
 const ports = () => g.__directPorts ??= new Map();
+/** Old codespaces would stay in the map forever; a phone list is far smaller than this. */
+const MAX_PORT_ENTRIES = 500;
+
+/**
+ * What one server instance tells the others, through coordination_leases (rows expire after 120 s).
+ * On Vercel the boot (warmDirectPort) and the first ticket usually run in different instances, and each
+ * has its own `ports()` map. Without a shared mark, the ticket instance would publish again and wait
+ * ~1.3 s for GitHub. 120 s covers the first viewer after a Wake; a later viewer pays one publish, as before.
+ */
+export type PortMarks = {
+  /** True when an instance made this boot's port public in the last 120 s. */
+  known(codespaceName: string, boot: string): Promise<boolean>;
+  mark(codespaceName: string, boot: string): Promise<void>;
+  /**
+   * True for the first recheck of this codespace and boot in 120 s. Bounds the GitHub calls that a
+   * browser (or a script with the user's cookie) can cause through POST /direct-result.
+   */
+  claimRecheck(codespaceName: string, boot: string): Promise<boolean>;
+};
+// Lazy, so importing this file never opens the database. A database error only costs speed
+// (one more publish) or keeps a reported block visible; it never opens a port or hides a block.
+const db = async () => (await import("../data/async-db.ts")).asyncDb();
+const databaseMarks: PortMarks = {
+  known: (cs, boot) => db().then(database => leaseHeld(database, `direct-public:${cs}:${boot}`)),
+  mark: (cs, boot) => db().then(database => claimLease(database, `direct-public:${cs}:${boot}`, "public")).then(() => {}),
+  claimRecheck: (cs, boot) => db().then(database => claimLease(database, `direct-recheck:${cs}:${boot}`, "recheck")),
+};
+// Every call is guarded here too, so no marks object can fail a publish or a recheck.
+const marks = (): PortMarks => {
+  const m = g.__directPortMarks ?? databaseMarks;
+  const guard = <T>(where: string, fallback: T) => (error: unknown) => { logError(where, error); return fallback; };
+  return {
+    known: (cs, boot) => m.known(cs, boot).catch(guard("direct_port_mark", false)),
+    mark: (cs, boot) => m.mark(cs, boot).catch(guard("direct_port_mark", undefined)),
+    claimRecheck: (cs, boot) => m.claimRecheck(cs, boot).catch(guard("direct_port_recheck", false)),
+  };
+};
+
+/** In-memory marks for tests and for a single local server. */
+export function memoryPortMarks(): PortMarks {
+  const held = new Set<string>();
+  const claim = (key: string) => { if (held.has(key)) return false; held.add(key); return true; };
+  return {
+    known: async (cs, boot) => held.has(`public:${cs}:${boot}`),
+    mark: async (cs, boot) => { held.add(`public:${cs}:${boot}`); },
+    claimRecheck: async (cs, boot) => claim(`recheck:${cs}:${boot}`),
+  };
+}
+/** Tests swap the shared marks; undefined restores the database. */
+export function setPortMarks(value: PortMarks | undefined) { g.__directPortMarks = value; }
+
+function remember(codespaceName: string, entry: PortEntry) {
+  const map = ports();
+  map.delete(codespaceName);
+  map.set(codespaceName, entry);
+  // A Map keeps insertion order, so the first key is the least recently set.
+  if (map.size > MAX_PORT_ENTRIES) map.delete(map.keys().next().value as string);
+}
 
 type PortOptions = { boot?: string | null; publish?: typeof makeDirectPortPublic; token?: typeof getAccessToken };
 
-/** One public-port call per codespace boot per server instance. A failure is forgotten, so a later ticket tries again. */
+/**
+ * One public-port call per codespace boot, shared across server instances for 120 s (PortMarks).
+ * A failure is logged and forgotten, so a later ticket tries again.
+ */
 export function ensureDirectPort(userId: number, codespaceName: string, { boot, publish = makeDirectPortPublic, token = getAccessToken }: PortOptions = {}) {
   const known = ports().get(codespaceName);
   if (known && (!boot || known.boot === boot)) return known.pending;
-  const entry: PortEntry = { boot: boot ?? known?.boot, pending: token(userId).then(secret => publish(secret, codespaceName, AbortSignal.timeout(15_000))).catch(() => false) };
+  const shared = marks();
+  const publishNow = () => token(userId).then(secret => publish(secret, codespaceName, AbortSignal.timeout(15_000)))
+    .then(async ok => { if (ok && boot) await shared.mark(codespaceName, boot); return ok; });
+  const entry: PortEntry = { boot: boot ?? known?.boot,
+    pending: (boot ? shared.known(codespaceName, boot) : Promise.resolve(false))
+      .then(hit => hit || publishNow())
+      .catch(error => { logError("direct_port_publish", error); return false; }) };
   void entry.pending.then(ok => { if (!ok && ports().get(codespaceName) === entry) ports().delete(codespaceName); });
-  ports().set(codespaceName, entry);
+  remember(codespaceName, entry);
   return entry.pending;
+}
+
+/** ensureDirectPort, but false after `ms`: the caller then uses the Vercel path. The timer is always cleared. */
+export async function waitForDirectPort(userId: number, codespaceName: string, boot: string | null | undefined, ms: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([ensureDirectPort(userId, codespaceName, { boot }),
+      new Promise<boolean>(resolve => { timer = setTimeout(() => resolve(false), ms); })]);
+  } finally { clearTimeout(timer); }
 }
 
 /**
@@ -51,15 +129,25 @@ export function ensureDirectPort(userId: number, codespaceName: string, { boot, 
  * not public (for example, a codespace restart that this server instance did not see).
  * We ask GitHub. "reopened": the port was closed and is public again, so it was our fault and the
  * caller must not save a network block. "public": the port was open, so the block is real and must
- * stay visible. "unknown": GitHub did not answer; the caller keeps the old behavior (save the block),
- * so a real block is never hidden by a GitHub error.
- * This runs only after a fast failure, at most once per tab, while video already plays through Vercel.
+ * stay visible. "unknown": GitHub did not answer, public ports are not allowed, or a check of this
+ * boot already ran in the last 120 s; the caller saves the block, so a real block is never hidden.
+ *
+ * The 120 s limit (PortMarks.claimRecheck) matters: if GitHub's answer never showed the port as public,
+ * every report would say "reopened", the browser would try direct again and report again, and a user
+ * with a real block would loop through ~3 GitHub calls per round and never see the notice.
  */
 export async function recheckDirectPort(userId: number, codespaceName: string, { boot, reopen = reopenDirectPort, token = getAccessToken }:
   { boot?: string | null; reopen?: typeof reopenDirectPort; token?: typeof getAccessToken } = {}): Promise<"reopened" | "public" | "unknown"> {
-  const state = await token(userId).then(secret => reopen(secret, codespaceName, AbortSignal.timeout(15_000))).catch(() => "unknown" as const);
-  if (state === "reopened" || state === "public") ports().set(codespaceName, { boot: boot ?? undefined, pending: Promise.resolve(true) });
-  return state === "reopened" || state === "public" ? state : "unknown";
+  const key = boot ?? ports().get(codespaceName)?.boot ?? "none";
+  if (!await marks().claimRecheck(codespaceName, key)) return "unknown";
+  const state = await token(userId).then(secret => reopen(secret, codespaceName, AbortSignal.timeout(15_000)))
+    .catch(error => { logError("direct_port_recheck", error); return "unknown" as const; });
+  if (state === "unavailable") logError("direct_port_recheck", new Error("public ports are not allowed for this codespace"));
+  if (state !== "reopened" && state !== "public") return "unknown";
+  const known = boot ?? ports().get(codespaceName)?.boot;
+  remember(codespaceName, { boot: known, pending: Promise.resolve(true) });
+  if (known) await marks().mark(codespaceName, known);
+  return state;
 }
 
 /**
@@ -77,12 +165,15 @@ export async function recheckDirectPort(userId: number, codespaceName: string, {
  * then finds a public, warm port. We keep DIRECT_OPEN_MS at 3 s, so a real network block still shows fast.
  * The request carries no ticket: the runner answers 404 and starts nothing. Never put a secret in it.
  * Errors are ignored: the first ticket still makes the port public, as before.
+ * The request waits at most WARM_REQUEST_MS: the stall lasted ~4.5 s, and performBoot waits for this
+ * warm-up after "ready" is saved, so a hanging tunnel must not keep the boot function alive for long.
  */
+const WARM_REQUEST_MS = 8_000;
 export async function warmDirectPort(userId: number, codespaceName: string, boot: string,
   { ensure = ensureDirectPort, request = fetch }: { ensure?: typeof ensureDirectPort; request?: typeof fetch } = {}) {
   if (!directStreamEnabled(userId)) return false;
   if (!await ensure(userId, codespaceName, { boot })) return false;
-  await request(`https://${runnerHost(codespaceName, PORTS.DIRECT)}/warm`, { method: "HEAD", signal: AbortSignal.timeout(15_000) })
+  await request(`https://${runnerHost(codespaceName, PORTS.DIRECT)}/warm`, { method: "HEAD", signal: AbortSignal.timeout(WARM_REQUEST_MS) })
     .then(response => response.body?.cancel(), () => {});
   return true;
 }
@@ -93,9 +184,7 @@ export type DirectStream = { url: string; ticket: string };
 export async function directStream(input: { userId: number; phoneId: string; codespaceName: string; sessionId: string; quality: string; origin: string; boot?: string | null }): Promise<DirectStream | undefined> {
   if (!directStreamEnabled(input.userId)) return undefined;
   // The first ticket waits a short time. If the port is not public yet, this view uses Vercel.
-  const ready = await Promise.race([ensureDirectPort(input.userId, input.codespaceName, { boot: input.boot }),
-    new Promise<boolean>(resolve => setTimeout(() => resolve(false), PUBLIC_WAIT_MS))]);
-  if (!ready) return undefined;
+  if (!await waitForDirectPort(input.userId, input.codespaceName, input.boot, PUBLIC_WAIT_MS)) return undefined;
   const ticket = issueDirectTicket({ ...input });
   return ticket ? { url: `wss://${runnerHost(input.codespaceName, PORTS.DIRECT)}`, ticket } : undefined;
 }
@@ -108,9 +197,7 @@ export type DirectChunks = { url: string; ticket: string; exp: number };
  */
 export async function directChunks(input: { userId: number; phoneId: string; codespaceName: string; operationId: string; origin: string; boot?: string | null }): Promise<DirectChunks | undefined> {
   if (!directStreamEnabled(input.userId)) return undefined;
-  const ready = await Promise.race([ensureDirectPort(input.userId, input.codespaceName, { boot: input.boot }),
-    new Promise<boolean>(resolve => setTimeout(() => resolve(false), PUBLIC_WAIT_MS))]);
-  if (!ready) return undefined;
+  if (!await waitForDirectPort(input.userId, input.codespaceName, input.boot, PUBLIC_WAIT_MS)) return undefined;
   const issued = issueChunkTicket(input);
   return issued ? { url: `https://${runnerHost(input.codespaceName, PORTS.DIRECT)}`, ...issued } : undefined;
 }

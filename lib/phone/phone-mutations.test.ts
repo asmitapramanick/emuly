@@ -890,13 +890,13 @@ test("a boot warms the direct port beside /boot, with this boot's start time, an
   // warm-up must start while Android boots (not after), use the new android_started_at, and never delay or fail "ready".
   const f = fixture(async () => Response.json({ codespaces: [space("generated-phone-aaaa", "Available")] }));
   const boot = Promise.withResolvers<Response>();
-  const warms: { id: string; boot: string }[] = [];
+  const warms: { codespace: string; boot: string }[] = [];
   const service = createPhoneService({ database: f.asyncDatabase, github: f.github, encrypt: (plain, context) => seal(plain, key, context),
     setup: async () => "ready", runner: async (_user, _id, path) => {
       if (path === "/health") return Response.json({ booted: false });
       return boot.promise;
     },
-    warmDirect: async (_user, id, started) => { warms.push({ id, boot: started }); throw new Error("tunnel down"); } });
+    warmDirect: async (_user, codespace, started) => { warms.push({ codespace, boot: started }); throw new Error("tunnel down"); } });
   const android = () => f.database.prepare("SELECT android_state, android_started_at FROM phones WHERE id = 'phone-aaaa'").get()!;
   try {
     f.add("phone-aaaa");
@@ -904,7 +904,7 @@ test("a boot warms the direct port beside /boot, with this boot's start time, an
     await flush();
     assert.equal(android().android_state, "booting");
     assert.equal(warms.length, 1, "the warm-up starts before Android is ready");
-    assert.equal(warms[0].id, "phone-aaaa");
+    assert.equal(warms[0].codespace, "generated-phone-aaaa", "the boot passes the codespace it already read; no second query");
     assert.equal(warms[0].boot, android().android_started_at, "keyed by this boot, so the ticket route finds it in its port cache");
     boot.resolve(Response.json({ booted: true }));
     await flush();
@@ -971,6 +971,40 @@ test("a broken /boot call keeps booting while the runner answers, so the next sy
     assert.equal(boots, 1);
     assert.equal(android().android_state, "booting");
     assert.equal(android().android_error, null);
+  } finally { [console.error, console.warn] = quiet; await f.close(); }
+});
+
+test("a joining retry warms the port again with its own start time, which is what the ticket route reads", async () => {
+  // Review of PR 55 asked to warm a joining retry with the first start time. That is wrong: the retry
+  // writes a new android_started_at (finishBoot matches on it), and tickets look up the port cache by it.
+  const f = fixture(async () => Response.json({ codespaces: [space("generated-phone-aaaa", "Available")] }));
+  let boots = 0;
+  const warms: { codespace: string; boot: string }[] = [];
+  const service = createPhoneService({ database: f.asyncDatabase, github: f.github, encrypt: (plain, context) => seal(plain, key, context),
+    setup: async () => "ready", runner: async (_user, _id, path) => {
+      if (path === "/boot") { boots++; throw new Error("Phone connection failed (/boot). Try again."); }
+      return Response.json({ booted: false });
+    },
+    warmDirect: async (_user, codespace, boot) => { warms.push({ codespace, boot }); } });
+  const started = () => String(f.database.prepare("SELECT android_started_at FROM phones WHERE id = 'phone-aaaa'").get()!.android_started_at);
+  const quiet = [console.error, console.warn];
+  console.error = console.warn = () => {};
+  try {
+    f.add("phone-aaaa");
+    await service.sync(1);
+    for (let i = 0; i < 50 && !boots; i++) await flush();
+    for (let i = 0; i < 20; i++) await flush();
+    assert.equal(warms.length, 1);
+    assert.equal(warms[0].boot, started());
+    await new Promise(resolve => setTimeout(resolve, 5));
+    await service.sync(1);
+    for (let i = 0; i < 50 && boots < 2; i++) await flush();
+    for (let i = 0; i < 20; i++) await flush();
+    assert.equal(boots, 2, "the second sync joined the boot");
+    assert.equal(warms.length, 2);
+    assert.equal(warms[1].codespace, "generated-phone-aaaa");
+    assert.equal(warms[1].boot, started(), "the retry warms with the start time the ticket route will read");
+    assert.notEqual(warms[1].boot, warms[0].boot);
   } finally { [console.error, console.warn] = quiet; await f.close(); }
 });
 

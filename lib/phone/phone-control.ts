@@ -25,7 +25,7 @@ export function phoneControl() {
     database: asyncDb(), github: createGitHubClient({ database: asyncDb(), accessToken: getAccessToken }), encrypt: seal,
     setup: createPhoneSetup({ token: userId => getAccessToken(userId) }),
     collectProgress: createPhoneSetup({ token: userId => getAccessToken(userId) }).collect,
-    runner: runnerRequest, disconnect: closeRunner, warmDirect, // Off Vercel (self-host, the VM scheduler) the process lives on, so a boot runs in it.
+    runner: runnerRequest, disconnect: closeRunner, warmDirect: warmDirectPort, // Off Vercel (self-host, the VM scheduler) the process lives on, so a boot runs in it.
     dispatchBoot: SELF_HOST || !process.env.VERCEL ? undefined : dispatchBoot,
     maxPhones: process.env.EMULY_MAX_PHONES ? Number(process.env.EMULY_MAX_PHONES) : undefined,
   });
@@ -102,8 +102,3 @@ async function dispatchBoot(userId: number, id: string): Promise<void> {
   if (response.status !== 202) throw new Error(`Boot dispatch returned ${response.status}`);
 }
 
-/** Opens and warms port 8791 while Android boots, so the first viewer after a Wake gets the direct path (warmDirectPort). */
-async function warmDirect(userId: number, id: string, boot: string) {
-  const row = (await asyncDb().execute({ sql: "SELECT codespace_name FROM phones WHERE user_id = ? AND id = ?", args: [userId, id] })).rows[0];
-  if (typeof row?.codespace_name === "string") await warmDirectPort(userId, row.codespace_name, boot);
-}
