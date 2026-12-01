@@ -5,7 +5,7 @@ import s from "@/components/console.module.css";
 
 export type Theme = "light" | "dark" | "system";
 const key = "emuly-theme";
-let transientTheme: Theme = "system";
+let transientTheme: Theme = "light";
 function preference(): Theme {
   try { const value = localStorage.getItem(key); return value === "light" || value === "dark" || value === "system" ? value : transientTheme; }
   catch { return transientTheme; }

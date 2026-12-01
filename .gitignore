@@ -20,6 +20,9 @@
 # production
 /build
 
+# Changelog videos are kept outside Git. Posters are tracked.
+/public/changelog/*.mp4
+
 # local data
 /.data/
 

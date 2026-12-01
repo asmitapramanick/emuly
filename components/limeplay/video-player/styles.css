@@ -1,0 +1,75 @@
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@import "tw-animate-css";
+@source "..";
+
+@theme inline {
+  --color-background: var(--lp-background);
+  --color-foreground: var(--lp-foreground);
+  --color-primary: var(--lp-primary);
+  --color-primary-foreground: var(--lp-primary-foreground);
+  --color-popover: var(--lp-background);
+  --color-popover-foreground: var(--lp-foreground);
+  --color-muted: var(--lp-muted);
+  --color-muted-foreground: var(--lp-muted-foreground);
+  --color-accent: var(--lp-muted);
+  --color-accent-foreground: var(--lp-foreground);
+  --color-secondary: var(--lp-muted);
+  --color-secondary-foreground: var(--lp-foreground);
+  --color-border: var(--lp-border);
+  --color-input: var(--lp-border);
+  --color-ring: var(--lp-primary);
+  --color-destructive: #fa7e91;
+}
+
+@utility hit-area {
+  &::before {
+    content: "";
+    position: absolute;
+    inset: calc(var(--lp-hit-y, 0px) * -1) calc(var(--lp-hit-x, 0px) * -1);
+    pointer-events: inherit;
+  }
+}
+@utility hit-area-x-* { --lp-hit-x: --value([length]); }
+@utility hit-area-y-* { --lp-hit-y: --value([length]); }
+
+.limeplay-video, [data-slot="dropdown-menu-content"], [data-slot="select-content"] {
+  --lp-background: #17181c;
+  --lp-foreground: #f7f8fa;
+  --lp-primary: #f7f8fa;
+  --lp-primary-foreground: #17181c;
+  --lp-muted: #303138;
+  --lp-muted-foreground: #c1c4cd;
+  --lp-border: #454650;
+}
+
+@layer base {
+  .limeplay-video :where(button) { border: 0 solid; }
+  .limeplay-video :where(h2, p) { margin: 0; }
+}
+
+.limeplay-video {
+  --lp-timeline-track-height: 4px;
+  --lp-timeline-track-height-active: 7px;
+}
+
+.limeplay-video [data-layout-type="controls-bottom-container"] {
+  --lp-control-shadow: #000b;
+  text-shadow: 0 1px 3px var(--lp-control-shadow);
+}
+
+.limeplay-video [data-layout-type="controls-bottom-container"] button svg {
+  filter: drop-shadow(0 1px 2px var(--lp-control-shadow));
+}
+
+.limeplay-video [data-control-ink="dark"] {
+  --lp-foreground: #162132;
+  --lp-primary: #162132;
+  --lp-primary-foreground: #fff;
+  --lp-muted: #dce3ec;
+  --lp-muted-foreground: #314057;
+  --lp-border: #637186;
+  --lp-control-shadow: #fff8;
+  color: var(--lp-foreground);
+  text-shadow: 0 1px 3px var(--lp-control-shadow);
+}

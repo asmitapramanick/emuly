@@ -1,0 +1,90 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": [
+    "typescript",
+    "react",
+    "nextjs",
+    "import",
+    "jsx-a11y",
+    "node"
+  ],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn"
+  },
+  "options": {
+    "typeAware": true
+  },
+  "settings": {
+    "react": {
+      "version": "19.3.0"
+    }
+  },
+  "rules": {
+    "react/rules-of-hooks": "warn",
+    "react/exhaustive-deps": "warn",
+    "typescript/no-floating-promises": "warn",
+    "typescript/no-misused-promises": "warn",
+    "typescript/await-thenable": "warn",
+    "import/no-cycle": "warn",
+    "react/react-in-jsx-scope": "off",
+    "typescript/no-unsafe-type-assertion": "off",
+    "typescript/no-unnecessary-type-assertion": "off",
+    "eslint/no-underscore-dangle": "off",
+    "import/no-unassigned-import": "off",
+    "eslint/no-shadow": "off",
+    "typescript/consistent-return": "off",
+    "typescript/no-base-to-string": "warn",
+    "typescript/restrict-template-expressions": "warn",
+    "jsx-a11y/no-autofocus": "off",
+    "eslint/no-unused-vars": "warn",
+    "react/set-state-in-effect": "warn",
+    "typescript/unbound-method": "warn",
+    "react/refs": "warn",
+    "eslint/no-useless-escape": "warn",
+    "nextjs/no-img-element": "warn",
+    "eslint/no-unused-expressions": "warn",
+    "eslint/no-control-regex": "warn",
+    "typescript/require-array-sort-compare": "warn",
+    "typescript/no-redundant-type-constituents": "warn",
+    "typescript/no-misused-spread": "warn",
+    "react/purity": "warn",
+    "nextjs/no-html-link-for-pages": "warn",
+    "jsx-a11y/prefer-tag-over-role": "off",
+    "jsx-a11y/interactive-supports-focus": "warn",
+    "jsx-a11y/label-has-associated-control": "warn",
+    "jsx-a11y/no-noninteractive-element-interactions": "warn",
+    "jsx-a11y/no-noninteractive-element-to-interactive-role": "warn",
+    "jsx-a11y/no-noninteractive-tabindex": "warn",
+    "jsx-a11y/role-has-required-aria-props": "warn"
+  },
+  "overrides": [
+    {
+      "files": ["components/limeplay/hooks/use-playlist.ts", "components/limeplay/hooks/use-player.ts"],
+      "rules": { "react/immutability": "off" }
+    },
+    {
+      "files": ["components/limeplay/lib/slot.tsx"],
+      "rules": { "react/use-memo": "off" }
+    },
+    {
+      "files": [
+        "**/*.test.ts",
+        "scripts/**"
+      ],
+      "rules": {
+        "typescript/no-floating-promises": "off",
+        "typescript/no-base-to-string": "off",
+        "typescript/restrict-template-expressions": "off",
+        "typescript/unbound-method": "off"
+      }
+    }
+  ],
+  "ignorePatterns": [
+    ".next/**",
+    "node_modules/**",
+    "public/**",
+    "test-shots/**",
+    "deploy/**"
+  ]
+}

@@ -40,13 +40,15 @@ const nextConfig: NextConfig = {
     ] };
   },
   // OAuth callback URLs contain one-time codes. Never write request URLs to dev logs.
-  logging: { incomingRequests: false },
-  cacheComponents: true,
+  logging: { incomingRequests: false },  cacheComponents: true,
   partialPrefetching: true,
   // Codespace tunnel stack (lib/github/codespace-tunnel.ts). These packages use optional
   // requires (node-rsa, cpu-features) and native Node APIs, so load them with plain require.
   // GET /v1/cli serves this file; a traced deployment must contain it.
   outputFileTracingIncludes: { "/v1/cli": ["./bin/emuly.mjs"] },
+  // Vercel uses Turso through @libsql/client/web, so native SQLite (about 9 MB per function) is dead
+  // weight. lib/data/async-database.ts loads it only for file: URLs. Self-host copies full node_modules.
+  outputFileTracingExcludes: { "*": ["node_modules/**/@libsql/{linux,darwin,win32}-*/**", "node_modules/**/libsql/**"] },
   serverExternalPackages: [
     "@microsoft/dev-tunnels-connections", "@microsoft/dev-tunnels-management",
     "@microsoft/dev-tunnels-contracts", "@microsoft/dev-tunnels-ssh", "@microsoft/dev-tunnels-ssh-tcp",

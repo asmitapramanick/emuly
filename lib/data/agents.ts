@@ -149,6 +149,8 @@ export async function getDeviceRequest(database: DatabaseQueries, rawUserCode: u
   now = Date.now()): Promise<DeviceRequest | null> {
   const userCode = normalizeUserCode(rawUserCode);
   if (!userCode) return null;
+  // No status filter: /link also explains expired and approved codes. The agent_device_codes_user_code
+  // index serves this read; the partial pending-only index cannot.
   const row = (await database.execute({ sql: `SELECT user_code, status, created_at, expires_at
     FROM agent_device_codes WHERE user_code = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`,
     args: [userCode] })).rows[0] as unknown as

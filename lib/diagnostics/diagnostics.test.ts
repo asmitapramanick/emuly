@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createClient } from "../data/async-database.ts";
 import { migrateHosted } from "../data/hosted-migrations.ts";
 import { validateStep, type Step } from "./diagnostic-contract.ts";
-import { createDiagnostics, measure } from "./diagnostics.ts";
+import { createDiagnostics, diagnosticHealth, measure } from "./diagnostics.ts";
 import { diagnosticReport } from "./diagnostic-reports.ts";
 import { createPhoneObservations, phoneObservations } from "../phone/phone-observation.ts";
 import { createDiagnosticBrowserApi } from "./diagnostic-browser-api.ts";
@@ -220,5 +220,26 @@ test("a quiet viewing session ends from stored steps: succeeded, failed, or inte
     assert.equal(await outcome(cut), "interrupted");
     assert.equal(await outcome(active), "running");
     assert.equal((await f.database.execute({ sql: "SELECT count(*) AS n FROM diagnostic_steps WHERE code IN ('coverage_gap','observer_restart') AND operation_id = ?", args: [quiet] })).rows[0]?.n, 0);
+  } finally { f.close(); }
+});
+
+test("health counters flush to the all-time total and to today's row, and the health report shows them by day", async () => {
+  const f = await fixture();
+  try {
+    await f.store.prune();
+    const total = async () => Number((await f.database.execute({ sql: "SELECT count FROM diagnostic_health WHERE code = 'collectorFailures'", args: [] })).rows[0]?.count ?? 0);
+    const daily = async () => Number((await f.database.execute({ sql: "SELECT sum(count) AS n FROM diagnostic_health_daily WHERE code = 'collectorFailures' AND day = ?", args: [new Date().toISOString().slice(0, 10)] })).rows[0]?.n ?? 0);
+    const before = await total(), beforeDaily = await daily();
+    await f.database.execute({ sql: "INSERT INTO diagnostic_health_daily VALUES ('2000-01-01', 'collectorFailures', 9)", args: [] });
+    diagnosticHealth.collectorFailures += 2;
+    await f.store.prune();
+    diagnosticHealth.collectorFailures += 1;
+    await f.store.prune();
+    const today = new Date().toISOString().slice(0, 10);
+    assert.equal(await total(), before + 3);
+    assert.equal(await daily(), beforeDaily + 3);
+    // The 90-day prune removed the old row, so only today's row is left.
+    const report = await diagnosticReport(f.database, "health") as { daily: { day: string; code: string; count: number }[] };
+    assert.deepEqual(report.daily.filter(r => r.code === "collectorFailures").map(r => [r.day, Number(r.count)]), [[today, beforeDaily + 3]]);
   } finally { f.close(); }
 });

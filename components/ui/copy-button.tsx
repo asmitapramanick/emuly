@@ -26,20 +26,27 @@ export async function copyPending(text: Promise<string>) {
   return true;
 }
 
-export function CopyButton({ text, label = "Copy", description }: { text: string; label?: string; description?: string }) {
+export function CopyButton({ text, label = "Copy", description, className, prepareSetupPrompt = false }: {
+  text: string;
+  label?: string;
+  description?: string;
+  className?: string;
+  prepareSetupPrompt?: boolean;
+}) {
   const [failed, setFailed] = useState(false);
   const [copied, setCopied] = useState(false);
   const [pending, setPending] = useState(false);
-  const [value, setValue] = useState(text);
+  const [setupPrompt, setSetupPrompt] = useState<string>();
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const notify = useToast();
   useEffect(() => () => clearTimeout(timer.current), []);
   const done = () => { setFailed(false); setCopied(true); clearTimeout(timer.current); timer.current = setTimeout(() => setCopied(false), 2500); };
-  return <><Button tiny aria-label={description ?? label} aria-busy={pending || undefined} disabled={pending} onClick={async () => {
-    if (label !== "Copy prompt") {
-      if (await copyText(value, notify, "Copied")) done(); else setFailed(true);
-      return;
-    }
+  async function copyPlain() {
+    if (await copyText(text, notify, "Copied")) done(); else setFailed(true);
+  }
+
+  // The setup prompt carries a one-time setup code, so it asks the server for a fresh one on each click.
+  async function copySetup() {
     setPending(true);
     const fresh = freshPrompt();
     fresh.catch(() => {});
@@ -47,12 +54,14 @@ export function CopyButton({ text, label = "Copy", description }: { text: string
       let early = false;
       try { early = await copyPending(fresh.then(f => f.prompt)); } catch { early = false; }
       const { prompt, device } = await fresh;
-      setValue(prompt);
+      setSetupPrompt(prompt);
       if (early) { notify(`${device ? DEVICE_COPY_TOAST : "Prompt copied"}.`); done(); }
       else if (await copyText(prompt, notify, device ? DEVICE_COPY_TOAST : "Prompt copied")) done();
       else setFailed(true);
     }
     catch (error) { notify(error instanceof Error ? error.message : "Could not make a setup code."); }
     finally { setPending(false); }
-  }}><span aria-live="polite">{pending ? "Preparing…" : copied ? "Copied ✓" : label}</span></Button>{failed && <label className={s.copyFallback}>Copy this text manually<textarea readOnly value={value} aria-label="Text to copy manually" onFocus={event => event.target.select()} /></label>}</>;
+  }
+
+  return <><Button tiny className={className} aria-label={description ?? label} aria-busy={pending || undefined} disabled={pending} onClick={prepareSetupPrompt ? copySetup : copyPlain}><span aria-live="polite">{pending ? "Preparing…" : copied ? "Copied ✓" : label}</span></Button>{failed && <label className={s.copyFallback}>Copy this text manually<textarea readOnly value={setupPrompt ?? text} aria-label="Text to copy manually" onFocus={event => event.target.select()} /></label>}</>;
 }

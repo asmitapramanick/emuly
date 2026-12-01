@@ -504,4 +504,17 @@ export const MIGRATIONS = [
   CREATE INDEX events_user_phone_id ON events(user_id, phone_id, id);
   CREATE INDEX phone_app_installs_user ON phone_app_installs(user_id);
   `,
+  // The diagnostic_health counters split by UTC day, so a report can show when write failures happened.
+  // diagnostic_health keeps the all-time totals. Fixed codes only; rows live 90 days.
+  `CREATE TABLE diagnostic_health_daily (
+    day TEXT NOT NULL, code TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY(day, code)
+  );`,
+  // The user-and-kind reads of events: the mutation rate limit (lib/data/rate-limit.ts, in each
+  // create/start/stop/keep transaction) and the quota error check (lib/github/account-usage.ts).
+  // events_user alone read every event of the user. Measured at 100,000 events: 6.7 ms -> 0.6 µs and 6.0 ms -> 0.2 ms.
+  `CREATE INDEX events_user_kind_ts ON events(user_id, kind, ts);`,
+  // The /link read of a device code (getDeviceRequest in lib/data/agents.ts). It must also find expired
+  // and approved codes, so it cannot use the partial agent_device_codes_pending_code index and scanned
+  // the table. created_at serves its ORDER BY created_at DESC LIMIT 1.
+  `CREATE INDEX agent_device_codes_user_code ON agent_device_codes(user_code, created_at);`,
 ];
