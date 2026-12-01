@@ -1,4 +1,4 @@
-﻿import { test, type TestContext } from "node:test";
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 import { createPhoneVideoConnection, type VideoConnectionState } from "../../components/phone/phone-video-connection.ts";
@@ -11,6 +11,9 @@ function browser(t: TestContext, supported = true) {
   const document = Object.assign(new EventTarget(), { hidden: false });
   const window = new EventTarget();
   const sockets: Socket[] = [], decoders: Decoder[] = [];
+  // Frames copied with clone() and not closed yet: proves the hidden tab holds at most one.
+  const clones = { open: 0 };
+  const drawn: number[] = [];
   const requests: { url: string; signal?: AbortSignal | null }[] = [];
   const animations = new Map<number, FrameRequestCallback>();
   let animation = 0;
@@ -40,7 +43,9 @@ function browser(t: TestContext, supported = true) {
     decode(chunk: { timestamp: number }) { this.decoded.push(chunk.timestamp); if (this.automatic) this.output(chunk.timestamp); }
     output(timestamp: number) {
       let closed = false;
-      this.callbacks.output({ timestamp, close: () => { closed = true; } } as VideoFrame);
+      const clone = () => { clones.open++; let gone = false;
+        return { timestamp, clone, close: () => { if (!gone) { gone = true; clones.open--; } } } as unknown as VideoFrame; };
+      this.callbacks.output({ timestamp, clone, close: () => { closed = true; } } as unknown as VideoFrame);
       assert.equal(closed, true, "every decoder output releases its frame");
     }
     close() { this.state = "closed"; }
@@ -69,8 +74,11 @@ function browser(t: TestContext, supported = true) {
   } });
   let ticket: () => Promise<unknown> = async () => ({ ticket: "synthetic", attemptId: "attempt" });
   let failure: { status: number; body: unknown } | undefined;
+  // What POST /direct-result answers; undefined keeps the old reply (no status, so not "reopened").
+  let directResult: unknown;
   replace("fetch", async (url: string, init: RequestInit) => {
     requests.push({ url, signal: init.signal });
+    if (directResult !== undefined && url.endsWith("/direct-result")) return { ok: true, status: 200, json: async () => directResult };
     if (failure) {
       const current = failure;
       return { ok: false, status: current.status, json: async () => current.body };
@@ -79,10 +87,16 @@ function browser(t: TestContext, supported = true) {
   });
   const states: VideoConnectionState[] = [];
   let frames = 0, saver = 0;
+  // How the canvas answers a draw: "ok", "refuse" (returns false, e.g. no 2d context) or "throw".
+  let draw: "ok" | "refuse" | "throw" = "ok";
   const direct: string[] = [];
   const start = () => {
     const connection = createPhoneVideoConnection({ id: "phone/a", quality: "auto", onDirect: result => direct.push(result),
-      onState: state => states.push(state), onFrame: () => { frames++; return true; },
+      onState: state => states.push(state), onFrame: frame => {
+        if (draw === "throw") throw new Error("canvas lost");
+        if (draw === "refuse") return false;
+        frames++; drawn.push(frame.timestamp); return true;
+      },
       onStats: () => {}, onSaver: () => { saver++; } });
     sessions.push(connection);
     return connection;
@@ -93,9 +107,10 @@ function browser(t: TestContext, supported = true) {
     new Uint8Array(bytes, 17).set([0, 0, 0, 1, 0x67, 0x42, 0x80, 0x1f, 0, 0, 1, 0x68]);
     socket.onmessage?.({ data: bytes });
   }
-  return { start, direct, states, sockets, decoders, requests, beacons, document, window, animations, packet,
+  return { start, clones, drawn, direct, states, sockets, decoders, requests, beacons, document, window, animations, packet,
     frames: () => frames, saver: () => saver, ticket: (next: typeof ticket) => { ticket = next; },
-    fail: (status: number, body: unknown) => { failure = { status, body }; } };
+    fail: (status: number, body: unknown) => { failure = { status, body }; },
+    drawMode: (mode: typeof draw) => { draw = mode; }, directResult: (value: unknown) => { directResult = value; } };
 }
 
 test("live sessions decode, send controls, retry, and reject callbacks from the previous attempt", async t => {
@@ -358,6 +373,126 @@ test("a tab switch keeps a live socket streaming, so input works at once", async
   session.dispose();
 });
 
+test("hidden-tab freeze: the newest frame decoded while hidden is drawn at once on return, with no network trip", async t => {
+  // Regression (1 Dec 2026): the phone changed while the tab was hidden, then stood still. The tab came
+  // back "streaming" but kept the old picture for 25 s, because a static phone sends no new frame.
+  const b = browser(t), session = b.start(); await setImmediate();
+  const ws = b.sockets[0];
+  b.packet(ws, 2); b.packet(ws, 1, 100);
+  assert.deepEqual(b.drawn, [100]);
+  const hide = (hidden: boolean) => { Object.defineProperty(b.document, "hidden", { configurable: true, value: hidden }); b.document.dispatchEvent(new Event("visibilitychange")); };
+  hide(true);
+  b.packet(ws, 0, 200); b.packet(ws, 0, 300); b.packet(ws, 0, 400);
+  assert.deepEqual(b.drawn, [100], "a hidden tab does not draw");
+  assert.equal(b.clones.open, 1, "only the newest hidden frame is kept; older ones are released");
+  const before = ws.messages.length;
+  hide(false);
+  assert.deepEqual(b.drawn, [100, 400], "the screen shows the phone's current picture at once");
+  assert.equal(b.clones.open, 0, "the held frame is released after it is drawn");
+  assert.equal(b.states.at(-1), "streaming");
+  assert.ok(!ws.messages.slice(before).some(m => JSON.parse(m).type === "keyframe"), "no keyframe request: no network trip");
+  assert.equal(b.sockets.length, 1, "the live socket is kept");
+  session.dispose();
+});
+
+test("hidden-tab freeze: with no frame from the hidden time, the return asks the runner for a keyframe", async t => {
+  const b = browser(t), session = b.start(); await setImmediate();
+  const ws = b.sockets[0];
+  b.packet(ws, 2); b.packet(ws, 1, 100);
+  const hide = (hidden: boolean) => { Object.defineProperty(b.document, "hidden", { configurable: true, value: hidden }); b.document.dispatchEvent(new Event("visibilitychange")); };
+  hide(true); hide(false);
+  assert.ok(ws.messages.some(m => JSON.parse(m).type === "keyframe"));
+  session.dispose();
+});
+
+test("hidden-tab freeze: a held frame is released when the hidden tab disconnects or the view closes", async t => {
+  const b = browser(t), session = b.start(); await setImmediate();
+  const ws = b.sockets[0];
+  b.packet(ws, 2); b.packet(ws, 1, 100);
+  Object.defineProperty(b.document, "hidden", { configurable: true, value: true }); b.document.dispatchEvent(new Event("visibilitychange"));
+  b.packet(ws, 0, 200);
+  assert.equal(b.clones.open, 1);
+  t.mock.timers.tick(60_000);
+  assert.equal(b.clones.open, 0, "the 60 s hidden disconnect frees the frame");
+  session.dispose();
+});
+
+const hideTab = (b: ReturnType<typeof browser>, hidden: boolean) => {
+  Object.defineProperty(b.document, "hidden", { configurable: true, value: hidden }); b.document.dispatchEvent(new Event("visibilitychange"));
+};
+
+test("hidden-tab freeze: a frame that finishes decoding just after the return is drawn, not dropped as old", async t => {
+  // Review of PR 55: decoding is asynchronous. Packet 300 arrived while hidden but decoded after the tab
+  // came back. resume() used to move the frame gate to "now", so 300 was dropped and a still phone
+  // showed the older held frame 200.
+  const b = browser(t), session = b.start(); await setImmediate();
+  const ws = b.sockets[0];
+  b.packet(ws, 2); b.packet(ws, 1, 100);
+  hideTab(b, true);
+  b.packet(ws, 0, 200);
+  b.decoders[0].automatic = false;
+  t.mock.timers.tick(50);
+  b.packet(ws, 0, 300);
+  t.mock.timers.tick(50);
+  hideTab(b, false);
+  assert.deepEqual(b.drawn, [100, 200], "the held frame is drawn at once");
+  b.decoders[0].output(300);
+  assert.deepEqual(b.drawn, [100, 200, 300], "the newer frame still in the decoder is drawn too");
+  assert.equal(b.clones.open, 0);
+  session.dispose();
+});
+
+test("hidden-tab freeze: a tab hidden before its first paint holds no frame, and its return reconnects cleanly", async t => {
+  const b = browser(t), session = b.start(); await setImmediate();
+  const ws = b.sockets[0];
+  ws.onopen?.();
+  b.packet(ws, 2);
+  hideTab(b, true);
+  b.packet(ws, 1, 100); b.packet(ws, 0, 200);
+  assert.equal(b.clones.open, 0, "no ~1 MB frame is kept for a socket that never painted");
+  hideTab(b, false);
+  assert.equal(b.clones.open, 0);
+  assert.deepEqual(b.drawn, []);
+  session.dispose();
+});
+
+for (const mode of ["refuse", "throw"] as const) test(`hidden-tab freeze: a canvas that ${mode}s the held frame still asks for a keyframe and streams`, async t => {
+  {
+    const b = browser(t), session = b.start(); await setImmediate();
+    const errors = t.mock.method(console, "error", () => {});
+    const ws = b.sockets[0];
+    b.packet(ws, 2); b.packet(ws, 1, 100);
+    hideTab(b, true);
+    b.packet(ws, 0, 200);
+    b.drawMode(mode);
+    const before = ws.messages.length;
+    hideTab(b, false);
+    assert.ok(ws.messages.slice(before).some(m => JSON.parse(m).type === "keyframe"), `${mode}: asks for a keyframe`);
+    assert.equal(b.states.at(-1), "streaming", `${mode}: the view does not stay suspended`);
+    assert.equal(b.clones.open, 0, `${mode}: the held frame is released`);
+    if (mode === "throw") assert.equal(errors.mock.callCount(), 1, "the failed draw is logged, without its message");
+    errors.mock.restore();
+    session.dispose();
+  }
+});
+
+test("hidden-tab freeze: many hide and show cycles never keep more than one frame", async t => {
+  const b = browser(t), session = b.start(); await setImmediate();
+  const ws = b.sockets[0];
+  b.packet(ws, 2); b.packet(ws, 1, 100);
+  let pts = 100;
+  for (let i = 0; i < 50; i++) {
+    hideTab(b, true);
+    for (let j = 0; j < 5; j++) { b.packet(ws, 0, pts += 10); assert.ok(b.clones.open <= 1); }
+    t.mock.timers.tick(300);
+    hideTab(b, false);
+    assert.equal(b.drawn.at(-1), pts, `cycle ${i}: the newest frame is on screen`);
+    assert.equal(b.clones.open, 0);
+  }
+  assert.equal(b.sockets.length, 1, "no reconnect in 50 cycles");
+  session.dispose();
+});
+
 test("old frames are skipped up to a fresh keyframe, and video that stays old reconnects with saver", async t => {
   const b = browser(t); b.start(); await setImmediate();
   const ws = b.sockets[0];
@@ -529,4 +664,57 @@ test("direct: no direct ticket uses Vercel as before", async t => {
   const session = b.start(); await setImmediate();
   assert.equal(b.sockets[0].url.host, "phone.invalid");
   session.dispose();
+});
+
+test("direct: a report answered after the view closed changes nothing", async t => {
+  const b = browser(t); storage(t);
+  b.ticket(async () => ({ ticket: "vercel", attemptId: "attempt", direct: DIRECT }));
+  const session = b.start(); await setImmediate();
+  t.mock.timers.tick(200); b.sockets[0].close(1006);
+  session.dispose();
+  await setImmediate(); await setImmediate();
+  assert.deepEqual(b.direct, [], "no notice for a view that is gone");
+});
+
+test("direct: a reopened port switches back to direct once per tab; a second fast failure is a real block", async t => {
+  // Review of PR 55: if the server always answered "reopened", the tab tried direct, failed and
+  // reported again for ever, and a user with a real block never saw the notice.
+  const b = browser(t); const items = storage(t);
+  b.ticket(async () => ({ ticket: "vercel", attemptId: "attempt", direct: DIRECT }));
+  b.directResult({ portReopened: true });
+  const reports = () => b.requests.filter(r => r.url === "/app/phones/phone%2Fa/direct-result").length;
+  b.start(); await setImmediate();
+  t.mock.timers.tick(200); b.sockets.at(-1)!.close(1006);
+  for (let i = 0; i < 6; i++) await setImmediate();
+  assert.equal(reports(), 1);
+  assert.deepEqual(b.direct, [], "the first reopen shows no notice");
+  assert.equal(b.sockets.at(-1)!.url.host, "phone-a-8791.app.github.dev", "and goes back to direct");
+  t.mock.timers.tick(200); b.sockets.at(-1)!.close(1006);
+  for (let i = 0; i < 6; i++) await setImmediate();
+  assert.equal(reports(), 2);
+  assert.equal(b.direct[0], "blocked", "the second one is treated as a real block");
+  assert.equal(b.sockets.at(-1)!.url.host, "phone.invalid", "and stays on Vercel");
+  assert.equal(items.get("emuly-direct-reported:phone/a"), "blocked", "so no more reports are sent");
+  for (let i = 0; i < 5; i++) { t.mock.timers.tick(60_000); for (let j = 0; j < 4; j++) await setImmediate(); }
+  assert.equal(reports(), 2, "no loop");
+});
+
+test("direct: after a direct socket opens, a later restart may reopen the port again in the same tab", async t => {
+  // Review of the fix: the once-per-tab guard never cleared, so a tab open across Stop and Wake
+  // showed DNS advice for a port the server had just reopened.
+  const b = browser(t); const items = storage(t);
+  b.ticket(async () => ({ ticket: "vercel", attemptId: "attempt", direct: DIRECT }));
+  b.directResult({ portReopened: true });
+  b.start(); await setImmediate();
+  t.mock.timers.tick(200); b.sockets.at(-1)!.close(1006);
+  for (let i = 0; i < 6; i++) await setImmediate();
+  assert.equal(items.get("emuly-direct-reopened:phone/a"), "1");
+  b.sockets.at(-1)!.onopen?.();
+  for (let i = 0; i < 4; i++) await setImmediate();
+  assert.equal(items.get("emuly-direct-reopened:phone/a"), undefined, "a working direct socket clears the guard");
+  b.sockets.at(-1)!.close(1006);
+  t.mock.timers.tick(1000); for (let i = 0; i < 6; i++) await setImmediate();
+  t.mock.timers.tick(200); b.sockets.at(-1)!.close(1006);
+  for (let i = 0; i < 6; i++) await setImmediate();
+  assert.ok(!b.direct.includes("blocked"), "the second restart's reopen is honoured too");
 });

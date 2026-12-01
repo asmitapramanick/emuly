@@ -53,7 +53,7 @@ const STOP_ATTEMPTS = 3;
 /** How long a wake asks the autostarted runner before setup falls back to SSH. */
 const WAKE_CHECK_MS = 20_000;
 
-export function createPhoneService({ database, github, clock = Date.now, maxPhones, setup, collectProgress, runner, dispatchBoot, disconnect, userLockWaitMs = USER_LOCK_WAIT_MS, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), emit = (event, queries = database) => emitEvent(event, queries) }: {
+export function createPhoneService({ database, github, clock = Date.now, maxPhones, setup, collectProgress, runner, dispatchBoot, warmDirect, disconnect, userLockWaitMs = USER_LOCK_WAIT_MS, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), emit = (event, queries = database) => emitEvent(event, queries) }: {
   database: Client;
   /** How long a user action waits for the phone lock. Tests pass a short value; production uses the default. */
   userLockWaitMs?: number;
@@ -67,6 +67,8 @@ export function createPhoneService({ database, github, clock = Date.now, maxPhon
   runner?: (userId: number, id: string, path: "/boot" | "/stop" | "/health", body?: Record<string, unknown>) => Promise<Response>;
   /** Runs `bootNow` in a separate request (on Vercel: a fresh function invocation). */
   dispatchBoot?: (userId: number, id: string) => Promise<void>;
+  /** Opens and warms the direct video port during a boot; see warmDirectPort in direct-stream.ts. */
+  warmDirect?: (userId: number, codespaceName: string, boot: string) => Promise<unknown>;
   disconnect?: (userId: number, id: string, codespaceName: string) => void;
   github: GitHub;
   /** Not used since phones stopped storing a runner secret. Callers may still pass it. */
@@ -125,12 +127,15 @@ export function createPhoneService({ database, github, clock = Date.now, maxPhon
     if (!runner || (await busy.held(id))) return;
     const started = iso();
     let operationId: string | undefined;
+    let warming: Promise<unknown> | undefined;
     try {
       operationId = await diagnostics.current(userId, id);
       let firstStarted = started;
+      let codespaceName: string | undefined;
       const claimed = await transaction(database, async queries => {
         if (await busy.held(id, queries)) return false;
-        const before = (await queries.execute({ sql: "SELECT android_state, android_started_at FROM phones WHERE user_id = ? AND id = ?", args: [userId, id] })).rows[0];
+        const before = (await queries.execute({ sql: "SELECT android_state, android_started_at, codespace_name FROM phones WHERE user_id = ? AND id = ?", args: [userId, id] })).rows[0];
+        if (typeof before?.codespace_name === "string") codespaceName = before.codespace_name;
         // A retry joins a boot that is still running; keep its first start time for the total.
         const joining = before?.android_state === "booting" && typeof before.android_started_at === "string";
         if (joining) firstStarted = String(before.android_started_at);
@@ -141,6 +146,14 @@ export function createPhoneService({ database, github, clock = Date.now, maxPhon
         return true;
       });
       if (!claimed) return;
+      // Runs beside /boot, which waits ~40 s for Android, so it ends inside this request. It must
+      // finish before the first viewer, so that viewer does not wait for GitHub's tunnel (warmDirectPort).
+      // `started` is the new android_started_at: the ticket route then finds this boot in its port cache.
+      // A joining retry warms again on purpose. It writes a new android_started_at (the attempt that
+      // finishBoot and the runner's push event match on), and the ticket route looks up the port cache
+      // by that column. Warming with firstStarted would make every ticket of this boot miss the cache.
+      // The port is still public from the first attempt, so the second publish is short and harmless.
+      if (codespaceName) warming = warmDirect?.(userId, codespaceName, started).catch(error => logError("direct_port_warm", error));
       let booted = false;
       let runnerAlive = false;
       // True when the runner answered /boot. Its answer is final; only a broken call may still be booting.
@@ -180,6 +193,10 @@ export function createPhoneService({ database, github, clock = Date.now, maxPhon
       const changed = ended !== "stale";
       void diagnostics.finish(operationId, changed ? booted ? "succeeded" : "failed" : "cancelled");
     } finally {
+      // Wait for the port warm-up only here, after the boot result is saved, so it never delays "ready".
+      // On Vercel the function ends with this request; an unfinished warm-up would be cut off.
+      // It is bounded: at most 15 s for the publish and WARM_REQUEST_MS for the tunnel request.
+      await warming;
       // Progress collection is independent of the readiness transaction.
       if (operationId && collectProgress) {
         const target = (await database.execute({ sql: "SELECT codespace_name FROM phones WHERE id = ? AND user_id = ? AND state = 'running'", args: [id, userId] })).rows[0];

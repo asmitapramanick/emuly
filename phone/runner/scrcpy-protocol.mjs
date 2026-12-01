@@ -1,4 +1,20 @@
-﻿// scrcpy 3.3.4 protocol. All integers are big endian.
+﻿// scrcpy 5.0.1 protocol. All integers are big endian.
+
+/**
+ * The scrcpy server version. The server refuses a client whose version string differs from its own,
+ * so every spawn must pass exactly this, and phone/scripts/setup.sh must download this release
+ * (lib/phone/phone-video.test.ts checks that). Change all of it together, and raise RUNNER_VERSION.
+ */
+export const SCRCPY_VERSION = "5.0.1";
+
+/**
+ * The adb arguments that start one scrcpy server from `jar`. Shared by the stream (scrcpy.mjs) and
+ * paste (paste-text.mjs), so the version and the fixed part never drift apart.
+ * @param {string} jar @param {number} scid @param {string[]} options
+ */
+export function scrcpyServerArgs(jar, scid, options) {
+  return ["shell", `CLASSPATH=${jar}`, "app_process", "/", "com.genymobile.scrcpy.Server", SCRCPY_VERSION, `scid=${scid.toString(16)}`, ...options];
+}
 // Browser packet flag bits: KEY = 1, CONFIG = 2, AUDIO = 4. AUDIO marks an Opus packet from the
 // audio socket. Only viewers that ask for audio (?audio=1) get them: older pages reject flags > 3.
 export const AUDIO = 4;
@@ -77,8 +93,9 @@ export class ScrcpyPackets {
       const flags = this.buffer.readBigUInt64BE();
       // Browser header: flags u8 (config=2,key=1), pts u64, runner send time f64 milliseconds.
       const header = Buffer.alloc(17);
-      header[0] = Number(flags >> 62n & 3n);
-      header.writeBigUInt64BE(flags & 0x3fffffffffffffffn, 1);
+      // 5.0.1 header: bit 63 session (off with send_stream_meta=false), 62 config, 61 key, PTS u61.
+      header[0] = Number(flags >> 61n & 3n);
+      header.writeBigUInt64BE(flags & 0x1fffffffffffffffn, 1);
       header.writeDoubleBE(Date.now(), 9);
       packets.push(Buffer.concat([header, this.buffer.subarray(12, 12 + size)]));
       this.buffer = this.buffer.subarray(12 + size);

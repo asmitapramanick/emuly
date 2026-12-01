@@ -30,10 +30,10 @@ export const CODESPACES: Article = {
       { note: "The SDK and the image are a few GB. Put them in the persistent home folder, not in `/tmp`. A codespace clears `/tmp` when it stops." },
     ] },
     { id: "boot", title: "3. Create the device and boot it headless", blocks: [
-      { title: "Create and boot", code: "echo no | avdmanager create avd -n phone -k \"system-images;android-36;google_apis;x86_64\"\n\nemulator -avd phone -no-window -no-boot-anim -no-snapshot \\\n  -gpu swiftshader_indirect -feature -Vulkan -camera-back none -camera-front none &\n\nadb wait-for-device\nadb shell 'while [ \"$(getprop sys.boot_completed)\" != 1 ]; do sleep 1; done'" },
+      { title: "Create and boot", code: "echo no | avdmanager create avd -n phone -k \"system-images;android-36;google_apis;x86_64\"\n\nemulator -avd phone -no-window -no-boot-anim -no-snapshot \\\n  -gpu swiftshader -feature -Vulkan -camera-back none -camera-front none &\n\nadb wait-for-device\nadb shell 'while [ \"$(getprop sys.boot_completed)\" != 1 ]; do sleep 1; done'" },
       { list: [
         ["-no-window", "A codespace has no display."],
-        ["-gpu swiftshader_indirect", "Renders the screen on the CPU. A codespace has no GPU."],
+        ["-gpu swiftshader", "Renders the screen on the CPU. A codespace has no GPU."],
         ["-no-snapshot", "Skips the snapshot. Saving one can write 2 GB or more on each stop."],
         ["RAM", "Set `hw.ramSize=8192` in the device's `config.ini`. Apps then stay in memory."],
       ] },

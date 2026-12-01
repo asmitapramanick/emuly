@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { connect } from "node:net";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
+import { scrcpyServerArgs } from "./scrcpy-protocol.mjs";
 
 // Type any Unicode text into the focused field. `adb shell input text` sends one key press per
 // character and supports ASCII only, so it cannot type "café" or "नमस्ते". This starts a short
@@ -72,10 +73,9 @@ export async function pasteText({ adb, ADB, SERIAL, ROOT, text, timeoutMs = 15_0
     port = Number((await adb(["forward", "tcp:0", `localabstract:${name}`])).trim());
     if (!Number.isInteger(port) || port <= 0) throw new Error("adb forward failed");
     let exited = false;
-    child = spawn(ADB, ["-s", SERIAL, "shell", `CLASSPATH=${JAR}`,
-      "app_process", "/", "com.genymobile.scrcpy.Server", "3.3.4", `scid=${scid.toString(16)}`,
+    child = spawn(ADB, ["-s", SERIAL, ...scrcpyServerArgs(JAR, scid, [
       "tunnel_forward=true", "video=false", "audio=false", "control=true", "send_dummy_byte=true",
-      "send_device_meta=false", "clipboard_autosync=false", "cleanup=true"], { stdio: "ignore" });
+      "send_device_meta=false", "clipboard_autosync=false", "cleanup=true"])], { stdio: "ignore" });
     child.on("error", () => { exited = true; });
     child.on("exit", () => { exited = true; });
     // adb forward may accept TCP before the device socket exists. Retry until the dummy byte arrives.

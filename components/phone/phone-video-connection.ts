@@ -43,13 +43,33 @@ function markDirectFailed(id: string, result: "blocked" | "slow") {
 function forgetDirectFailed(id: string) {
   try { sessionStorage.removeItem(directKey(id)); } catch { /* nothing saved */ }
 }
-/** Tells the server once per tab, so the agent API can pass the hint to the user's agent. */
-function reportDirect(id: string, result: DirectResult) {
-  if (result === "slow") return;
+/**
+ * Tells the server once per tab, so the agent API can pass the hint to the user's agent.
+ * Resolves true when the server found our port closed and made it public again (see
+ * app/(app)/app/phones/[id]/direct-result/route.ts): the failure was not the user's network.
+ */
+async function reportDirect(id: string, result: DirectResult): Promise<boolean> {
+  if (result === "slow") return false;
   const key = `emuly-direct-reported:${id}`;
-  try { if (sessionStorage.getItem(key) === result) return; sessionStorage.setItem(key, result); } catch { /* report anyway */ }
-  void fetch(`/app/phones/${encodeURIComponent(id)}/direct-result`, { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ blocked: result === "blocked" }), keepalive: true }).catch(() => {});
+  // A direct socket opened, so the port works now. A later restart may close it again, and that
+  // reopen is real: allow one more (see the once-per-tab guard below).
+  if (result === "ok") try { sessionStorage.removeItem(`emuly-direct-reopened:${id}`); } catch { /* nothing saved */ }
+  try { if (sessionStorage.getItem(key) === result) return false; sessionStorage.setItem(key, result); } catch { /* report anyway */ }
+  try {
+    const response = await fetch(`/app/phones/${encodeURIComponent(id)}/direct-result`, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ blocked: result === "blocked" }), keepalive: true });
+    if (result !== "blocked" || response.status !== 200) return false;
+    const reopened = (await response.json() as { portReopened?: unknown }).portReopened === true;
+    if (!reopened) return false;
+    // At most one reopen per tab. If the server answered "reopened" again, its check cannot see the
+    // port as public, and trying direct again would loop forever for a user whose network really
+    // blocks it. Keep the report (so no more are sent) and treat this failure as a block.
+    const once = `emuly-direct-reopened:${id}`;
+    try { if (sessionStorage.getItem(once)) return false; sessionStorage.setItem(once, "1"); } catch { return false; }
+    // Not a real block: forget the report, so the next result ("ok", or a real "blocked") is sent.
+    try { sessionStorage.removeItem(key); } catch { /* nothing saved */ }
+    return true;
+  } catch { return false; }
 }
 
 type NetworkInformation = { addEventListener?: (type: "change", listener: () => void) => void; removeEventListener?: (type: "change", listener: () => void) => void };
@@ -122,6 +142,11 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
   let lastResume = -Infinity;
   // True once the current socket painted a frame. `frames` resets every second, so it cannot say this.
   let socketPainted = false;
+  // The newest frame decoded while the tab was hidden; see `held` in the decoder output and resume().
+  // Rule: it exists only while the tab is hidden on a socket that already painted. resume() always
+  // takes it (draws it, or drops it), and stop() drops it, so it never outlives that socket or that hide.
+  let held: VideoFrame | undefined;
+  const dropHeld = () => { held?.close(); held = undefined; };
   let request: AbortController | undefined, frames = 0, tick = performance.now(), offset = 0, delay = 0;
   const sent = new Map<number, { sent: number; receivedAt: number; replay?: boolean }>();
   const stop = () => {
@@ -130,7 +155,7 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
     const ws = socket; socket = null;
     if (ws) { ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null; ws.close(); }
     if (decoder && decoder.state !== "closed") decoder.close();
-    decoder = undefined; sent.clear();
+    decoder = undefined; sent.clear(); dropHeld();
     for (const animation of animations) cancelAnimationFrame(animation);
     animations.clear();
   };
@@ -163,6 +188,16 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
   }
   /** The user changed network: the old note may be wrong now, so forget it and try direct again. */
   function networkChanged() {
+    forgetDirectFailed(id);
+    if (state === "disposed" || document.hidden || !skippedDirect) return;
+    retry = 0; void connect();
+  }
+  /**
+   * The server found port 8791 closed (a restart) and made it public again. The fast failure was ours,
+   * not the user's network: drop the "blocked" note and switch from Vercel to the faster direct path now.
+   * The switch costs one reconnect (well under a second on a warm phone), once per restart.
+   */
+  function directReopened() {
     forgetDirectFailed(id);
     if (state === "disposed" || document.hidden || !skippedDirect) return;
     retry = 0; void connect();
@@ -243,7 +278,13 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
       // The direct path did not open: remember it and use Vercel at once, with no retry delay.
       const directFallback = () => {
         const result = performance.now() - directStarted < DIRECT_BLOCKED_MS ? "blocked" : "slow";
-        markDirectFailed(id, result); options.onDirect?.(result); reportDirect(id, result);
+        markDirectFailed(id, result);
+        // Show the network notice only after the server has checked the port, so a closed port
+        // (our fault) never flashes DNS advice. A real block still shows it, a few seconds later.
+        void reportDirect(id, result).then(reopened => {
+          if (disposed()) return;
+          if (reopened) directReopened(); else options.onDirect?.(result);
+        });
         report?.("direct_path", result === "blocked" ? "connection_failed" : "timeout");
         report?.("reconnect", "socket_closed"); stop(); void connect();
       };
@@ -265,7 +306,18 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
             const timing = sent.get(frame.timestamp);
             if (!decoded) { decoded = true; report?.("first_decoded"); }
             sent.delete(frame.timestamp);
-            if (document.hidden || !timing || timing.receivedAt < acceptFramesAfter) return;
+            if (!timing) return;
+            // Hidden-tab freeze (found 1 Dec 2026). A hidden tab still decodes, but does not draw.
+            // Before, those frames were dropped. On return, resume() keeps the live socket and says
+            // "streaming", but the phone sends a frame only when its screen changes. So after the
+            // phone changed while hidden and then stood still, the canvas showed the old screen for
+            // 25 s on Bright Fox, and the user tapped on UI that was not there. Now we keep the newest
+            // hidden frame (one frame, about 1 MB; each new one closes the one before, so the decoder
+            // never runs out of buffers) and resume() draws it at once, with no network trip.
+            // Only a socket that painted keeps one: resume() redraws only on such a socket, and any other
+            // path reconnects and gets a fresh frame, so holding ~1 MB there would only waste memory.
+            if (document.hidden) { if (socketPainted) { dropHeld(); held = frame.clone(); } return; }
+            if (timing.receivedAt < acceptFramesAfter) return;
             if (timing.replay && --replayPaint > 0) return;
             if (!onFrame(frame)) return;
             if (!painted) {
@@ -291,7 +343,7 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
       ws.onopen = () => {
         if (!current(ws, attempt)) return;
         opened = true; lastMessage = lastVideo = Date.now();
-        if (viaDirect) { options.onDirect?.("ok"); reportDirect(id, "ok"); report?.("direct_path"); }
+        if (viaDirect) { options.onDirect?.("ok"); void reportDirect(id, "ok"); report?.("direct_path"); }
         onOpen?.();
         clearTimeout(firstFrame);
         firstFrame = setTimeout(() => { if (current(ws, attempt) && !painted) stale(); }, FIRST_FRAME_WAIT_MS);
@@ -392,17 +444,33 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
     if (document.hidden || state === "disposed") return;
     clearTimeout(hiddenTimer);
     // A window change while the stream still delivers frames needs no reconnect.
-    if (state === "streaming" && socket?.readyState === WebSocket.OPEN) return;
+    if (state === "streaming" && socket?.readyState === WebSocket.OPEN) { dropHeld(); return; }
     if (performance.now() - lastResume < 250) return;
     lastResume = performance.now();
-    acceptFramesAfter = lastResume;
     const open = socket;
     // The socket painted frames before the tab switch and is still open. It is live, so input works
     // at once. A static screen sends no frames; the 15 s message watchdog catches a dead socket.
     if (open && open.readyState === WebSocket.OPEN && socketPainted) {
       open.send(JSON.stringify({ type: "ping", time: Date.now() }));
+      // Draw the newest frame from the hidden time, so the screen is current at once (see `held`).
+      // No held frame, or the canvas refused it: ask the runner for a keyframe, one round trip.
+      // acceptFramesAfter stays as it is on this path. Decoding is asynchronous: a frame that arrived
+      // while hidden can finish decoding just after this point. It is newer than `held`, so it must be
+      // drawn. Moving the gate here dropped it, and a still phone then showed the older held frame.
+      const frame = held; held = undefined;
+      let drawn = false;
+      if (frame) {
+        try { drawn = onFrame(frame); } catch (error) {
+          // A failed draw falls through to the keyframe request below, so the view still recovers.
+          console.error("[video] drawing the held frame failed", error instanceof Error ? error.name : "unknown");
+        } finally { frame.close(); }
+      }
+      if (!drawn) open.send(JSON.stringify({ type: "keyframe" }));
       report?.("presence"); transition("streaming"); return;
     }
+    // This path waits for a new frame or reconnects; frames from before the hide are not current.
+    dropHeld();
+    acceptFramesAfter = lastResume;
     transition("connecting");
     report?.("presence");
     retry = 0;

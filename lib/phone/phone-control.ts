@@ -11,6 +11,7 @@ import type { SyncError } from "../shared/sync-error.ts";
 import { SELF_HOST } from "../selfhost.ts";
 import { after } from "next/server";
 import { createSyncGate } from "./sync-gate.ts";
+import { warmDirectPort } from "./direct-stream.ts";
 
 // Share mutation guards across requests and development hot reloads.
 // Hot reload keeps globalThis but runs this module again, so a service built by older code
@@ -24,7 +25,7 @@ export function phoneControl() {
     database: asyncDb(), github: createGitHubClient({ database: asyncDb(), accessToken: getAccessToken }), encrypt: seal,
     setup: createPhoneSetup({ token: userId => getAccessToken(userId) }),
     collectProgress: createPhoneSetup({ token: userId => getAccessToken(userId) }).collect,
-    runner: runnerRequest, disconnect: closeRunner, // Off Vercel (self-host, the VM scheduler) the process lives on, so a boot runs in it.
+    runner: runnerRequest, disconnect: closeRunner, warmDirect: warmDirectPort, // Off Vercel (self-host, the VM scheduler) the process lives on, so a boot runs in it.
     dispatchBoot: SELF_HOST || !process.env.VERCEL ? undefined : dispatchBoot,
     maxPhones: process.env.EMULY_MAX_PHONES ? Number(process.env.EMULY_MAX_PHONES) : undefined,
   });
@@ -100,3 +101,4 @@ async function dispatchBoot(userId: number, id: string): Promise<void> {
     body: JSON.stringify({ userId, id }), signal: AbortSignal.timeout(15_000) });
   if (response.status !== 202) throw new Error(`Boot dispatch returned ${response.status}`);
 }
+

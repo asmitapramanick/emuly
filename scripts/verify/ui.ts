@@ -2,11 +2,13 @@
 // world.ts gives the production build, the local database, the server and the seeded session.
 // The page's runner calls (/v1/phones/<id>/apps, app-installs, links, proxy) go to a fake runner
 // in page.route, because no codespace runs. The pushes go to the real /api/runner/events.
+// The video scenarios ("video: ...") run the real viewer and Chromium's real H.264 decoder on a
+// recorded stream from a fake runner socket (fixtures/viewer-video.json), and read the canvas pixels.
 // Each scenario checks what the page shows, that no page render (RSC request) ran, and that the
 // console has no error. Screenshots go to .verify/ui/. Flags: --skip-build, --only <text>.
 // See docs/verify-and-ci-plan.md section 3.
-import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { chromium, type Browser, type BrowserContext, type Page, type Request } from "playwright";
+import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chromium, type Browser, type BrowserContext, type Page, type Request, type WebSocketRoute } from "playwright";
 import type { Client } from "@libsql/client";
 import { adbEventMeta } from "../../lib/phone/agent-action.ts";
 import { contexts, seal } from "../../lib/auth/crypto-core.ts";
@@ -49,7 +51,7 @@ async function main() {
     await world.database.execute("INSERT INTO user_syncs (user_id, next_at) VALUES (1, 9e15)");
     browser = await chromium.launch();
     const sim = createSim({ base: world.base, secret: world.key, log: write });
-    for (const [name, scenario] of SCENARIOS) {
+    for (const [name, scenario] of [...SCENARIOS, ...VIDEO_SCENARIOS]) {
       if (only && !name.includes(only)) continue;
       await world.database.executeMultiple("DELETE FROM phone_app_installs; DELETE FROM phone_links_state;");
       sim.network.down = false;
@@ -257,6 +259,203 @@ const SCENARIOS: [string, Scenario][] = [
   }],
 ];
 
+// ---------------------------------------------------------------- live video
+
+type Rgb = [number, number, number];
+type VideoFixture = { width: number; height: number; config: string; colors: Record<string, { rgb: Rgb; frames: { key: boolean; data: string }[] }> };
+/** Three solid colours, each an IDR frame and two P frames, 180x320 H.264 baseline from ffmpeg/libx264. */
+const VIDEO_FIXTURE = JSON.parse(readFileSync(new URL("fixtures/viewer-video.json", import.meta.url), "utf8")) as VideoFixture;
+type Color = "red" | "green" | "blue";
+// OpusHead (2 channels, pre-skip 312, 48 kHz) and a 20 ms Opus silence frame.
+const OPUS_HEAD = Buffer.from([...Buffer.from("OpusHead"), 1, 2, 0x38, 0x01, 0x80, 0xbb, 0, 0, 0, 0, 0]);
+const OPUS_SILENCE = Buffer.from([0xf8, 0xff, 0xfe]);
+
+/**
+ * A fake runner behind the page's video socket (/app/phones/<id>/stream). It answers the ticket route,
+ * pongs, and a keyframe request with the current colour, and counts sockets and keyframe requests.
+ * Packets use the browser header from the runner: flags (KEY 1, CONFIG 2, AUDIO 4), PTS u64, send time f64.
+ */
+function fakeVideo() {
+  const sockets: WebSocketRoute[] = [];
+  const state = { color: "red" as Color, pts: 0, keyframeRequests: 0, tickets: 0, stills: 0, audioHead: true };
+  const packet = (flags: number, data: Buffer) => {
+    const head = Buffer.alloc(17);
+    head.writeUInt8(flags, 0); head.writeBigUInt64BE(BigInt(state.pts += 100_000), 1); head.writeDoubleBE(Date.now(), 9);
+    return Buffer.concat([head, data]);
+  };
+  const last = () => sockets.at(-1);
+  const frames = (color: Color) => VIDEO_FIXTURE.colors[color]!.frames.map(frame => ({ key: frame.key, data: Buffer.from(frame.data, "base64") }));
+  const sendColor = (color: Color, ws: WebSocketRoute | undefined) => {
+    state.color = color;
+    for (const frame of frames(color)) ws?.send(packet(frame.key ? 1 : 0, frame.data));
+  };
+  const sendConfig = (ws: WebSocketRoute | undefined) => { ws?.send(packet(2, Buffer.from(VIDEO_FIXTURE.config, "base64"))); };
+  const video = {
+    state, sockets,
+    get socket() { return last(); },
+    /** The phone screen changes to `color`: one keyframe, then its P frames. */
+    show(color: Color) { sendColor(color, last()); },
+    audio(count: number, ws: WebSocketRoute | undefined = last()) { for (let i = 0; i < count; i++) ws?.send(packet(4, OPUS_SILENCE)); },
+    async setup(context: BrowserContext) {
+      await context.route(/\/app\/phones\/[^/]+\/stream-ticket/, route => {
+        state.tickets++;
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ticket: `verify-video-${state.tickets}` }) });
+      });
+      // The still-image socket (png-connection.ts) fills the gap while the video starts or reconnects.
+      // It shares the ticket route. Accept it and send nothing: these checks read only the video canvas.
+      await context.routeWebSocket(/\/app\/phones\/[^/]+\/frames(\?|$)/, () => { state.stills++; });
+      await context.routeWebSocket(/\/app\/phones\/[^/]+\/stream(\?|$)/, ws => {
+        sockets.push(ws);
+        ws.onMessage(message => {
+          if (typeof message !== "string") return;
+          const body = JSON.parse(message) as { type?: string; time?: number };
+          if (body.type === "ping") ws.send(JSON.stringify({ type: "pong", time: body.time, server: Date.now() }));
+          if (body.type === "keyframe") { state.keyframeRequests++; sendConfig(ws); sendColor(state.color, ws); }
+        });
+        // Like the runner: the stream starts with the audio config (sent once per stream), then video.
+        if (state.audioHead) ws.send(packet(6, OPUS_HEAD));
+        sendConfig(ws); sendColor(state.color, ws);
+      });
+    },
+  };
+  return video;
+}
+
+/** The colour at the middle of the live canvas, or null when nothing was drawn. */
+const canvasColor = (page: Page) => page.evaluate(() => {
+  const canvas = document.querySelector<HTMLCanvasElement>('canvas[aria-label="Live Android screen"]');
+  if (!canvas || !canvas.width) return null;
+  const [r, g, b] = canvas.getContext("2d")!.getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data;
+  return [r, g, b] as [number, number, number];
+});
+const near = (color: Rgb | null, want: Rgb) => !!color && color.every((value, i) => Math.abs(value - want[i]!) < 40);
+async function waitColor(page: Page, color: Color, ms = 5000, why = "") {
+  const want = VIDEO_FIXTURE.colors[color]!.rgb;
+  let last: Rgb | null = null;
+  await until(async () => { last = await canvasColor(page); check(near(last, want), `canvas is ${JSON.stringify(last)}, not ${color}${why ? ` (${why})` : ""}`); }, ms);
+}
+/**
+ * Hide or show the tab. Headless Chromium has no real tab switch, so this sets what the page reads
+ * (document.hidden, visibilityState) and fires the same events. The viewer only reads those.
+ */
+const installVisibility = (context: BrowserContext) => context.addInitScript(() => {
+  const w = window as unknown as { verifyHidden: boolean };
+  w.verifyHidden = false;
+  Object.defineProperty(Document.prototype, "hidden", { configurable: true, get: () => w.verifyHidden });
+  Object.defineProperty(Document.prototype, "visibilityState", { configurable: true, get: () => w.verifyHidden ? "hidden" : "visible" });
+});
+const setHidden = (page: Page, hidden: boolean) => page.evaluate(value => {
+  (window as unknown as { verifyHidden: boolean }).verifyHidden = value;
+  document.dispatchEvent(new Event("visibilitychange"));
+  if (!value) window.dispatchEvent(new Event("focus"));
+}, hidden);
+
+async function openVideo(browser: Browser, world: World, video: ReturnType<typeof fakeVideo>) {
+  const tab = await open(browser, world, phonePath(RUN.id), { setup: async context => { await installVisibility(context); await video.setup(context); } });
+  const supported = await tab.page.evaluate(async () => "VideoDecoder" in window
+    && (await VideoDecoder.isConfigSupported({ codec: "avc1.42c01f" })).supported === true).catch(() => false);
+  check(supported, "this Chromium cannot decode H.264 with WebCodecs, so the video checks cannot run");
+  await until(async () => check(video.sockets.length > 0, "the page opened no video socket"), 15_000);
+  await waitColor(tab.page, "red", 10_000, "first frame");
+  return tab;
+}
+
+const VIDEO_SCENARIOS: [string, Scenario][] = [
+  ["video: the real decoder draws each new phone screen", async ({ world, browser }) => {
+    const video = fakeVideo();
+    const tab = await openVideo(browser, world, video);
+    try {
+      for (const color of ["green", "blue", "red"] as const) { video.show(color); await waitColor(tab.page, color); }
+      check(video.sockets.length === 1, `${video.sockets.length} sockets for one view`);
+      await tab.page.screenshot({ path: shot("video-live") });
+      tab.done();
+    } finally { await tab.close(); }
+  }],
+  ["video: a tab that comes back shows the newest screen at once, with no keyframe trip and no reconnect", async ({ world, browser }) => {
+    // The bug this guards (1 Dec 2026): the phone changed while the tab was hidden, then stood still.
+    // The tab came back "streaming" with the old picture for 25 s, because a still phone sends nothing.
+    const video = fakeVideo();
+    const tab = await openVideo(browser, world, video);
+    try {
+      const asked = video.state.keyframeRequests;
+      await setHidden(tab.page, true);
+      video.show("green"); video.show("blue");
+      await sleep(500); // the hidden tab decodes, but must not draw
+      check(near(await canvasColor(tab.page), VIDEO_FIXTURE.colors.red!.rgb), "a hidden tab drew a frame");
+      await setHidden(tab.page, false);
+      await waitColor(tab.page, "blue", 1000, "the newest hidden frame, drawn on return");
+      check(video.state.keyframeRequests === asked, "the return asked for a keyframe although it held a frame");
+      check(video.sockets.length === 1, "the return reconnected");
+      tab.done();
+    } finally { await tab.close(); }
+  }],
+  ["video: a frame still decoding when the tab comes back is drawn, 20 times in a row", async ({ world, browser }) => {
+    // The race the unit tests missed: the real decoder is asynchronous. A frame sent just before the
+    // return finishes decoding after it, and must still reach the screen.
+    const video = fakeVideo();
+    const tab = await openVideo(browser, world, video);
+    try {
+      const order: Color[] = ["green", "blue", "red"];
+      for (let i = 0; i < 20; i++) {
+        const color = order[i % 3]!;
+        await setHidden(tab.page, true);
+        video.show(order[(i + 2) % 3]!);
+        await sleep(150);
+        video.show(color);
+        await setHidden(tab.page, false); // no wait: the last frames are still in flight or decoding
+        await waitColor(tab.page, color, 2000, `cycle ${i}`);
+        await sleep(400); // let the 250 ms resume guard pass
+      }
+      check(video.sockets.length === 1, `${video.sockets.length} sockets in 20 cycles`);
+      tab.done();
+    } finally { await tab.close(); }
+  }],
+  ["video: a dropped socket reconnects and draws the new stream", async ({ world, browser }) => {
+    const video = fakeVideo();
+    const tab = await openVideo(browser, world, video);
+    try {
+      video.state.color = "green";
+      await video.socket!.close({ code: 1006 });
+      await until(async () => check(video.sockets.length === 2, "no reconnect after the socket dropped"), 10_000);
+      await waitColor(tab.page, "green", 5000, "after the reconnect");
+      const ticket = (ws: WebSocketRoute) => new URL(ws.url()).searchParams.get("ticket");
+      check(ticket(video.sockets[1]!) !== ticket(video.sockets[0]!), "the reconnect reused the old ticket");
+      tab.done({ ignore: /WebSocket/ });
+    } finally { await tab.close(); }
+  }],
+  ["video: a recording started mid-stream has the phone's audio track and plays its frames", async ({ world, browser }) => {
+    // The OpusHead comes once, when the stream starts. Record is clicked later, so the recording must
+    // carry the head it saw before. Checked in the saved MP4: an Opus track with the real values.
+    const video = fakeVideo();
+    const tab = await openVideo(browser, world, video);
+    try {
+      video.audio(25); await sleep(300);
+      await tab.page.getByRole("button", { name: "Record", exact: true }).click();
+      for (const color of ["green", "blue"] as const) { video.show(color); video.audio(10); await sleep(200); }
+      const download = tab.page.waitForEvent("download", { timeout: 10_000 });
+      await tab.page.getByRole("button", { name: "Stop recording and save" }).click();
+      const file = readFileSync(await (await download).path());
+      const text = file.toString("latin1");
+      check(text.includes("avc1") && text.includes("soun"), "the MP4 lacks its video or audio track");
+      const at = file.indexOf("dOps") + 4;
+      check(at > 4, "the audio track has no Opus config (OpusHead was lost)");
+      const ops = { channels: file[at + 1], preSkip: file.readUInt16BE(at + 2), rate: file.readUInt32BE(at + 4) };
+      check(ops.channels === 2 && ops.preSkip === 312 && ops.rate === 48_000, `wrong Opus config ${JSON.stringify(ops)}`);
+      // Chromium plays it: the file is a real MP4, not only the right boxes.
+      const played = await tab.page.evaluate(async bytes => {
+        const element = document.createElement("video");
+        element.src = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "video/mp4" }));
+        element.muted = true;
+        await new Promise((resolve, reject) => { element.onloadedmetadata = resolve; element.onerror = () => reject(new Error(String(element.error?.code))); });
+        return { width: element.videoWidth, height: element.videoHeight, duration: element.duration };
+      }, [...file]);
+      check(played.width === VIDEO_FIXTURE.width && played.height === VIDEO_FIXTURE.height, `the MP4 plays at ${played.width}x${played.height}`);
+      tab.done();
+      return `${file.length} bytes, ${played.duration.toFixed(2)} s`;
+    } finally { await tab.close(); }
+  }],
+];
+
 const pushInstall = (sim: Sim, seq: number, op: Record<string, unknown>, codespace = RUN.cs) =>
   sim.raw({ type: "install.state", seq, operation: op }, { codespace });
 
@@ -283,7 +482,8 @@ type Tab = { page: Page; context: BrowserContext; runner: FakeRunner;
  * A new context with the seeded session cookie, at `path`. The runner calls of the page go to a
  * fake runner. `clock`: Playwright's fake clock, installed before the page loads.
  */
-async function open(browser: Browser, world: World, path: string, { viewport = { width: 1280, height: 800 }, clock = false } = {}): Promise<Tab> {
+async function open(browser: Browser, world: World, path: string,
+  { viewport = { width: 1280, height: 800 }, clock = false, setup }: { viewport?: { width: number; height: number }; clock?: boolean; setup?: (context: BrowserContext) => Promise<void> } = {}): Promise<Tab> {
   const context = await browser.newContext({ viewport });
   const host = new URL(world.base).hostname;
   await context.addCookies([{ name: "emuly_session", value: world.session, domain: host, path: "/", httpOnly: true, sameSite: "Lax" }]);
@@ -315,6 +515,7 @@ async function open(browser: Browser, world: World, path: string, { viewport = {
       for (const item of (event as CustomEvent<{ actions?: { id: number }[] }>).detail?.actions ?? []) seen.push(item.id);
     });
   });
+  await setup?.(context);
   const page = await context.newPage();
   if (clock) await page.clock.install();
   const errors: string[] = [];

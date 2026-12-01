@@ -1,10 +1,12 @@
 import "server-only";
 import { PORTS, runnerHost } from "../../phone/runner/contracts.mjs";
-import { ensureDirectPort } from "./direct-stream.ts";
+import { waitForDirectPort } from "./direct-stream.ts";
 import { issueUploadTicket, type UploadFile } from "./direct-ticket.ts";
 import { findPhone } from "./phones.ts";
 
-const PUBLIC_WAIT_MS = 15_000;
+// An upload is not interactive like the first video frame (PUBLIC_WAIT_MS in direct-stream.ts), and the
+// Vercel path refuses bodies over 4.5 MB, so it is worth waiting longer for the port.
+const UPLOAD_PORT_WAIT_MS = 15_000;
 
 /**
  * A ticket for `PUT https://<codespace>-8791.app.github.dev/adb`. Large files go straight to the phone,
@@ -16,9 +18,7 @@ export async function directUploadTicket(userId: number, phoneId: string, input:
   if (!secret) return undefined;
   const phone = await find(userId, phoneId);
   if (!phone?.codespace_name) return undefined;
-  const ready = await Promise.race([ensureDirectPort(userId, phone.codespace_name),
-    new Promise<boolean>(resolve => setTimeout(() => resolve(false), PUBLIC_WAIT_MS))]);
-  if (!ready) return undefined;
+  if (!await waitForDirectPort(userId, phone.codespace_name, phone.android_started_at, UPLOAD_PORT_WAIT_MS)) return undefined;
   const issued = issueUploadTicket({ codespaceName: phone.codespace_name, phoneId, userId, ...input }, { secret });
   return issued ? { url: `https://${runnerHost(phone.codespace_name, PORTS.DIRECT)}/adb`, ...issued } : undefined;
 }
