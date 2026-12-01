@@ -5,11 +5,11 @@ import { phoneNotReady } from "./phone-not-ready.ts";
 import { issueStreamTicket } from "./phone-stream-ticket.ts";
 
 type Identity = { id: number; sessionId: string };
-type Direct = (input: { userId: number; phoneId: string; codespaceName: string; sessionId: string; quality: string; origin: string }) =>
+type Direct = (input: { userId: number; phoneId: string; codespaceName: string; sessionId: string; quality: string; origin: string; boot?: string | null }) =>
   Promise<{ url: string; ticket: string } | undefined>;
 const QUALITIES = new Set(["auto", "sharp", "saver"]);
 type Lease = Awaited<ReturnType<Parameters<typeof issueStreamTicket>[0]["open"]>>;
-type StoredPhone = { state: string; android_state: string; codespace_name?: string | null };
+type StoredPhone = { state: string; android_state: string; codespace_name?: string | null; android_started_at?: string | null };
 const EMPTY_ERRORS: Record<number, [string, string]> = {
   400: ["invalid_input", "The request body is not valid."], 401: ["unauthorized", "Sign in again."],
   403: ["forbidden", "This request must come from the Emuly page."], 404: ["not_found", "Phone not found."],
@@ -54,7 +54,7 @@ export function createPhoneStreamApi({ user, phone, open, observation, issue, di
           : issueStreamTicket({ userId: identity.id, phoneId: id, origin, cookie, open: () => open(identity.id, id, identity.sessionId) }),
         observation?.(identity.id, id),
         direct && stored.codespace_name
-          ? direct({ userId: identity.id, phoneId: id, codespaceName: stored.codespace_name, sessionId: identity.sessionId, quality, origin }).catch(() => undefined)
+          ? direct({ userId: identity.id, phoneId: id, codespaceName: stored.codespace_name, sessionId: identity.sessionId, quality, origin, boot: stored.android_started_at }).catch(() => undefined)
           : undefined,
       ]);
       return Response.json({ ticket, ...(attemptId ? { attemptId } : {}), ...(directStream ? { direct: directStream } : {}) }, { headers: { "Cache-Control": NO_STORE } });

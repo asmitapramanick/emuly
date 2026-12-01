@@ -16,7 +16,7 @@ export async function directUploadTicket(userId: number, phoneId: string, input:
   if (!secret) return undefined;
   const phone = await find(userId, phoneId);
   if (!phone?.codespace_name) return undefined;
-  const ready = await Promise.race([ensureDirectPort(userId, phone.codespace_name),
+  const ready = await Promise.race([ensureDirectPort(userId, phone.codespace_name, { boot: phone.android_started_at }),
     new Promise<boolean>(resolve => setTimeout(() => resolve(false), PUBLIC_WAIT_MS))]);
   if (!ready) return undefined;
   const issued = issueUploadTicket({ codespaceName: phone.codespace_name, phoneId, userId, ...input }, { secret });

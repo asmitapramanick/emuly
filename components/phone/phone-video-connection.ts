@@ -43,13 +43,24 @@ function markDirectFailed(id: string, result: "blocked" | "slow") {
 function forgetDirectFailed(id: string) {
   try { sessionStorage.removeItem(directKey(id)); } catch { /* nothing saved */ }
 }
-/** Tells the server once per tab, so the agent API can pass the hint to the user's agent. */
-function reportDirect(id: string, result: DirectResult) {
-  if (result === "slow") return;
+/**
+ * Tells the server once per tab, so the agent API can pass the hint to the user's agent.
+ * Resolves true when the server found our port closed and made it public again (see
+ * app/(app)/app/phones/[id]/direct-result/route.ts): the failure was not the user's network.
+ */
+async function reportDirect(id: string, result: DirectResult): Promise<boolean> {
+  if (result === "slow") return false;
   const key = `emuly-direct-reported:${id}`;
-  try { if (sessionStorage.getItem(key) === result) return; sessionStorage.setItem(key, result); } catch { /* report anyway */ }
-  void fetch(`/app/phones/${encodeURIComponent(id)}/direct-result`, { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ blocked: result === "blocked" }), keepalive: true }).catch(() => {});
+  try { if (sessionStorage.getItem(key) === result) return false; sessionStorage.setItem(key, result); } catch { /* report anyway */ }
+  try {
+    const response = await fetch(`/app/phones/${encodeURIComponent(id)}/direct-result`, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ blocked: result === "blocked" }), keepalive: true });
+    if (result !== "blocked" || response.status !== 200) return false;
+    const reopened = (await response.json() as { portReopened?: unknown }).portReopened === true;
+    // Not a real block: forget the report, so the next result ("ok", or a real "blocked") is sent.
+    if (reopened) try { sessionStorage.removeItem(key); } catch { /* nothing saved */ }
+    return reopened;
+  } catch { return false; }
 }
 
 type NetworkInformation = { addEventListener?: (type: "change", listener: () => void) => void; removeEventListener?: (type: "change", listener: () => void) => void };
@@ -167,6 +178,16 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
     if (state === "disposed" || document.hidden || !skippedDirect) return;
     retry = 0; void connect();
   }
+  /**
+   * The server found port 8791 closed (a restart) and made it public again. The fast failure was ours,
+   * not the user's network: drop the "blocked" note and switch from Vercel to the faster direct path now.
+   * The switch costs one reconnect (well under a second on a warm phone), once per restart.
+   */
+  function directReopened() {
+    forgetDirectFailed(id);
+    if (state === "disposed" || document.hidden || !skippedDirect) return;
+    retry = 0; void connect();
+  }
   async function connect() {
     if (state === "disposed" || document.hidden) return;
     stop(); transition("connecting");
@@ -243,7 +264,10 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
       // The direct path did not open: remember it and use Vercel at once, with no retry delay.
       const directFallback = () => {
         const result = performance.now() - directStarted < DIRECT_BLOCKED_MS ? "blocked" : "slow";
-        markDirectFailed(id, result); options.onDirect?.(result); reportDirect(id, result);
+        markDirectFailed(id, result);
+        // Show the network notice only after the server has checked the port, so a closed port
+        // (our fault) never flashes DNS advice. A real block still shows it, a few seconds later.
+        void reportDirect(id, result).then(reopened => { if (reopened) directReopened(); else options.onDirect?.(result); });
         report?.("direct_path", result === "blocked" ? "connection_failed" : "timeout");
         report?.("reconnect", "socket_closed"); stop(); void connect();
       };
@@ -291,7 +315,7 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
       ws.onopen = () => {
         if (!current(ws, attempt)) return;
         opened = true; lastMessage = lastVideo = Date.now();
-        if (viaDirect) { options.onDirect?.("ok"); reportDirect(id, "ok"); report?.("direct_path"); }
+        if (viaDirect) { options.onDirect?.("ok"); void reportDirect(id, "ok"); report?.("direct_path"); }
         onOpen?.();
         clearTimeout(firstFrame);
         firstFrame = setTimeout(() => { if (current(ws, attempt) && !painted) stale(); }, FIRST_FRAME_WAIT_MS);

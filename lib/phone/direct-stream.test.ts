@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { directChunks, directStream, directStreamEnabled, ensureDirectPort, PUBLIC_WAIT_MS } from "./direct-stream.ts";
+import { directChunks, directStream, directStreamEnabled, ensureDirectPort, PUBLIC_WAIT_MS, recheckDirectPort } from "./direct-stream.ts";
 import { parseStreamTicket } from "./phone-response.ts";
 
 const input = { userId: 7, phoneId: "ph", codespaceName: "phone-a", sessionId: "s", quality: "auto", origin: "https://emuly.xyz" };
@@ -22,7 +22,7 @@ test("the flag is off by default, and needs the secret", t => {
 
 const token = async () => "token";
 // ensureDirectPort keeps the pending publish per codespace, so a direct call right after it shares that publish.
-const publishes = (codespaceName: string, publish: () => Promise<boolean>) => ensureDirectPort(7, codespaceName, publish, token);
+const publishes = (codespaceName: string, publish: () => Promise<boolean>) => ensureDirectPort(7, codespaceName, { publish, token });
 let released: (() => void)[] = [];
 const slow = () => new Promise<boolean>(resolve => { released.push(() => resolve(false)); });
 const chunkInput = (codespaceName: string) => ({ userId: 7, phoneId: "ph", codespaceName, operationId: "op", origin: "https://emuly.xyz" });
@@ -63,14 +63,33 @@ test("upload chunks: a public port gives an https URL; no public port, or a slow
   assert.equal(await pending, undefined);
 });
 
-test("the port call runs once per codespace, and a failure is tried again", async () => {
+test("the port call runs once per codespace boot, and a failure is tried again", async () => {
   let calls = 0;
   const publish = async () => { calls++; return calls > 1; };
-  assert.equal(await ensureDirectPort(1, "cs-x", publish, token), false);
+  const ensure = (boot?: string) => ensureDirectPort(1, "cs-x", { boot, publish, token });
+  assert.equal(await ensure("boot-1"), false);
   await new Promise(r => setImmediate(r));
-  assert.equal(await ensureDirectPort(1, "cs-x", publish, token), true);
-  assert.equal(await ensureDirectPort(1, "cs-x", publish, token), true);
+  assert.equal(await ensure("boot-1"), true);
+  assert.equal(await ensure("boot-1"), true);
+  assert.equal(await ensure(), true, "a caller with no boot uses the entry as it is");
   assert.equal(calls, 2);
+  // GitHub drops the public setting when the codespace stops. A new boot makes the port public again.
+  assert.equal(await ensure("boot-2"), true);
+  assert.equal(calls, 3);
+});
+
+test("a fast direct failure on a closed port reopens it; on a public port it is a real block", async () => {
+  // Closed (a restart this server did not see): reopen it, and the next ticket needs no publish call.
+  let publishes = 0;
+  const publish = async () => { publishes++; return true; };
+  assert.equal(await recheckDirectPort(1, "cs-r", { boot: "b", reopen: async () => "reopened", token }), "reopened");
+  assert.equal(await ensureDirectPort(1, "cs-r", { boot: "b", publish, token }), true);
+  assert.equal(publishes, 0);
+  // Public: the port was fine, so the user's network blocks it. The caller saves the block.
+  assert.equal(await recheckDirectPort(1, "cs-r", { reopen: async () => "public", token }), "public");
+  // GitHub fails or public ports are not allowed: "unknown", so the caller keeps the block visible.
+  assert.equal(await recheckDirectPort(1, "cs-r", { reopen: async () => { throw new Error("GitHub 502"); }, token }), "unknown");
+  assert.equal(await recheckDirectPort(1, "cs-r", { reopen: async () => "unavailable", token }), "unknown");
 });
 
 test("the browser parser drops a direct part that points elsewhere", () => {

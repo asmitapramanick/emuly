@@ -4,7 +4,7 @@ import { PORTS } from "../../phone/runner/contracts.mjs";
 import net from "node:net";
 import { Client as GrpcClient, credentials, Metadata } from "@grpc/grpc-js";
 import { TunnelRelayTunnelClient } from "@microsoft/dev-tunnels-connections";
-import type { Tunnel } from "@microsoft/dev-tunnels-contracts";
+import { TunnelAccessControlEntryType, type Tunnel } from "@microsoft/dev-tunnels-contracts";
 import { ManagementApiVersions, TunnelManagementHttpClient } from "@microsoft/dev-tunnels-management";
 import ssh2 from "ssh2";
 import { measure } from "../diagnostics/diagnostics.ts";
@@ -220,9 +220,13 @@ function varint(n: number) {
   return Buffer.from(bytes);
 }
 
+const DIRECT_PORT_ACCESS = { entries: [{ type: "Anonymous" as never, subjects: [], scopes: ["connect"] }] };
+
 /**
  * Makes port 8791 (the runner's ticket-only stream port) public, as `gh codespace ports visibility`
  * does. Port 8790 stays private. False when the account or org does not allow public ports.
+ * GitHub drops this setting when the codespace stops, so callers make it public again after each
+ * start (see the port cache in lib/phone/direct-stream.ts).
  */
 export async function makeDirectPortPublic(token: string, codespaceName: string, signal?: AbortSignal) {
   const { body, tp, accessTokens, manager } = await loadCodespaceTunnel(token, codespaceName, signal);
@@ -230,6 +234,24 @@ export async function makeDirectPortPublic(token: string, codespaceName: string,
   if (allowed && !allowed.includes("public")) return false;
   const tunnel = { ...tp, accessTokens } as Tunnel;
   await manager.createOrUpdateTunnelPort(tunnel, { portNumber: PORTS.DIRECT, protocol: "http", labels: ["UserForwardedPort"],
-    accessControl: { entries: [{ type: "Anonymous" as never, subjects: [], scopes: ["connect"] }] } }, {});
+    accessControl: DIRECT_PORT_ACCESS }, {});
   return true;
+}
+
+/**
+ * Reads port 8791 first, and makes it public only when it is not. "public": it already was, so a
+ * browser that failed to reach it has a real network block. "reopened": it was closed (for example,
+ * after a restart) and is public now. "unavailable": public ports are not allowed for this account.
+ * One more tunnel call than makeDirectPortPublic, so use it only to check a reported failure.
+ */
+export async function reopenDirectPort(token: string, codespaceName: string, signal?: AbortSignal): Promise<"public" | "reopened" | "unavailable"> {
+  const { body, tp, accessTokens, manager, lookup } = await loadCodespaceTunnel(token, codespaceName, signal);
+  const allowed = body.runtime_constraints?.allowed_port_privacy_settings;
+  if (allowed && !allowed.includes("public")) return "unavailable";
+  const port = (await lookup()).ports?.find(item => item.portNumber === PORTS.DIRECT);
+  const anonymous = port?.accessControl?.entries?.some(entry => entry.type === TunnelAccessControlEntryType.Anonymous && !entry.isDeny && entry.scopes.includes("connect"));
+  if (anonymous) return "public";
+  await manager.createOrUpdateTunnelPort({ ...tp, accessTokens } as Tunnel, { portNumber: PORTS.DIRECT, protocol: "http", labels: ["UserForwardedPort"],
+    accessControl: DIRECT_PORT_ACCESS }, {});
+  return "reopened";
 }
