@@ -36,6 +36,10 @@
 .faq p a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
 .faq p a:hover { text-decoration-thickness: 2px; }
 .footer { max-width: 1200px; margin: auto; padding: 24px 0 32px; border-top: 1px solid var(--line); font-size: 13px; color: var(--dim); }
+.footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.footer nav { display: flex; gap: 20px; }
+.footer nav a { color: var(--accent); font-weight: 500; text-decoration: none; }
+.footer nav a:hover { text-decoration: underline; text-underline-offset: 3px; }
 @media(max-width: 1000px) { .hero { gap: 32px; grid-template-columns: minmax(0,1fr) 252px; } .hero h1 { font-size: 43px; } }
 @media(max-width: 680px) {
  .nav { padding: 16px 20px; } .nav > div { gap: 12px; } .wrap { padding: 0 20px; }
