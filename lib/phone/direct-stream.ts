@@ -22,6 +22,13 @@ export const PUBLIC_WAIT_MS = 2_500;
 // So each entry also keeps the boot (phones.android_started_at). A new boot is a cache miss, and the
 // first ticket after a start makes the port public again. That call happens anyway on a cold server,
 // so normal use gets no extra trip. A caller with no boot (the app-install route) uses the entry as it is.
+//
+// Option we did not take (1 Dec 2026): declare port 8791 as public in the codespace config
+// (devcontainer.json "portsAttributes"), so GitHub opens it at each start and the first ticket after
+// a Wake skips the ~1.3 s publish call. Not done because: (1) it is not confirmed that GitHub accepts a
+// public visibility from that file; (2) GitHub reads the file only when it creates a codespace, so
+// existing phones would not get it; (3) an org policy that forbids public ports would ignore it.
+// It could only be a speed gain on top of this cache, never a replacement: keep this code as the safety net.
 type PortEntry = { boot: string | undefined; pending: Promise<boolean> };
 const g = globalThis as unknown as { __directPorts?: Map<string, PortEntry> };
 const ports = () => g.__directPorts ??= new Map();
