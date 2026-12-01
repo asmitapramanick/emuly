@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { createPhoneVideoConnection } from "./phone-video-connection";
-import { createBrowserRecording } from "./phone-recording";
+import { createBrowserRecording, type Packet as RecordingPacket } from "./phone-recording";
 import { audioSupported, createPhoneAudio } from "./phone-audio";
 
 export function usePhoneVideo(id: string, live: boolean, quality: string, canvas: RefObject<HTMLCanvasElement | null>) {
@@ -18,6 +18,8 @@ export function usePhoneVideo(id: string, live: boolean, quality: string, canvas
   const [clipboard, setClipboard] = useState<{ text: string; at: number } | null>(null);
   const lastFrameAt = useRef(0);
   const recording = useRef<ReturnType<typeof createBrowserRecording> | null>(null);
+  // The last audio config packet (OpusHead). The phone sends it only once per stream; a recording needs it.
+  const audioConfig = useRef<RecordingPacket | null>(null);
   const [recordingSince, setRecordingSince] = useState<number | null>(null);
   const [recordingFull, setRecordingFull] = useState(false);
   const reportFallback = useRef<(() => void) | undefined>(undefined);
@@ -43,7 +45,10 @@ export function usePhoneVideo(id: string, live: boolean, quality: string, canvas
       onClipboard: setClipboard,
       onSaver: () => setSaver(true),
       onOpen: () => setStarting(true),
-      onPacket(packet) { if (recording.current?.add(packet)) setRecordingFull(true); },
+      onPacket(packet) {
+        if (packet.audio && packet.config) audioConfig.current = packet;
+        if (recording.current?.add(packet)) setRecordingFull(true);
+      },
       onAudio(packet) { audio.current?.push(packet); },
       onFrame(frame) {
         const element = canvas.current;
@@ -60,6 +65,7 @@ export function usePhoneVideo(id: string, live: boolean, quality: string, canvas
     });
     connection.current = session; reportFallback.current = session.reportFallback;
     return () => {
+      audioConfig.current = null;
       session.dispose(); connection.current = null; reportFallback.current = undefined;
     };
   }, [id, live, quality, saver, canvas]);
@@ -81,7 +87,7 @@ export function usePhoneVideo(id: string, live: boolean, quality: string, canvas
     return connection.current?.send(input) ?? false;
   }
   function startRecording() {
-    recording.current = createBrowserRecording();
+    recording.current = createBrowserRecording(Date.now, audioConfig.current);
     setRecordingFull(false); setRecordingSince(recording.current.startedAt);
     // A static screen sends no frames, and the next keyframe can be seconds away. Ask for one now,
     // and wake the screen so the encoder sends it (see the wakeup note in scrcpy-hub.mjs).
