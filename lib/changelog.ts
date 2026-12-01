@@ -1,9 +1,9 @@
 // Changelog entries for /changelog. Newest first.
 // To add a video later, put the file in public/changelog/ and set `video`
 // (for example "/changelog/2026-11-18.mp4") and `poster` (a still image).
-// Each highlight is [bold lead, rest of the sentence].
+// Each highlight is [bold lead, rest of the sentence, optional prompt to try it].
 
-export type Highlight = [lead: string, rest: string];
+export type Highlight = [lead: string, rest: string, tryPrompt?: string];
 
 export type ChangelogEntry = {
   date: string; // YYYY-MM-DD
@@ -57,7 +57,8 @@ export const CHANGELOG: ChangelogEntry[] = [
     tags: ["Security", "Speed", "CLI"],
     summary: "A large review pass across the CLI, the runner and the agent API.",
     highlights: [
-      ["Streamed downloads", "let adb pull and bugreport return files of any size"],
+      ["Streamed downloads", "let adb pull and bugreport return files of any size",
+        "Try a streamed download from my running Emuly phone. Ask me for a file larger than 5 MB on the phone. Use the Emuly adb pull route to download it, then tell me where you saved it and how large it is."],
       ["Safe self-update", "runs only over HTTPS and checks the new CLI before it swaps"],
       ["Fewer database trips", "because agent calls read the phone row once"],
     ],
@@ -81,7 +82,8 @@ export const CHANGELOG: ChangelogEntry[] = [
     tags: ["CLI", "API"],
     summary: "emuly install picks the best upload route by file size. Unknown API paths point to the right one.",
     highlights: [
-      ["Size-aware installs", "pick the adb, upload or chunked route for each APK"],
+      ["Size-aware installs", "pick the adb, upload or chunked route for each APK",
+        "Use emuly install to install an APK on a running Emuly phone. Ask me for the APK file and the phone. Tell me the APK size and whether the install succeeded."],
       ["Helpful 404s", "list the nearest /v1 routes for agents"],
       ["Speed Insights", "measure real page speed for visitors"],
     ],
@@ -106,7 +108,8 @@ export const CHANGELOG: ChangelogEntry[] = [
     highlights: [
       ["macOS setup", "in the agent prompt and the playbook"],
       ["Native-quality recordings", "at full screen size"],
-      ["First-phone tour", "where the agent lists what it can do"],
+      ["First-phone tour", "where the agent lists what it can do",
+        "Give me a short tour of what you can do with my Emuly phone. Use an existing running phone and send me its dashboard link. Show me one simple action in Android Settings. Ask before starting or creating a phone."],
     ],
   },
   {
@@ -117,8 +120,10 @@ export const CHANGELOG: ChangelogEntry[] = [
     summary: "See what each agent did, and give agents better ways to inspect a run.",
     highlights: [
       ["Activity log", "shows a short note from the agent for each call"],
-      ["File fetch", "downloads a public HTTPS file straight onto the phone"],
-      ["Frame grid", "turns a recording into one image an agent can read"],
+      ["File fetch", "downloads a public HTTPS file straight onto the phone",
+        "Ask me for a public HTTPS link to a file and which running Emuly phone to use. Use Emuly file fetch to save the file in the phone's Downloads folder. Tell me the file name and whether the download finished."],
+      ["Frame grid", "turns a recording into one image an agent can read",
+        "Show me how an Emuly frame grid works. Use a running phone to record a short scroll in Android Settings. Turn the recording into a frame grid and show me the resulting image."],
       ["Idle warning", "arrives 5 minutes before an idle stop"],
     ],
     features: [
@@ -147,10 +152,12 @@ export const CHANGELOG: ChangelogEntry[] = [
     tags: ["Recording", "Audio", "Video"],
     summary: "Record the phone screen as MP4 and hear the phone in your browser.",
     highlights: [
-      ["MP4 recording", "from the shared H.264 stream, for agents and the browser"],
+      ["MP4 recording", "from the shared H.264 stream, for agents and the browser",
+        "Make a short Emuly screen recording with phone audio. Ask which running phone and app to use. Start the recording when I am ready to play the app audio. Record for about 10 seconds and give me the MP4."],
       ["Phone sound", "live in the browser, with an Opus track in recordings"],
       ["Shared sessions", "so viewers of the same quality use one scrcpy stream"],
-      ["Unicode typing", "for agents through a clipboard paste"],
+      ["Unicode typing", "for agents through a clipboard paste",
+        "Show me Unicode typing on a running Emuly phone. Open the search field in Android Settings and type \"Grüße, नमस्ते 👋\" using the Emuly text action. Show me a screenshot of the result."],
     ],
     features: ["A brand refresh with a new icon and smoother hero phone"],
   },
@@ -161,7 +168,8 @@ export const CHANGELOG: ChangelogEntry[] = [
     tags: ["CLI", "Agents"],
     summary: "Open servers from your laptop on the phone. The skill and the CLI keep themselves up to date.",
     highlights: [
-      ["emuly link", "brings laptop servers to the phone"],
+      ["emuly link", "brings laptop servers to the phone",
+        "Open my local development server on a running Emuly phone. Ask me for the server port and phone. Run emuly link from a machine that can reach the server. Open the linked address in the phone browser and tell me whether the page loads."],
       ["Self-updates", "for the skill and the CLI"],
       ["Instant stop", "for phones"],
     ],
@@ -176,7 +184,8 @@ export const CHANGELOG: ChangelogEntry[] = [
       ["Self-host mode", "for one user, signed in through the gh CLI"],
       ["Docker image", "and compose file, with Podman support"],
       ["emuly CLI", "with up, login and doctor commands"],
-      ["Phone types", "from a small phone to a tablet"],
+      ["Phone types", "from a small phone to a tablet",
+        "Help me choose an Emuly phone type for my Android app. Ask what screen sizes I need to test, check the available phone types, and recommend one. Ask me before creating a phone."],
     ],
     features: [
       "WebMCP tools for browser agents",
@@ -194,7 +203,8 @@ export const CHANGELOG: ChangelogEntry[] = [
     summary: "Android installs in the codespace prebuild, so phones boot faster. One command opens a phone in its own window, straight from your codespace.",
     highlights: [
       ["Prebuilt Android", "so a new phone skips the install"],
-      ["Native phone window", "that connects straight to your codespace, with no server in between"],
+      ["Native phone window", "that connects straight to your codespace, with no server in between",
+        "Help me open a running Emuly phone in its own desktop window. Ask which phone to use. Get its native-window command and give me the command for my computer."],
       ["Smarter idle stop", "that counts from the last human or agent action"],
       ["Instant answers", "for delete requests through a long poll"],
     ],
@@ -238,9 +248,11 @@ export const CHANGELOG: ChangelogEntry[] = [
     tags: ["Agents", "Video"],
     summary: "Agent taps and swipes show live over the phone screen.",
     highlights: [
-      ["Agent cursor", "shows each tap, swipe and action on the live screen"],
+      ["Agent cursor", "shows each tap, swipe and action on the live screen",
+        "Show me the live agent cursor on a running Emuly phone. Send me the phone link and wait for me to open the live screen. Then open Android Settings and scroll once so I can see the tap and swipe."],
       ["agent-device", "runs in each phone with its own policy and token"],
-      ["Screen as text", "through a uiautomator dump"],
+      ["Screen as text", "through a uiautomator dump",
+        "Open Android Settings on a running Emuly phone. Read the screen with a uiautomator dump and show me a few of the labels you found."],
     ],
     fixes: [
       "The agent-device daemon stays alive and the proxy heals itself",
@@ -271,8 +283,10 @@ export const CHANGELOG: ChangelogEntry[] = [
     tags: ["Phones", "Video"],
     summary: "Install apps on your phone and choose the stream quality.",
     highlights: [
-      ["APK install", "from the phone page"],
-      ["Stream quality", "as a global setting"],
+      ["APK install", "from the phone page",
+        "Walk me through installing my own APK from the Emuly dashboard. Ask which running phone to use, send me its link, and show me where to choose the APK and check the install result."],
+      ["Stream quality", "as a global setting",
+        "Show me how to compare stream quality settings in Emuly. Send me the dashboard link for a running phone and guide me to Display settings. Explain how to switch between Sharp and Saver and check the difference on the live screen."],
       ["Startup diagnostics", "and stronger lifecycle recovery"],
     ],
     fixes: ["Phone actions no longer repeat their notifications"],

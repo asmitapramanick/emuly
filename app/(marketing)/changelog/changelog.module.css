@@ -120,6 +120,27 @@ html:has(.theater[open]) { overflow: hidden; }
 .points li::marker { color: var(--line2); }
 .points strong { color: var(--text); font-weight: 600; }
 
+.point { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.points .tryButton {
+  flex: none;
+  min-height: 18px;
+  padding: 0 5px;
+  border: 1px solid var(--control-line);
+  border-radius: 4px;
+  font-size: 11px;
+  background: transparent;
+  color: var(--accent);
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.points .tryButton:not(:disabled):hover, .points .tryButton:focus-visible {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.points .tryButton:focus-visible { outline-offset: 2px; }
+
 .accs { margin-top: 24px; max-width: 68ch; }
 .acc { border-bottom: 1px solid var(--line2); }
 .acc:last-child { border-bottom: 0; }

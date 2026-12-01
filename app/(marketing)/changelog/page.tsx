@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ThemeToggle } from "@/components/shell/theme-toggle";
 import { Brand } from "@/components/shell/topbar";
+import { CopyButton } from "@/components/ui/copy-button";
 import { CHANGELOG } from "../../../lib/changelog";
 import { ChangelogVideo } from "./changelog-video";
 import s from "./changelog.module.css";
 
 const TITLE = "Changelog — Emuly";
 const DESCRIPTION = "New features, fixes and improvements in Emuly, newest first.";
+const PROMPT_INTRO = "Use the Emuly playbook (emuly-playbook) for this task. If Emuly is not set up for this agent, guide me to the setup prompt on https://emuly.xyz/ first.";
 
 export const metadata: Metadata = {
   title: TITLE,
@@ -49,7 +51,17 @@ export default function ChangelogPage() {
           <ul className={s.tags} aria-label="Tags">{e.tags.map(t => <li key={t}>{t}</li>)}</ul>
           {e.video && <ChangelogVideo src={e.video} poster={e.poster} title={e.title} />}
           <p className={s.summary}>{e.summary}</p>
-          <ul className={s.points}>{e.highlights.map(([lead, rest]) => <li key={lead}><strong>{lead}</strong> {rest}</li>)}</ul>
+          <ul className={s.points}>
+            {e.highlights.map(([lead, rest, tryPrompt]) => <li key={lead}><div className={s.point}>
+              <span><strong>{lead}</strong> {rest}</span>
+              {tryPrompt && <CopyButton
+                className={s.tryButton}
+                text={`${PROMPT_INTRO}\n\n${tryPrompt}`}
+                label="Copy prompt"
+                description={`Copy prompt for ${lead}`}
+              />}
+            </div></li>)}
+          </ul>
           {(e.features?.length || e.fixes?.length) ? <div className={s.accs}>
             <Section label="Features" items={e.features} />
             <Section label="Bug fixes" items={e.fixes} />

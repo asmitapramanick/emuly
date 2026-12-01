@@ -13,7 +13,7 @@ export function EmptyPhones({ usage }: { usage: Usage }) {
     <div className={s.emptyActions}>
       <NewPhone usage={usage} />
       <span className={s.emptyOr}>or let your agent do it</span>
-      <CopyButton text={AGENT_PROMPT} label="Copy prompt" />
+      <CopyButton text={AGENT_PROMPT} label="Copy prompt" prepareSetupPrompt />
     </div>
   </section>;
 }
