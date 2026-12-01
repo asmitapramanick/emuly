@@ -100,7 +100,7 @@ test("a recheck runs once per codespace boot in the limit window, so a looping o
   // GitHub's answer never shows the port as public: without the limit this said "reopened" forever.
   const reopen = async () => { calls++; return "reopened" as const; };
   assert.equal(await recheckDirectPort(1, "cs-loop", { boot: "b1", reopen, token }), "reopened");
-  for (let i = 0; i < 20; i++) assert.equal(await recheckDirectPort(1, "cs-loop", { boot: "b1", reopen, token }), "unknown");
+  for (let i = 0; i < 20; i++) assert.equal(await recheckDirectPort(1, "cs-loop", { boot: "b1", reopen, token }), "limited");
   assert.equal(calls, 1, "the repeats were refused before any GitHub call");
   // A new boot (Stop, then Wake) closes the port again, so it may be checked again.
   assert.equal(await recheckDirectPort(1, "cs-loop", { boot: "b2", reopen, token }), "reopened");
@@ -145,8 +145,8 @@ test("a database error in the shared marks only costs a publish; it never fails 
     assert.equal(await ensureDirectPort(1, "cs-db", { boot: "b", publish: async () => { publishes++; return true; }, token }), true,
       "the port still opens: the marks are only a speed-up");
     assert.equal(publishes, 1);
-    assert.equal(await recheckDirectPort(1, "cs-db", { boot: "b", reopen: async () => "reopened", token }), "unknown",
-      "no recheck without the limit: the block is saved and stays visible");
+    assert.equal(await recheckDirectPort(1, "cs-db", { boot: "b", reopen: async () => "reopened", token }), "limited",
+      "no recheck without the limit, and no GitHub call");
     assert.ok(errors.length >= 3, "each database error is logged");
   } finally { setPortMarks(memoryPortMarks()); }
 });
@@ -217,4 +217,14 @@ test("warm-up: a tunnel error is ignored, because the port is already public", a
   env(t, { EMULY_DIRECT_SECRET: "s".repeat(40), EMULY_DIRECT_STREAM: "all" });
   const request = (async () => { throw new TypeError("fetch failed"); }) as typeof fetch;
   assert.equal(await warmDirectPort(7, "phone-err", "b", { request, ensure: async () => true }), true);
+});
+
+test("two tabs failing at once: the second waits on the first check and saves no block", async () => {
+  let release!: () => void;
+  const reopen = () => new Promise<"reopened">(resolve => { release = () => resolve("reopened"); });
+  const first = recheckDirectPort(1, "cs-two", { boot: "b", reopen, token });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(await recheckDirectPort(1, "cs-two", { boot: "b", reopen, token }), "limited", "the route answers 204 and records nothing");
+  release();
+  assert.equal(await first, "reopened");
 });

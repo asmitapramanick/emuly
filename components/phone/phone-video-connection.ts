@@ -51,6 +51,9 @@ function forgetDirectFailed(id: string) {
 async function reportDirect(id: string, result: DirectResult): Promise<boolean> {
   if (result === "slow") return false;
   const key = `emuly-direct-reported:${id}`;
+  // A direct socket opened, so the port works now. A later restart may close it again, and that
+  // reopen is real: allow one more (see the once-per-tab guard below).
+  if (result === "ok") try { sessionStorage.removeItem(`emuly-direct-reopened:${id}`); } catch { /* nothing saved */ }
   try { if (sessionStorage.getItem(key) === result) return false; sessionStorage.setItem(key, result); } catch { /* report anyway */ }
   try {
     const response = await fetch(`/app/phones/${encodeURIComponent(id)}/direct-result`, { method: "POST", headers: { "Content-Type": "application/json" },

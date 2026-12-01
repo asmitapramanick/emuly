@@ -698,3 +698,23 @@ test("direct: a reopened port switches back to direct once per tab; a second fas
   for (let i = 0; i < 5; i++) { t.mock.timers.tick(60_000); for (let j = 0; j < 4; j++) await setImmediate(); }
   assert.equal(reports(), 2, "no loop");
 });
+
+test("direct: after a direct socket opens, a later restart may reopen the port again in the same tab", async t => {
+  // Review of the fix: the once-per-tab guard never cleared, so a tab open across Stop and Wake
+  // showed DNS advice for a port the server had just reopened.
+  const b = browser(t); const items = storage(t);
+  b.ticket(async () => ({ ticket: "vercel", attemptId: "attempt", direct: DIRECT }));
+  b.directResult({ portReopened: true });
+  b.start(); await setImmediate();
+  t.mock.timers.tick(200); b.sockets.at(-1)!.close(1006);
+  for (let i = 0; i < 6; i++) await setImmediate();
+  assert.equal(items.get("emuly-direct-reopened:phone/a"), "1");
+  b.sockets.at(-1)!.onopen?.();
+  for (let i = 0; i < 4; i++) await setImmediate();
+  assert.equal(items.get("emuly-direct-reopened:phone/a"), undefined, "a working direct socket clears the guard");
+  b.sockets.at(-1)!.close(1006);
+  t.mock.timers.tick(1000); for (let i = 0; i < 6; i++) await setImmediate();
+  t.mock.timers.tick(200); b.sockets.at(-1)!.close(1006);
+  for (let i = 0; i < 6; i++) await setImmediate();
+  assert.ok(!b.direct.includes("blocked"), "the second restart's reopen is honoured too");
+});

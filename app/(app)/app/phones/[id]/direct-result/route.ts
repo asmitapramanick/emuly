@@ -11,7 +11,8 @@ import { directStreamEnabled, recheckDirectPort } from "../../../../../../lib/ph
  * user's network) fail the same way in the browser. When the port was closed, we make it public again,
  * save nothing, and answer {"portReopened": true} so the browser tries the direct path at once.
  * When the port was public, or GitHub does not answer, we save the block as before, so a real
- * network block still shows the notice and the agent hint.
+ * network block still shows the notice and the agent hint. A repeat within 120 s saves nothing
+ * (recheckDirectPort "limited"), so a burst of reports neither costs GitHub calls nor saves a false block.
  */
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   const response = (status: number) => new Response(null, { status, headers: { "Cache-Control": NO_STORE } });
@@ -22,9 +23,11 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   if (!phone) return response(404);
   const body = await request.json().catch(() => null) as { blocked?: unknown } | null;
   if (!body || typeof body.blocked !== "boolean" || Object.keys(body).length !== 1) return response(400);
-  if (body.blocked && phone.codespace_name && directStreamEnabled(user.id)
-    && await recheckDirectPort(user.id, phone.codespace_name, { boot: phone.android_started_at }) === "reopened") {
-    return Response.json({ portReopened: true }, { headers: { "Cache-Control": NO_STORE } });
+  if (body.blocked && phone.codespace_name && directStreamEnabled(user.id)) {
+    const port = await recheckDirectPort(user.id, phone.codespace_name, { boot: phone.android_started_at });
+    if (port === "reopened") return Response.json({ portReopened: true }, { headers: { "Cache-Control": NO_STORE } });
+    // Another report of this boot was checked in the last 120 s; its result stands.
+    if (port === "limited") return response(204);
   }
   await recordDirectResult(asyncDb(), user.id, body.blocked);
   return response(204);

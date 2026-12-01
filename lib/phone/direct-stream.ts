@@ -129,17 +129,21 @@ export async function waitForDirectPort(userId: number, codespaceName: string, b
  * not public (for example, a codespace restart that this server instance did not see).
  * We ask GitHub. "reopened": the port was closed and is public again, so it was our fault and the
  * caller must not save a network block. "public": the port was open, so the block is real and must
- * stay visible. "unknown": GitHub did not answer, public ports are not allowed, or a check of this
- * boot already ran in the last 120 s; the caller saves the block, so a real block is never hidden.
+ * stay visible. "unknown": GitHub did not answer, or public ports are not allowed; the caller saves the
+ * block, so a real block is never hidden. "limited": a check of this boot already ran in the last
+ * 120 s. The caller saves nothing: that check may still be reopening the port (two tabs failing at
+ * once), and saving a block then would show DNS advice for a port we were fixing. A real block was
+ * saved by the first check.
  *
  * The 120 s limit (PortMarks.claimRecheck) matters: if GitHub's answer never showed the port as public,
  * every report would say "reopened", the browser would try direct again and report again, and a user
  * with a real block would loop through ~3 GitHub calls per round and never see the notice.
  */
 export async function recheckDirectPort(userId: number, codespaceName: string, { boot, reopen = reopenDirectPort, token = getAccessToken }:
-  { boot?: string | null; reopen?: typeof reopenDirectPort; token?: typeof getAccessToken } = {}): Promise<"reopened" | "public" | "unknown"> {
+  { boot?: string | null; reopen?: typeof reopenDirectPort; token?: typeof getAccessToken } = {}): Promise<"reopened" | "public" | "unknown" | "limited"> {
+  // A phone with no boot yet (null android_started_at) shares the key "none": it only costs a wait.
   const key = boot ?? ports().get(codespaceName)?.boot ?? "none";
-  if (!await marks().claimRecheck(codespaceName, key)) return "unknown";
+  if (!await marks().claimRecheck(codespaceName, key)) return "limited";
   const state = await token(userId).then(secret => reopen(secret, codespaceName, AbortSignal.timeout(15_000)))
     .catch(error => { logError("direct_port_recheck", error); return "unknown" as const; });
   if (state === "unavailable") logError("direct_port_recheck", new Error("public ports are not allowed for this codespace"));

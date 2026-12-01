@@ -98,7 +98,8 @@ test("one scrcpy version: every spawn passes it, and setup.sh downloads that rel
   assert.deepEqual(args.slice(0, 8), ["shell", "CLASSPATH=/data/local/tmp/x.jar", "app_process", "/", "com.genymobile.scrcpy.Server", SCRCPY_VERSION, "scid=abc", "video=false"]);
   // The server refuses a client with another version, so a missed copy would break video or paste.
   const setup = readFileSync(new URL("../../phone/scripts/setup.sh", import.meta.url), "utf8");
-  assert.ok(setup.includes(`/download/v${SCRCPY_VERSION}/scrcpy-server-v${SCRCPY_VERSION} `), "setup.sh downloads the same scrcpy release");
+  const release = SCRCPY_VERSION.replaceAll(".", "\\.");
+  assert.match(setup, new RegExp(`/download/v${release}/scrcpy-server-v${release}\\b`), "setup.sh downloads the same scrcpy release");
   for (const file of ["scrcpy.mjs", "paste-text.mjs"]) {
     const source = readFileSync(new URL(`../../phone/runner/${file}`, import.meta.url), "utf8");
     assert.ok(source.includes("scrcpyServerArgs(") && !source.includes("com.genymobile.scrcpy.Server"), `${file} starts the server only through scrcpyServerArgs`);
