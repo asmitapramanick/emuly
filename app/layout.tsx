@@ -8,7 +8,7 @@ import { WebMcpLoader } from "@/components/webmcp/webmcp-loader";
 
 const body = Public_Sans({ subsets: ["latin"], variable: "--font-body", display: "swap" });
 const display = Sora({ subsets: ["latin"], variable: "--font-display", display: "swap" });
-const themeScript = `(function(){try{var q=matchMedia("(prefers-color-scheme: dark)");function apply(){var p=localStorage.getItem("emuly-theme");document.documentElement.dataset.theme=p==="light"||p==="dark"?p:q.matches?"dark":"light"}apply();q.addEventListener("change",apply);addEventListener("storage",apply)}catch(e){}})()`;
+const themeScript = `(function(){try{var q=matchMedia("(prefers-color-scheme: dark)");function apply(){var p=localStorage.getItem("emuly-theme");document.documentElement.dataset.theme=p==="dark"?"dark":p==="system"&&q.matches?"dark":"light"}apply();q.addEventListener("change",apply);addEventListener("storage",apply)}catch(e){}})()`;
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://emuly.xyz"),
