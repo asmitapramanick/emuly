@@ -41,11 +41,12 @@ export function CopyButton({ text, label = "Copy", description, className, prepa
   const notify = useToast();
   useEffect(() => () => clearTimeout(timer.current), []);
   const done = () => { setFailed(false); setCopied(true); clearTimeout(timer.current); timer.current = setTimeout(() => setCopied(false), 2500); };
-  return <><Button tiny className={className} aria-label={description ?? label} aria-busy={pending || undefined} disabled={pending} onClick={async () => {
-    if (!prepareSetupPrompt) {
-      if (await copyText(text, notify, "Copied")) done(); else setFailed(true);
-      return;
-    }
+  async function copyPlain() {
+    if (await copyText(text, notify, "Copied")) done(); else setFailed(true);
+  }
+
+  // The setup prompt carries a one-time setup code, so it asks the server for a fresh one on each click.
+  async function copySetup() {
     setPending(true);
     const fresh = freshPrompt();
     fresh.catch(() => {});
@@ -60,5 +61,7 @@ export function CopyButton({ text, label = "Copy", description, className, prepa
     }
     catch (error) { notify(error instanceof Error ? error.message : "Could not make a setup code."); }
     finally { setPending(false); }
-  }}><span aria-live="polite">{pending ? "Preparing…" : copied ? "Copied ✓" : label}</span></Button>{failed && <label className={s.copyFallback}>Copy this text manually<textarea readOnly value={setupPrompt ?? text} aria-label="Text to copy manually" onFocus={event => event.target.select()} /></label>}</>;
+  }
+
+  return <><Button tiny className={className} aria-label={description ?? label} aria-busy={pending || undefined} disabled={pending} onClick={prepareSetupPrompt ? copySetup : copyPlain}><span aria-live="polite">{pending ? "Preparing…" : copied ? "Copied ✓" : label}</span></Button>{failed && <label className={s.copyFallback}>Copy this text manually<textarea readOnly value={setupPrompt ?? text} aria-label="Text to copy manually" onFocus={event => event.target.select()} /></label>}</>;
 }
