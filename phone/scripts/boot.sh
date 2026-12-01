@@ -90,7 +90,12 @@ if [ -f "$cfg" ]; then
 fi
 
 # 2 guest cores: cold boot 68 s -> 35 s and no startup ANRs (1 core before).
-# 4 cores gave no further gain and leaves no CPU for SwiftShader and the encoder.
+# 4 guest cores gave no further boot gain and left less CPU for SwiftShader and the encoder.
+# Keep 2 guest cores on four-core Codespaces. In 23 cold boots on Bright Fox (2026-12-01,
+# SwiftShader), normal Auto streaming reached the first app icons in 50.3 s with 2 cores
+# and 49.4 s with 3 (medians). The wait from first picture to icons grew from 14.2 s to 14.8 s.
+# With one host core busy, the longest scrolling pause grew from about 260 ms to over 700 ms
+# with 3 guest cores in both test orders. Revisit only if the host CPU budget or video pipeline changes.
 if [ -f "$avd_dir/config.ini" ]; then
   set_cfg "$avd_dir/config.ini" hw.cpu.ncore 2
 fi
@@ -113,7 +118,7 @@ ph_end
 # No -no-audio: scrcpy captures Android's audio output inside the guest, so the phone needs an
 # audio device. The host has no sound card; the emulator logs "Could not init 'pa' audio driver"
 # and boots normally (2026-11-18: cold boot 51.5 s). With -no-audio, scrcpy sends only silence.
-flags=(-no-window -no-boot-anim -gpu swiftshader_indirect -no-metrics
+flags=(-no-window -no-boot-anim -gpu swiftshader -no-metrics
        -feature -Vulkan -camera-back none -camera-front none -port "$PORT"
        -no-snapshot)
 # -no-snapshot skips the load AND stops the save on exit. The save is the 2.5 GB
