@@ -73,7 +73,7 @@ export async function pasteText({ adb, ADB, SERIAL, ROOT, text, timeoutMs = 15_0
     if (!Number.isInteger(port) || port <= 0) throw new Error("adb forward failed");
     let exited = false;
     child = spawn(ADB, ["-s", SERIAL, "shell", `CLASSPATH=${JAR}`,
-      "app_process", "/", "com.genymobile.scrcpy.Server", "3.3.4", `scid=${scid.toString(16)}`,
+      "app_process", "/", "com.genymobile.scrcpy.Server", "5.0.1", `scid=${scid.toString(16)}`,
       "tunnel_forward=true", "video=false", "audio=false", "control=true", "send_dummy_byte=true",
       "send_device_meta=false", "clipboard_autosync=false", "cleanup=true"], { stdio: "ignore" });
     child.on("error", () => { exited = true; });

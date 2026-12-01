@@ -21,7 +21,7 @@ test("split and coalesced scrcpy packets preserve config, keyframe, PTS, and pay
   function packet(flags: bigint, data: Buffer) {
     const b = Buffer.alloc(12); b.writeBigUInt64BE(flags); b.writeUInt32BE(data.length, 8); return Buffer.concat([b, data]);
   }
-  const stream = Buffer.concat([packet(BigInt(1) << BigInt(63), config), packet((BigInt(1) << BigInt(62)) | BigInt(12345), Buffer.from([0x65, 1, 2]))]);
+  const stream = Buffer.concat([packet(BigInt(1) << BigInt(62), config), packet((BigInt(1) << BigInt(61)) | BigInt(12345), Buffer.from([0x65, 1, 2]))]);
   const parser = new ScrcpyPackets();
   assert.deepEqual(parser.push(stream.subarray(0, 7)), []);
   const result = parser.push(stream.subarray(7)).map(b => videoPacket(Uint8Array.from(b).buffer));

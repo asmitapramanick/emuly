@@ -1,4 +1,4 @@
-﻿// scrcpy 3.3.4 protocol. All integers are big endian.
+﻿// scrcpy 5.0.1 protocol. All integers are big endian.
 // Browser packet flag bits: KEY = 1, CONFIG = 2, AUDIO = 4. AUDIO marks an Opus packet from the
 // audio socket. Only viewers that ask for audio (?audio=1) get them: older pages reject flags > 3.
 export const AUDIO = 4;
@@ -77,8 +77,9 @@ export class ScrcpyPackets {
       const flags = this.buffer.readBigUInt64BE();
       // Browser header: flags u8 (config=2,key=1), pts u64, runner send time f64 milliseconds.
       const header = Buffer.alloc(17);
-      header[0] = Number(flags >> 62n & 3n);
-      header.writeBigUInt64BE(flags & 0x3fffffffffffffffn, 1);
+      // 5.0.1 header: bit 63 session (off with send_stream_meta=false), 62 config, 61 key, PTS u61.
+      header[0] = Number(flags >> 61n & 3n);
+      header.writeBigUInt64BE(flags & 0x1fffffffffffffffn, 1);
       header.writeDoubleBE(Date.now(), 9);
       packets.push(Buffer.concat([header, this.buffer.subarray(12, 12 + size)]));
       this.buffer = this.buffer.subarray(12 + size);
