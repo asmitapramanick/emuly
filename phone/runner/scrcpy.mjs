@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import { connect } from "node:net";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
-import { AUDIO, AUDIO_BIT_RATE, DeviceMessages, qualities, ScrcpyPackets } from "./scrcpy-protocol.mjs";
+import { AUDIO, AUDIO_BIT_RATE, DeviceMessages, qualities, ScrcpyPackets, scrcpyServerArgs } from "./scrcpy-protocol.mjs";
 
 // Copy the jar for every scrcpy server start. Do not cache it per boot "to save time": the scrcpy
 // server deletes its own jar when it starts (cleanup=true). A per-boot cache made every server after
@@ -48,11 +48,10 @@ export async function openScrcpy({ adb, ADB, SERIAL, ROOT, quality }) {
     // audio_source=playback captures app audio before the volume step. The default "output" source
     // goes through remote_submix at volume 4 of 15: a film that peaks at -7.5 dB came out at -40 dB.
     // Measured 2026-11-18 with playback: peak -3.4 dB. Android 13+; apps that refuse capture are silent.
-    child = spawn(ADB, ["-s", SERIAL, "shell", "CLASSPATH=/data/local/tmp/emuly-scrcpy.jar",
-      "app_process", "/", "com.genymobile.scrcpy.Server", "5.0.1", `scid=${scid.toString(16)}`,
+    child = spawn(ADB, ["-s", SERIAL, ...scrcpyServerArgs("/data/local/tmp/emuly-scrcpy.jar", scid, [
       "tunnel_forward=true", "audio=true", "audio_source=playback", "audio_codec=opus", `audio_bit_rate=${AUDIO_BIT_RATE}`, "control=true", "video_codec=h264", `max_size=${size}`,
       `max_fps=${fps}`, `video_bit_rate=${bitrate}`, "send_dummy_byte=true", "send_device_meta=false", "send_stream_meta=false",
-      "clipboard_autosync=false", "cleanup=true"], { stdio: "ignore" });
+      "clipboard_autosync=false", "cleanup=true"])], { stdio: "ignore" });
     child.on("error", close); child.on("exit", close);
     // adb forward may accept TCP before the device's local socket exists. Retry until its dummy byte arrives.
     const deadline = Date.now() + 15_000;

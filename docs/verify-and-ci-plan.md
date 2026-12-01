@@ -134,7 +134,7 @@ Gaps:
    `listening` option (default: the `/proc/net/tcp` reader). `lib/phone/runner-links.test.ts` tests it.
    `pnpm verify:push` opens a real TCP server on a free port and checks: link waits → tunnel open →
    tunnel stops → pruned after `LINK_LOST_MS` (fake `now` in `prune`), on the HTTP answers, the
-   `phone_links_state` row and the stream. `RUNNER_VERSION` is 45.
+   `phone_links_state` row and the stream. `RUNNER_VERSION` is 47.
 2. **Done: `--slow` flag.** It adds the 1.5 s read tier: an agent action, a 31 s wait, then heartbeat
    gaps of 1200 to 2200 ms. CI runs with `--slow`.
 3. **Done: one Linux run with `turso dev`** (29 Nov 2026), in a Docker Sandboxes cloud sandbox, not a

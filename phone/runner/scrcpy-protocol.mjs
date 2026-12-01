@@ -1,4 +1,20 @@
 ﻿// scrcpy 5.0.1 protocol. All integers are big endian.
+
+/**
+ * The scrcpy server version. The server refuses a client whose version string differs from its own,
+ * so every spawn must pass exactly this, and phone/scripts/setup.sh must download this release
+ * (lib/phone/phone-video.test.ts checks that). Change all of it together, and raise RUNNER_VERSION.
+ */
+export const SCRCPY_VERSION = "5.0.1";
+
+/**
+ * The adb arguments that start one scrcpy server from `jar`. Shared by the stream (scrcpy.mjs) and
+ * paste (paste-text.mjs), so the version and the fixed part never drift apart.
+ * @param {string} jar @param {number} scid @param {string[]} options
+ */
+export function scrcpyServerArgs(jar, scid, options) {
+  return ["shell", `CLASSPATH=${jar}`, "app_process", "/", "com.genymobile.scrcpy.Server", SCRCPY_VERSION, `scid=${scid.toString(16)}`, ...options];
+}
 // Browser packet flag bits: KEY = 1, CONFIG = 2, AUDIO = 4. AUDIO marks an Opus packet from the
 // audio socket. Only viewers that ask for audio (?audio=1) get them: older pages reject flags > 3.
 export const AUDIO = 4;

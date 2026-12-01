@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { issueStreamTicket, takeStreamTicket } from "./phone-stream-ticket.ts";
 import { avcCodec, screenPoint, videoPacket } from "./phone-video.ts";
-import { controlMessage, DeviceMessages, liveQualities, qualities, ScrcpyPackets } from "../../phone/runner/scrcpy-protocol.mjs";
+import { readFileSync } from "node:fs";
+import { controlMessage, DeviceMessages, liveQualities, qualities, SCRCPY_VERSION, ScrcpyPackets, scrcpyServerArgs } from "../../phone/runner/scrcpy-protocol.mjs";
 
 const binding = { userId: 7, phoneId: "phone-a", origin: "http://localhost:4321", cookie: "session=synthetic",
   open: async () => { throw new Error("not used"); } };
@@ -79,4 +80,27 @@ test("native records at the real screen size; live viewers cannot ask for it", (
   assert.deepEqual(qualities.native, [0, 60, 12_000_000]);
   assert.equal(Object.hasOwn(liveQualities, "native"), false);
   assert.deepEqual(Object.keys(liveQualities), ["auto", "sharp", "saver"]);
+});
+
+test("scrcpy 5 session bit (63) never leaks into the key flag, the config flag or the PTS", () => {
+  const B = BigInt;
+  const head = (flags: bigint, data: Buffer) => { const b = Buffer.alloc(12); b.writeBigUInt64BE(flags); b.writeUInt32BE(data.length, 8); return Buffer.concat([b, data]); };
+  const [key, config] = new ScrcpyPackets().push(Buffer.concat([
+    head((B(1) << B(63)) | (B(1) << B(61)) | B(7), Buffer.from([0x65])),
+    head((B(1) << B(63)) | (B(1) << B(62)), Buffer.from([0, 0, 0, 1, 0x67, 0x42, 0x80, 0x1f])),
+  ])).map(b => videoPacket(Uint8Array.from(b).buffer));
+  assert.deepEqual([key.key, key.config, key.pts], [true, false, 7]);
+  assert.deepEqual([config.key, config.config], [false, true]);
+});
+
+test("one scrcpy version: every spawn passes it, and setup.sh downloads that release", () => {
+  const args = scrcpyServerArgs("/data/local/tmp/x.jar", 0xabc, ["video=false"]);
+  assert.deepEqual(args.slice(0, 8), ["shell", "CLASSPATH=/data/local/tmp/x.jar", "app_process", "/", "com.genymobile.scrcpy.Server", SCRCPY_VERSION, "scid=abc", "video=false"]);
+  // The server refuses a client with another version, so a missed copy would break video or paste.
+  const setup = readFileSync(new URL("../../phone/scripts/setup.sh", import.meta.url), "utf8");
+  assert.ok(setup.includes(`/download/v${SCRCPY_VERSION}/scrcpy-server-v${SCRCPY_VERSION} `), "setup.sh downloads the same scrcpy release");
+  for (const file of ["scrcpy.mjs", "paste-text.mjs"]) {
+    const source = readFileSync(new URL(`../../phone/runner/${file}`, import.meta.url), "utf8");
+    assert.ok(source.includes("scrcpyServerArgs(") && !source.includes("com.genymobile.scrcpy.Server"), `${file} starts the server only through scrcpyServerArgs`);
+  }
 });

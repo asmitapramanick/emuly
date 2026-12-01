@@ -91,11 +91,8 @@ fi
 
 # 2 guest cores: cold boot 68 s -> 35 s and no startup ANRs (1 core before).
 # 4 guest cores gave no further boot gain and left less CPU for SwiftShader and the encoder.
-# Keep 2 guest cores on four-core Codespaces. In 23 cold boots on Bright Fox (2026-12-01,
-# SwiftShader), normal Auto streaming reached the first app icons in 50.3 s with 2 cores
-# and 49.4 s with 3 (medians). The wait from first picture to icons grew from 14.2 s to 14.8 s.
-# With one host core busy, the longest scrolling pause grew from about 260 ms to over 700 ms
-# with 3 guest cores in both test orders. Revisit only if the host CPU budget or video pipeline changes.
+# 3 cores (tested 2026-12-01, 23 boots) saved under 1 s of boot but made scrolling pauses ~3x longer
+# while the host was busy. Revisit only if the host CPU budget or the video pipeline changes.
 if [ -f "$avd_dir/config.ini" ]; then
   set_cfg "$avd_dir/config.ini" hw.cpu.ncore 2
 fi
