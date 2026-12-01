@@ -115,6 +115,11 @@ ph_end
 # No -no-audio: scrcpy captures Android's audio output inside the guest, so the phone needs an
 # audio device. The host has no sound card; the emulator logs "Could not init 'pa' audio driver"
 # and boots normally (2026-11-18: cold boot 51.5 s). With -no-audio, scrcpy sends only silence.
+# Keep SwiftShader. On Bright Fox (2026-12-01, emulator 37.3.10, 2 guest cores,
+# Auto stream), SwANGLE showed the first picture sooner in all four cold-boot pairs
+# (median 36.7 s -> 31.4 s). Icons appeared sooner in only two pairs, and the median
+# wait from picture to icons grew from 12.7 s to 16.8 s. The median 95th-percentile
+# scrolling frame gap grew from 168 ms to 231 ms, with longer gaps in three pairs.
 flags=(-no-window -no-boot-anim -gpu swiftshader -no-metrics
        -feature -Vulkan -camera-back none -camera-front none -port "$PORT"
        -no-snapshot)
