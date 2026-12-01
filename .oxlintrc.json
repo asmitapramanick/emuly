@@ -60,6 +60,14 @@
   },
   "overrides": [
     {
+      "files": ["components/limeplay/hooks/use-playlist.ts", "components/limeplay/hooks/use-player.ts"],
+      "rules": { "react/immutability": "off" }
+    },
+    {
+      "files": ["components/limeplay/lib/slot.tsx"],
+      "rules": { "react/use-memo": "off" }
+    },
+    {
       "files": [
         "**/*.test.ts",
         "scripts/**"

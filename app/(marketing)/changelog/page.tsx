@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ThemeToggle } from "@/components/shell/theme-toggle";
 import { Brand } from "@/components/shell/topbar";
 import { CHANGELOG } from "../../../lib/changelog";
+import { ChangelogVideo } from "./changelog-video";
 import s from "./changelog.module.css";
 
 const TITLE = "Changelog — Emuly";
@@ -46,7 +47,7 @@ export default function ChangelogPage() {
           <span className={s.dot} aria-hidden="true" />
           <h2 id={`t-${e.date}`}>{e.title}</h2>
           <ul className={s.tags} aria-label="Tags">{e.tags.map(t => <li key={t}>{t}</li>)}</ul>
-          {e.video && <video className={s.media} src={e.video} poster={e.poster} controls muted playsInline preload="metadata" />}
+          {e.video && <ChangelogVideo src={e.video} poster={e.poster} title={e.title} />}
           <p className={s.summary}>{e.summary}</p>
           <ul className={s.points}>{e.highlights.map(([lead, rest]) => <li key={lead}><strong>{lead}</strong> {rest}</li>)}</ul>
           {(e.features?.length || e.fixes?.length) ? <div className={s.accs}>
