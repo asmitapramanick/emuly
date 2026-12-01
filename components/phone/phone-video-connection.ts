@@ -57,9 +57,15 @@ async function reportDirect(id: string, result: DirectResult): Promise<boolean> 
       body: JSON.stringify({ blocked: result === "blocked" }), keepalive: true });
     if (result !== "blocked" || response.status !== 200) return false;
     const reopened = (await response.json() as { portReopened?: unknown }).portReopened === true;
+    if (!reopened) return false;
+    // At most one reopen per tab. If the server answered "reopened" again, its check cannot see the
+    // port as public, and trying direct again would loop forever for a user whose network really
+    // blocks it. Keep the report (so no more are sent) and treat this failure as a block.
+    const once = `emuly-direct-reopened:${id}`;
+    try { if (sessionStorage.getItem(once)) return false; sessionStorage.setItem(once, "1"); } catch { return false; }
     // Not a real block: forget the report, so the next result ("ok", or a real "blocked") is sent.
-    if (reopened) try { sessionStorage.removeItem(key); } catch { /* nothing saved */ }
-    return reopened;
+    try { sessionStorage.removeItem(key); } catch { /* nothing saved */ }
+    return true;
   } catch { return false; }
 }
 
@@ -134,6 +140,8 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
   // True once the current socket painted a frame. `frames` resets every second, so it cannot say this.
   let socketPainted = false;
   // The newest frame decoded while the tab was hidden; see `held` in the decoder output and resume().
+  // Rule: it exists only while the tab is hidden on a socket that already painted. resume() always
+  // takes it (draws it, or drops it), and stop() drops it, so it never outlives that socket or that hide.
   let held: VideoFrame | undefined;
   const dropHeld = () => { held?.close(); held = undefined; };
   let request: AbortController | undefined, frames = 0, tick = performance.now(), offset = 0, delay = 0;
@@ -270,7 +278,10 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
         markDirectFailed(id, result);
         // Show the network notice only after the server has checked the port, so a closed port
         // (our fault) never flashes DNS advice. A real block still shows it, a few seconds later.
-        void reportDirect(id, result).then(reopened => { if (reopened) directReopened(); else options.onDirect?.(result); });
+        void reportDirect(id, result).then(reopened => {
+          if (disposed()) return;
+          if (reopened) directReopened(); else options.onDirect?.(result);
+        });
         report?.("direct_path", result === "blocked" ? "connection_failed" : "timeout");
         report?.("reconnect", "socket_closed"); stop(); void connect();
       };
@@ -300,7 +311,9 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
             // 25 s on Bright Fox, and the user tapped on UI that was not there. Now we keep the newest
             // hidden frame (one frame, about 1 MB; each new one closes the one before, so the decoder
             // never runs out of buffers) and resume() draws it at once, with no network trip.
-            if (document.hidden) { dropHeld(); held = frame.clone(); return; }
+            // Only a socket that painted keeps one: resume() redraws only on such a socket, and any other
+            // path reconnects and gets a fresh frame, so holding ~1 MB there would only waste memory.
+            if (document.hidden) { if (socketPainted) { dropHeld(); held = frame.clone(); } return; }
             if (timing.receivedAt < acceptFramesAfter) return;
             if (timing.replay && --replayPaint > 0) return;
             if (!onFrame(frame)) return;
@@ -428,10 +441,9 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
     if (document.hidden || state === "disposed") return;
     clearTimeout(hiddenTimer);
     // A window change while the stream still delivers frames needs no reconnect.
-    if (state === "streaming" && socket?.readyState === WebSocket.OPEN) return;
+    if (state === "streaming" && socket?.readyState === WebSocket.OPEN) { dropHeld(); return; }
     if (performance.now() - lastResume < 250) return;
     lastResume = performance.now();
-    acceptFramesAfter = lastResume;
     const open = socket;
     // The socket painted frames before the tab switch and is still open. It is live, so input works
     // at once. A static screen sends no frames; the 15 s message watchdog catches a dead socket.
@@ -439,12 +451,23 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
       open.send(JSON.stringify({ type: "ping", time: Date.now() }));
       // Draw the newest frame from the hidden time, so the screen is current at once (see `held`).
       // No held frame, or the canvas refused it: ask the runner for a keyframe, one round trip.
+      // acceptFramesAfter stays as it is on this path. Decoding is asynchronous: a frame that arrived
+      // while hidden can finish decoding just after this point. It is newer than `held`, so it must be
+      // drawn. Moving the gate here dropped it, and a still phone then showed the older held frame.
       const frame = held; held = undefined;
       let drawn = false;
-      if (frame) { try { drawn = onFrame(frame); } finally { frame.close(); } }
+      if (frame) {
+        try { drawn = onFrame(frame); } catch (error) {
+          // A failed draw falls through to the keyframe request below, so the view still recovers.
+          console.error("[video] drawing the held frame failed", error instanceof Error ? error.name : "unknown");
+        } finally { frame.close(); }
+      }
       if (!drawn) open.send(JSON.stringify({ type: "keyframe" }));
       report?.("presence"); transition("streaming"); return;
     }
+    // This path waits for a new frame or reconnects; frames from before the hide are not current.
+    dropHeld();
+    acceptFramesAfter = lastResume;
     transition("connecting");
     report?.("presence");
     retry = 0;
