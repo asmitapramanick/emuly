@@ -21,7 +21,12 @@ export function ChangelogVideo({ src, poster, title }: { src: string; poster?: s
   const playWhenReady = useCallback((video: HTMLVideoElement | null) => {
     if (!shouldPlay.current || !video || video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) return;
     shouldPlay.current = false;
-    void video.play().catch(() => undefined);
+    // Sound is on by default. The Play click allows that. If the browser still blocks it, play muted.
+    video.muted = false;
+    void video.play().catch(() => {
+      video.muted = true;
+      return video.play().catch(() => undefined);
+    });
   }, []);
 
   const showPlayer = useCallback(() => {
@@ -105,7 +110,7 @@ export function ChangelogVideo({ src, poster, title }: { src: string; poster?: s
           layout="fill"
           onPlaybackError={showPlaybackError}
           mediaProps={{
-            poster, muted: true, playsInline: true, preload: "auto", "aria-label": title,
+            poster, playsInline: true, preload: "auto", "aria-label": title,
             onCanPlay: (event) => {
               if (phase === "open") playWhenReady(event.currentTarget);
               else showPlayer();
