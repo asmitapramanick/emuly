@@ -41,6 +41,8 @@ const nextConfig: NextConfig = {
   },
   // OAuth callback URLs contain one-time codes. Never write request URLs to dev logs.
   logging: { incomingRequests: false },
+  // Changelog posters come from the public Blob store "emuly-media" (lib/changelog.ts).
+  images: { remotePatterns: [{ protocol: "https", hostname: "zidvdhk6py3pds0o.public.blob.vercel-storage.com", pathname: "/changelog/**" }] },
   cacheComponents: true,
   partialPrefetching: true,
   // Codespace tunnel stack (lib/github/codespace-tunnel.ts). These packages use optional
