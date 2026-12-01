@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { createPhoneVideoConnection } from "./phone-video-connection";
-import { createBrowserRecording, type Packet as RecordingPacket } from "./phone-recording";
+import { createRecorder } from "./phone-recording";
 import { audioSupported, createPhoneAudio } from "./phone-audio";
 
 export function usePhoneVideo(id: string, live: boolean, quality: string, canvas: RefObject<HTMLCanvasElement | null>) {
@@ -17,9 +17,7 @@ export function usePhoneVideo(id: string, live: boolean, quality: string, canvas
   const [directBlocked, setDirectBlocked] = useState(false);
   const [clipboard, setClipboard] = useState<{ text: string; at: number } | null>(null);
   const lastFrameAt = useRef(0);
-  const recording = useRef<ReturnType<typeof createBrowserRecording> | null>(null);
-  // The last audio config packet (OpusHead). The phone sends it only once per stream; a recording needs it.
-  const audioConfig = useRef<RecordingPacket | null>(null);
+  const [recorder] = useState(createRecorder);
   const [recordingSince, setRecordingSince] = useState<number | null>(null);
   const [recordingFull, setRecordingFull] = useState(false);
   const reportFallback = useRef<(() => void) | undefined>(undefined);
@@ -44,11 +42,8 @@ export function usePhoneVideo(id: string, live: boolean, quality: string, canvas
       onDirect: result => setDirectBlocked(result === "blocked"),
       onClipboard: setClipboard,
       onSaver: () => setSaver(true),
-      onOpen: () => setStarting(true),
-      onPacket(packet) {
-        if (packet.audio && packet.config) audioConfig.current = packet;
-        if (recording.current?.add(packet)) setRecordingFull(true);
-      },
+      onOpen: () => { recorder.streamStarted(); setStarting(true); },
+      onPacket(packet) { if (recorder.observe(packet)) setRecordingFull(true); },
       onAudio(packet) { audio.current?.push(packet); },
       onFrame(frame) {
         const element = canvas.current;
@@ -65,17 +60,16 @@ export function usePhoneVideo(id: string, live: boolean, quality: string, canvas
     });
     connection.current = session; reportFallback.current = session.reportFallback;
     return () => {
-      audioConfig.current = null;
+      recorder.streamStarted();
       session.dispose(); connection.current = null; reportFallback.current = undefined;
     };
-  }, [id, live, quality, saver, canvas]);
+  }, [id, live, quality, saver, canvas, recorder]);
   // The recording lives only in this page's memory. When the screen goes away (Stop, idle stop,
   // a move to another page), save what it has instead of dropping it with no message.
   useEffect(() => () => {
-    const blob = recording.current?.finish() ?? null;
-    recording.current = null;
+    const blob = recorder.finish();
     if (blob) downloadRecording(id, blob);
-  }, [id]);
+  }, [id, recorder]);
   // A closed tab runs no cleanup, so ask the browser to confirm while a recording runs.
   useEffect(() => {
     if (recordingSince === null) return;
@@ -87,8 +81,7 @@ export function usePhoneVideo(id: string, live: boolean, quality: string, canvas
     return connection.current?.send(input) ?? false;
   }
   function startRecording() {
-    recording.current = createBrowserRecording(Date.now, audioConfig.current);
-    setRecordingFull(false); setRecordingSince(recording.current.startedAt);
+    setRecordingFull(false); setRecordingSince(recorder.start());
     // A static screen sends no frames, and the next keyframe can be seconds away. Ask for one now,
     // and wake the screen so the encoder sends it (see the wakeup note in scrcpy-hub.mjs).
     send({ type: "keyframe" });
@@ -96,8 +89,8 @@ export function usePhoneVideo(id: string, live: boolean, quality: string, canvas
   }
   /** Ends the recording and returns the MP4, or null when no frame arrived. */
   function stopRecording() {
-    const blob = recording.current?.finish() ?? null;
-    recording.current = null; setRecordingSince(null); setRecordingFull(false);
+    const blob = recorder.finish();
+    setRecordingSince(null); setRecordingFull(false);
     return blob;
   }
   /** Call from a click handler: browsers start sound only after a user gesture. */
