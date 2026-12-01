@@ -184,6 +184,50 @@ test("Opus packets become a second track that starts at its arrival time", () =>
   assert.deepEqual(cut(data - 45), [1, 1]);
 });
 
+test("an audio pause longer than its pts gap gets silent frames, so audio keeps arrival time", () => {
+  const head = Uint8Array.from([...Buffer.from("OpusHead"), 1, 2, 0x38, 0x01, 0x80, 0xbb, 0, 0, 0, 0, 0]);
+  const sound = (pts: number, at: number) => ({ audio: true, config: false, pts, data: new Uint8Array(5).fill(9), at });
+  const packets = [
+    { audio: true, config: true, pts: 0, data: head, at: 0 },
+    { config: true, key: false, pts: 0, data: config(BASE), at: 0 },
+    { config: false, key: true, pts: 0, data: annexB(slice(true)), at: 0 },
+    sound(0, 0), sound(20_000, 20),
+    // Android paused the sound: the pts moves 8 s, but the packet arrives 16 s later.
+    sound(8_040_000, 16_040), sound(8_060_000, 16_060),
+  ];
+  const lines: string[] = [];
+  const muxer = createMp4Muxer({ journal: (line: string) => lines.push(line) });
+  const parts = [new Uint8Array(HEAD_SIZE)];
+  for (const packet of packets) { const sample = muxer.add(packet); if (sample) parts.push(sample); }
+  const result = muxer.finish(16_080);
+  const file = new Uint8Array(Buffer.concat([result.head, ...parts.slice(1), result.tail]));
+  const boxes = parse(file);
+  const fill = (16_040_000 - 40_000) / 20_000;                    // 800 frames of 20 ms
+  assert.equal(result.audioSamples, 4);
+  assert.equal(boxes.stsz.length, 4 + fill);
+  assert.deepEqual(boxes.stsz.slice(2, 4), [3, 3]);
+  // Every sample is 20 ms: audio ends at 16.08 s, with the video.
+  assert.deepEqual(boxes.stts, [4 + fill, 960]);
+  assert.equal(result.durationMs, 16_080);
+  // A silent frame in the file is the stereo CELT silence packet.
+  const at = boxes.co64[2];
+  assert.deepEqual(Array.from(file.subarray(at, at + 3)), [0xfc, 0xff, 0xfe]);
+  // The journal rebuilds the same tables, and a cut inside the silence drops the packet after it.
+  const data = parts.slice(1).reduce((sum, part) => sum + part.length, 0);
+  const journal = lines.join("\n") + "\n";
+  assert.deepEqual(restoreMp4Muxer(journal, data).finish(16_080), result);
+  assert.equal(restoreMp4Muxer(journal, data - 20).audioSamples, 2);
+});
+
+test("the last frame of a static screen lasts until the stop, even past 10 s", () => {
+  const packets = [
+    { config: true, key: false, pts: 0, data: config(BASE), at: 0 },
+    { config: false, key: true, pts: 0, data: annexB(slice(true)), at: 0 },
+  ];
+  const { result } = build(packets, 22_900);
+  assert.equal(result.durationMs, 22_900);
+});
+
 test("readPacket reads the runner's 17-byte header", () => {
   const packet = Buffer.alloc(19);
   packet[0] = 3; packet.writeBigUInt64BE(BigInt(123_456), 1); packet.writeDoubleBE(99, 9); packet[17] = 7; packet[18] = 8;

@@ -9,6 +9,10 @@
 // entry with a dOps box). scrcpy counts video and audio pts from separate origins, so the two
 // tracks are lined up by arrival time: audio that arrives before the first video sample is dropped,
 // and an edit list delays the audio track by the gap.
+// Android sends no audio while nothing plays, and the audio pts across such a pause can be shorter
+// than the pause. So each audio packet is also checked against its arrival time: when it arrives
+// more than AUDIO_LATE_US after its pts place, silent Opus frames fill the gap. Without this, a
+// 16 s pause became 9 s and all later audio played 9 s early.
 //
 // File layout: [head: ftyp + mdat header] [samples ...] [tail: moov].
 // The head has a fixed size (HEAD_SIZE) but its mdat size is known only at the end, so a writer
@@ -26,6 +30,11 @@ const MAX_GAP_US = 10_000_000;
 const MIN_FRAME_US = 1_000;
 const AUDIO_RATE = 48_000; // Opus always decodes at 48 kHz
 const OPUS_FRAME = 960; // 20 ms, the length of one scrcpy Opus packet
+const OPUS_FRAME_US = 20_000;
+const AUDIO_LATE_US = 1_000_000;
+// A 20 ms CELT fullband frame of silence (RFC 6716): TOC byte (config 31, code 0) and an empty frame.
+// The stereo bit (4) in the TOC must match the OpusHead channel count.
+const silentOpus = channels => Uint8Array.of(channels === 2 ? 0xfc : 0xf8, 0xff, 0xfe);
 const toUs = value => Math.round(value * 1_000_000 / TIMESCALE);
 
 /** Split Annex B bytes into NAL units (subarrays, no copy). Accepts 3- and 4-byte start codes. */
@@ -104,7 +113,8 @@ function parseConfig(data) {
 export function createMp4Muxer({ journal } = {}) {
   const configs = [];
   const sizes = [], times = [], syncs = [], runs = [], offsets = [];
-  const audio = { head: null, headHex: null, sizes: [], pts: [], offsets: [], firstAt: 0 };
+  // starts: each sample's start in µs from the first audio sample. Silent fill frames are samples too.
+  const audio = { head: null, headHex: null, sizes: [], starts: [], offsets: [], firstAt: 0, packets: 0, lastPts: 0 };
   let videoFirstAt = 0;
   let pending = null, current = -1, waitKey = true;
   let bytes = 0, lastPts = 0, lastAt = 0, lastTime = 0;
@@ -119,10 +129,30 @@ export function createMp4Muxer({ journal } = {}) {
     bytes += size; lastAt = at; lastTime = time;
   }
 
-  function recordAudio(size, pts, at) {
-    if (!audio.sizes.length) audio.firstAt = at;
-    audio.offsets.push(HEAD_SIZE + bytes); audio.sizes.push(size); audio.pts.push(pts);
-    bytes += size;
+  // Where the next audio packet starts, and how many silent frames go before it.
+  function planAudio(pts, at) {
+    if (!audio.packets) return { start: 0, fill: 0 };
+    const step = pts - audio.lastPts;
+    const start = audio.starts.at(-1) + (step > 0 && step < MAX_GAP_US ? step : OPUS_FRAME_US);
+    const arrival = (at - audio.firstAt) * 1000;
+    if (arrival - start <= AUDIO_LATE_US) return { start, fill: 0 };
+    // Late: the pts gap is wrong. Fill with silence from the end of the last packet up to the arrival,
+    // so no sample is longer than 20 ms (a long Opus sample does not play as silence in every player).
+    const end = audio.starts.at(-1) + OPUS_FRAME_US;
+    return { start: end, fill: Math.floor((arrival - end) / OPUS_FRAME_US) };
+  }
+
+  // The one place that changes the audio tables. Returns the bytes of the silent frames it added.
+  function recordAudio(size, pts, at, { start, fill }) {
+    if (!audio.packets) audio.firstAt = at;
+    const silence = silentOpus(audio.head.channels);
+    for (let i = 0; i < fill; i++) {
+      audio.offsets.push(HEAD_SIZE + bytes); audio.sizes.push(silence.length); audio.starts.push(start + i * OPUS_FRAME_US);
+      bytes += silence.length;
+    }
+    audio.offsets.push(HEAD_SIZE + bytes); audio.sizes.push(size); audio.starts.push(start + fill * OPUS_FRAME_US);
+    bytes += size; audio.packets++; audio.lastPts = pts;
+    return fill ? Buffer.concat(Array.from({ length: fill }, () => silence)) : null;
   }
 
   /** @param {{ audio?: boolean, config: boolean, key?: boolean, pts: number, data: Uint8Array, at?: number }} packet */
@@ -165,10 +195,9 @@ export function createMp4Muxer({ journal } = {}) {
       return null;
     }
     if (!audio.head || !sizes.length) return null;
-    const sample = data.slice();
-    recordAudio(sample.length, pts, at);
-    journal?.(`a ${sample.length} ${pts} ${at}`);
-    return sample;
+    const silence = recordAudio(data.length, pts, at, planAudio(pts, at));
+    journal?.(`a ${data.length} ${pts} ${at}`);
+    return silence ? new Uint8Array(Buffer.concat([silence, data])) : data.slice();
   }
 
   /** endAt: the stop time (ms). The last frame stays on screen until then, as the phone showed it. */
@@ -176,7 +205,8 @@ export function createMp4Muxer({ journal } = {}) {
     if (!sizes.length) throw new Error("No video frames were recorded.");
     // Convert each start time to 90 kHz ticks, then take differences, so rounding never adds up.
     // u32 time at 90 kHz lasts 13 hours; recording.mjs stops at 30 minutes.
-    const lastUs = Math.min(MAX_GAP_US, Math.max(MIN_FRAME_US, (endAt - lastAt) * 1000));
+    // No upper limit: a static screen sends no frames, and its last frame lasts until the stop.
+    const lastUs = Math.max(MIN_FRAME_US, (endAt - lastAt) * 1000);
     const starts = times.map(ticks);
     const end = Math.max(starts.at(-1) + 1, ticks(times.at(-1) + lastUs));
     const durations = new Uint32Array(sizes.length);
@@ -189,7 +219,7 @@ export function createMp4Muxer({ journal } = {}) {
     const mdat = new DataView(head.buffer, 32);
     mdat.setUint32(0, 1); head.set(ascii("mdat"), 36); mdat.setBigUint64(8, BigInt(16 + bytes));
     const tail = moov({ configs, sizes, durations, syncs, runs, offsets, total, endUs, sound });
-    return { head, tail, durationMs: Math.round(endUs / 1000), frames: sizes.length, audioSamples: audio.sizes.length,
+    return { head, tail, durationMs: Math.round(endUs / 1000), frames: sizes.length, audioSamples: audio.packets,
       bytes: HEAD_SIZE + bytes + tail.length };
   }
 
@@ -204,8 +234,10 @@ export function createMp4Muxer({ journal } = {}) {
       }
       if (kind === "a") {
         const [size, pts, at] = fields.map(Number);
-        if (fields.length !== 3 || ![size, pts, at].every(Number.isFinite) || !audio.head || !sizes.length || size < 1 || bytes + size > dataBytes) break;
-        recordAudio(size, pts, at);
+        if (fields.length !== 3 || ![size, pts, at].every(Number.isFinite) || !audio.head || !sizes.length || size < 1) break;
+        const plan = planAudio(pts, at);
+        if (bytes + plan.fill * 3 + size > dataBytes) break;
+        recordAudio(size, pts, at, plan);
         continue;
       }
       if (kind === "c" && fields.length === 1 && /^([0-9a-f]{2})+$/.test(fields[0])) {
@@ -220,7 +252,7 @@ export function createMp4Muxer({ journal } = {}) {
     }
   }
 
-  return { add, finish, replay, get audioSamples() { return audio.sizes.length; }, get frames() { return sizes.length; }, get bytes() { return HEAD_SIZE + bytes; },
+  return { add, finish, replay, get audioSamples() { return audio.packets; }, get frames() { return sizes.length; }, get bytes() { return HEAD_SIZE + bytes; },
     get lastAt() { return lastAt; } };
 }
 
@@ -319,11 +351,9 @@ function parseOpusHead(data) {
 }
 
 function audioTrack(audio, delayMs) {
-  const { pts } = audio;
-  const durations = pts.map((value, i) => {
-    const step = i + 1 < pts.length ? pts[i + 1] - value : -1;
-    return step > 0 && step < MAX_GAP_US ? Math.max(1, Math.round(step * AUDIO_RATE / 1_000_000)) : OPUS_FRAME;
-  });
+  // Round each start to 48 kHz, then take differences, so rounding never adds up.
+  const starts = audio.starts.map(us => Math.round(us * AUDIO_RATE / 1_000_000));
+  const durations = starts.map((value, i) => i + 1 < starts.length ? Math.max(1, starts[i + 1] - value) : OPUS_FRAME);
   const samples = durations.reduce((sum, value) => sum + value, 0);
   return { ...audio, durations, samples, delayUs: delayMs * 1000, totalUs: Math.round(samples * 1_000_000 / AUDIO_RATE) };
 }
