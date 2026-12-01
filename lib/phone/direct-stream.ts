@@ -62,6 +62,31 @@ export async function recheckDirectPort(userId: number, codespaceName: string, {
   return state === "reopened" || state === "public" ? state : "unknown";
 }
 
+/**
+ * Makes port 8791 public and wakes GitHub's tunnel for it while Android boots, before any viewer asks.
+ *
+ * Why (measured 1 Dec 2026 on Bright Fox, Stop then Wake): our runner listened on 8791 from 21:51:15 IST,
+ * 42 s before the first viewer. The first ticket made the port public at about 21:51:57. For the next
+ * ~4.5 s GitHub's tunnel held every request to the port (a curl took 4.46 s; DNS, TCP and TLS took 0.11 s,
+ * and the request never reached the runner). The browser gives the direct socket 3 s (DIRECT_OPEN_MS), so
+ * the first try after each Wake failed and the video started on the slower Vercel path. Later requests
+ * took 0.2-0.3 s. A warm codespace does not have this stall: it comes only with the first publish after a boot.
+ *
+ * So the boot (performBoot) calls this at its start. The publish is the same call the first ticket made,
+ * only ~40 s earlier, and the request below takes the tunnel stall while Android still boots. The viewer
+ * then finds a public, warm port. We keep DIRECT_OPEN_MS at 3 s, so a real network block still shows fast.
+ * The request carries no ticket: the runner answers 404 and starts nothing. Never put a secret in it.
+ * Errors are ignored: the first ticket still makes the port public, as before.
+ */
+export async function warmDirectPort(userId: number, codespaceName: string, boot: string,
+  { ensure = ensureDirectPort, request = fetch }: { ensure?: typeof ensureDirectPort; request?: typeof fetch } = {}) {
+  if (!directStreamEnabled(userId)) return false;
+  if (!await ensure(userId, codespaceName, { boot })) return false;
+  await request(`https://${runnerHost(codespaceName, PORTS.DIRECT)}/warm`, { method: "HEAD", signal: AbortSignal.timeout(15_000) })
+    .then(response => response.body?.cancel(), () => {});
+  return true;
+}
+
 export type DirectStream = { url: string; ticket: string };
 
 /** The direct URL and ticket, or undefined when the browser must use the Vercel path. */

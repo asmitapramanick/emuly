@@ -1,4 +1,4 @@
-﻿import { test, type TestContext } from "node:test";
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 import { createPhoneVideoConnection, type VideoConnectionState } from "../../components/phone/phone-video-connection.ts";
@@ -11,6 +11,9 @@ function browser(t: TestContext, supported = true) {
   const document = Object.assign(new EventTarget(), { hidden: false });
   const window = new EventTarget();
   const sockets: Socket[] = [], decoders: Decoder[] = [];
+  // Frames copied with clone() and not closed yet: proves the hidden tab holds at most one.
+  const clones = { open: 0 };
+  const drawn: number[] = [];
   const requests: { url: string; signal?: AbortSignal | null }[] = [];
   const animations = new Map<number, FrameRequestCallback>();
   let animation = 0;
@@ -40,7 +43,9 @@ function browser(t: TestContext, supported = true) {
     decode(chunk: { timestamp: number }) { this.decoded.push(chunk.timestamp); if (this.automatic) this.output(chunk.timestamp); }
     output(timestamp: number) {
       let closed = false;
-      this.callbacks.output({ timestamp, close: () => { closed = true; } } as VideoFrame);
+      const clone = () => { clones.open++; let gone = false;
+        return { timestamp, clone, close: () => { if (!gone) { gone = true; clones.open--; } } } as unknown as VideoFrame; };
+      this.callbacks.output({ timestamp, clone, close: () => { closed = true; } } as unknown as VideoFrame);
       assert.equal(closed, true, "every decoder output releases its frame");
     }
     close() { this.state = "closed"; }
@@ -82,7 +87,7 @@ function browser(t: TestContext, supported = true) {
   const direct: string[] = [];
   const start = () => {
     const connection = createPhoneVideoConnection({ id: "phone/a", quality: "auto", onDirect: result => direct.push(result),
-      onState: state => states.push(state), onFrame: () => { frames++; return true; },
+      onState: state => states.push(state), onFrame: frame => { frames++; drawn.push(frame.timestamp); return true; },
       onStats: () => {}, onSaver: () => { saver++; } });
     sessions.push(connection);
     return connection;
@@ -93,7 +98,7 @@ function browser(t: TestContext, supported = true) {
     new Uint8Array(bytes, 17).set([0, 0, 0, 1, 0x67, 0x42, 0x80, 0x1f, 0, 0, 1, 0x68]);
     socket.onmessage?.({ data: bytes });
   }
-  return { start, direct, states, sockets, decoders, requests, beacons, document, window, animations, packet,
+  return { start, clones, drawn, direct, states, sockets, decoders, requests, beacons, document, window, animations, packet,
     frames: () => frames, saver: () => saver, ticket: (next: typeof ticket) => { ticket = next; },
     fail: (status: number, body: unknown) => { failure = { status, body }; } };
 }
@@ -355,6 +360,50 @@ test("a tab switch keeps a live socket streaming, so input works at once", async
   assert.equal(session.send({ type: "key", key: "home" }), true);
   t.mock.timers.tick(10000); await setImmediate();
   assert.equal(b.sockets.length, 1, "no reconnect for a static screen");
+  session.dispose();
+});
+
+test("hidden-tab freeze: the newest frame decoded while hidden is drawn at once on return, with no network trip", async t => {
+  // Regression (1 Dec 2026): the phone changed while the tab was hidden, then stood still. The tab came
+  // back "streaming" but kept the old picture for 25 s, because a static phone sends no new frame.
+  const b = browser(t), session = b.start(); await setImmediate();
+  const ws = b.sockets[0];
+  b.packet(ws, 2); b.packet(ws, 1, 100);
+  assert.deepEqual(b.drawn, [100]);
+  const hide = (hidden: boolean) => { Object.defineProperty(b.document, "hidden", { configurable: true, value: hidden }); b.document.dispatchEvent(new Event("visibilitychange")); };
+  hide(true);
+  b.packet(ws, 0, 200); b.packet(ws, 0, 300); b.packet(ws, 0, 400);
+  assert.deepEqual(b.drawn, [100], "a hidden tab does not draw");
+  assert.equal(b.clones.open, 1, "only the newest hidden frame is kept; older ones are released");
+  const before = ws.messages.length;
+  hide(false);
+  assert.deepEqual(b.drawn, [100, 400], "the screen shows the phone's current picture at once");
+  assert.equal(b.clones.open, 0, "the held frame is released after it is drawn");
+  assert.equal(b.states.at(-1), "streaming");
+  assert.ok(!ws.messages.slice(before).some(m => JSON.parse(m).type === "keyframe"), "no keyframe request: no network trip");
+  assert.equal(b.sockets.length, 1, "the live socket is kept");
+  session.dispose();
+});
+
+test("hidden-tab freeze: with no frame from the hidden time, the return asks the runner for a keyframe", async t => {
+  const b = browser(t), session = b.start(); await setImmediate();
+  const ws = b.sockets[0];
+  b.packet(ws, 2); b.packet(ws, 1, 100);
+  const hide = (hidden: boolean) => { Object.defineProperty(b.document, "hidden", { configurable: true, value: hidden }); b.document.dispatchEvent(new Event("visibilitychange")); };
+  hide(true); hide(false);
+  assert.ok(ws.messages.some(m => JSON.parse(m).type === "keyframe"));
+  session.dispose();
+});
+
+test("hidden-tab freeze: a held frame is released when the hidden tab disconnects or the view closes", async t => {
+  const b = browser(t), session = b.start(); await setImmediate();
+  const ws = b.sockets[0];
+  b.packet(ws, 2); b.packet(ws, 1, 100);
+  Object.defineProperty(b.document, "hidden", { configurable: true, value: true }); b.document.dispatchEvent(new Event("visibilitychange"));
+  b.packet(ws, 0, 200);
+  assert.equal(b.clones.open, 1);
+  t.mock.timers.tick(60_000);
+  assert.equal(b.clones.open, 0, "the 60 s hidden disconnect frees the frame");
   session.dispose();
 });
 

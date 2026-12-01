@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { directChunks, directStream, directStreamEnabled, ensureDirectPort, PUBLIC_WAIT_MS, recheckDirectPort } from "./direct-stream.ts";
+import { directChunks, directStream, directStreamEnabled, ensureDirectPort, PUBLIC_WAIT_MS, recheckDirectPort, warmDirectPort } from "./direct-stream.ts";
 import { parseStreamTicket } from "./phone-response.ts";
 
 const input = { userId: 7, phoneId: "ph", codespaceName: "phone-a", sessionId: "s", quality: "auto", origin: "https://emuly.xyz" };
@@ -97,4 +97,42 @@ test("the browser parser drops a direct part that points elsewhere", () => {
     assert.equal(parseStreamTicket({ ticket: "abc", direct: { url, ticket: "a.b" } }).direct, undefined, url);
   }
   assert.equal(parseStreamTicket({ ticket: "abc", direct: { url: "wss://phone-a-8791.app.github.dev", ticket: "a.b.c" } }).direct, undefined);
+});
+
+// Wake delay (1 Dec 2026): GitHub's tunnel held requests ~4.5 s after the first publish of a boot, so the
+// first direct socket after each Wake failed. The boot now publishes and warms the port before any viewer.
+test("warm-up: the boot publishes the port and sends one ticketless request; the first ticket of that boot then needs no publish", async t => {
+  env(t, { EMULY_DIRECT_SECRET: "s".repeat(40), EMULY_DIRECT_STREAM: "all" });
+  let published = 0;
+  const publish = async () => { published++; return true; };
+  const sent: { url: string; method?: string }[] = [];
+  const request = (async (url: string, init?: RequestInit) => { sent.push({ url, method: init?.method }); return new Response(null, { status: 404 }); }) as typeof fetch;
+  const ok = await warmDirectPort(7, "phone-warm", "boot-1", { request, ensure: (userId, cs, options) => ensureDirectPort(userId, cs, { ...options, publish, token }) });
+  assert.equal(ok, true);
+  assert.equal(published, 1);
+  assert.deepEqual(sent, [{ url: "https://phone-warm-8791.app.github.dev/warm", method: "HEAD" }]);
+  assert.ok(!sent[0].url.includes("ticket"), "the warm-up never carries a ticket or secret");
+  const started = Date.now();
+  const stream = await directStream({ ...input, codespaceName: "phone-warm", boot: "boot-1" });
+  assert.ok(stream, "the first viewer of this boot gets the direct path");
+  assert.ok(Date.now() - started < 100, "and its ticket waits for no GitHub call");
+  assert.equal(published, 1, "no second publish for the same boot");
+});
+
+test("warm-up: nothing happens with the flag off, and a failed publish sends no request", async t => {
+  const sent: string[] = [];
+  const request = (async (url: string) => { sent.push(url); return new Response(null); }) as typeof fetch;
+  env(t, { EMULY_DIRECT_SECRET: "s".repeat(40), EMULY_DIRECT_STREAM: "off" });
+  let ensured = 0;
+  assert.equal(await warmDirectPort(7, "phone-off", "b", { request, ensure: async () => { ensured++; return true; } }), false);
+  assert.equal(ensured, 0);
+  env(t, { EMULY_DIRECT_STREAM: "all" });
+  assert.equal(await warmDirectPort(7, "phone-off", "b", { request, ensure: async () => false }), false);
+  assert.deepEqual(sent, []);
+});
+
+test("warm-up: a tunnel error is ignored, because the port is already public", async t => {
+  env(t, { EMULY_DIRECT_SECRET: "s".repeat(40), EMULY_DIRECT_STREAM: "all" });
+  const request = (async () => { throw new TypeError("fetch failed"); }) as typeof fetch;
+  assert.equal(await warmDirectPort(7, "phone-err", "b", { request, ensure: async () => true }), true);
 });

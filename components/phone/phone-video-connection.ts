@@ -133,6 +133,9 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
   let lastResume = -Infinity;
   // True once the current socket painted a frame. `frames` resets every second, so it cannot say this.
   let socketPainted = false;
+  // The newest frame decoded while the tab was hidden; see `held` in the decoder output and resume().
+  let held: VideoFrame | undefined;
+  const dropHeld = () => { held?.close(); held = undefined; };
   let request: AbortController | undefined, frames = 0, tick = performance.now(), offset = 0, delay = 0;
   const sent = new Map<number, { sent: number; receivedAt: number; replay?: boolean }>();
   const stop = () => {
@@ -141,7 +144,7 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
     const ws = socket; socket = null;
     if (ws) { ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null; ws.close(); }
     if (decoder && decoder.state !== "closed") decoder.close();
-    decoder = undefined; sent.clear();
+    decoder = undefined; sent.clear(); dropHeld();
     for (const animation of animations) cancelAnimationFrame(animation);
     animations.clear();
   };
@@ -289,7 +292,16 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
             const timing = sent.get(frame.timestamp);
             if (!decoded) { decoded = true; report?.("first_decoded"); }
             sent.delete(frame.timestamp);
-            if (document.hidden || !timing || timing.receivedAt < acceptFramesAfter) return;
+            if (!timing) return;
+            // Hidden-tab freeze (found 1 Dec 2026). A hidden tab still decodes, but does not draw.
+            // Before, those frames were dropped. On return, resume() keeps the live socket and says
+            // "streaming", but the phone sends a frame only when its screen changes. So after the
+            // phone changed while hidden and then stood still, the canvas showed the old screen for
+            // 25 s on Bright Fox, and the user tapped on UI that was not there. Now we keep the newest
+            // hidden frame (one frame, about 1 MB; each new one closes the one before, so the decoder
+            // never runs out of buffers) and resume() draws it at once, with no network trip.
+            if (document.hidden) { dropHeld(); held = frame.clone(); return; }
+            if (timing.receivedAt < acceptFramesAfter) return;
             if (timing.replay && --replayPaint > 0) return;
             if (!onFrame(frame)) return;
             if (!painted) {
@@ -425,6 +437,12 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
     // at once. A static screen sends no frames; the 15 s message watchdog catches a dead socket.
     if (open && open.readyState === WebSocket.OPEN && socketPainted) {
       open.send(JSON.stringify({ type: "ping", time: Date.now() }));
+      // Draw the newest frame from the hidden time, so the screen is current at once (see `held`).
+      // No held frame, or the canvas refused it: ask the runner for a keyframe, one round trip.
+      const frame = held; held = undefined;
+      let drawn = false;
+      if (frame) { try { drawn = onFrame(frame); } finally { frame.close(); } }
+      if (!drawn) open.send(JSON.stringify({ type: "keyframe" }));
       report?.("presence"); transition("streaming"); return;
     }
     transition("connecting");
