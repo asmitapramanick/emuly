@@ -1,6 +1,19 @@
 import { randomBytes, createHash } from "node:crypto";
 import type { DatabaseQueries } from "../data/async-database.ts";
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+
+/**
+ * The one-time ticket for the Vercel video relay (/app/phones/[id]/stream). It lives in Turso, so
+ * takeSharedStreamTicket can use it up with DELETE ... RETURNING: a copied ticket never works twice.
+ *
+ * Do not replace it with a signed (HMAC) ticket to save the two Turso writes (idea from 3 Dec 2026).
+ * A signature proves who made a ticket, not that nobody used it yet. Stopping a second use needs a
+ * shared record of used tickets, and Vercel Fluid instances share no memory, so a per-instance list
+ * lets a copied ticket open the relay again on another instance until it expires. The direct port
+ * can use signed tickets because one runner process checks them all and keeps the used nonces
+ * (phone/runner/direct-ticket.mjs). To save writes without that risk, issue this ticket only when
+ * the page falls back to the relay; the direct path, which works most of the time, does not need it.
+ */
 export async function issueSharedStreamTicket(database: DatabaseQueries, ticket: {
   userId: number; phoneId: string; sessionId: string; origin: string; cookie: string;
 }) {
