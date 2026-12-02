@@ -21,11 +21,13 @@ const hints = createHintBox();
 export function withApiUsage<C>(route: (request: Request, context: C) => Response | Promise<Response>) {
   // Every JSON error also gets agent help (lib/agent-help.ts): a fix, retry limits and the CLI install.
   const handler = async (request: Request, context: C) => {
+    let finishHints = async (response: Response) => response;
+    try { finishHints = hints.begin(request); } catch { /* no hints */ }
     const response = await route(request, context);
     let helped = response;
     try { helped = await withAgentHelp(response, request, env.baseUrl); } catch { /* keep the reply */ }
     // Advice when the agent works the slow way (lib/agent-hints.ts).
-    try { helped = await hints.apply(helped, request); } catch { /* keep the reply */ }
+    try { helped = await finishHints(helped); } catch { /* keep the reply */ }
     // An old skill that sends its version hears about the update on any /v1 call (lib/skill-update.ts).
     try { return await withSkillUpdate(helped, request, skillVersion(), env.baseUrl, SKILL_NAME); } catch { return helped; }
   };

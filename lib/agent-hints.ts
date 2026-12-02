@@ -4,9 +4,11 @@ import { createHash } from "node:crypto";
  * Hints on success: advice when an agent works the slow way (docs/agent-experience-plan.md, Phase 2).
  *
  * A hint never changes the status, the body's own fields or the error code. It only adds:
+ * - On a JSON reply to the slow call itself: a `hints` list, at once. The hint is about that call,
+ *   so it is sent next to it (an `input tap X Y` through /adb).
  * - On a binary reply (a PNG): `X-Emuly-Hint` and `X-Emuly-Hint-Message` headers, at once.
- * - On the caller's next JSON object reply: a `hints` list. Agents save PNGs with `-o` and rarely
- *   read headers, so the hint is also owed and sent with the next JSON reply they parse.
+ *   Agents save PNGs with `-o` and rarely read headers, so the hint is also owed and sent with
+ *   the caller's next JSON object reply.
  *
  * Rules:
  * - Only agent keys get hints. The browser (session cookie) gets none.
@@ -17,11 +19,17 @@ import { createHash } from "node:crypto";
  * call lands on another instance the hint is missed, which costs nothing; the next slow call owes it again.
  *
  * To add a hint: add a row to HINTS and a rule to `triggerOf`.
+ *
+ * Use: `const finish = hints.begin(request)` before the route runs (it may read a small JSON body
+ * from a copy of the request), then `response = await finish(response)`.
  */
 
 export const HINTS = {
   use_screenshot_route: "Screenshots: GET /v1/phones/<id>/screenshot?scale=0.5 - same screen, ~1/4 of the image tokens, "
     + "shared within 1 s. Drop scale for a full-size picture for the user.",
+  tap_by_element: "Taps at guessed points miss when the layout moves. agent-device clicks real buttons by text and waits for them. "
+    + "Setup: emuly-playbook references/tasks/agent-device.md (ask the user first). "
+    + "Without it: GET /v1/phones/<id>/ui gives each element's tap point.",
 } as const;
 export type HintCode = keyof typeof HINTS;
 export type Hint = { code: HintCode; message: string };
@@ -30,8 +38,11 @@ const RESEND_MS = 10 * 60_000;
 const MAX_CALLERS = 5_000;
 const BODY_LIMIT = 64 * 1024;
 
-/** Adds hint headers or a `hints` field to a /v1 reply. Returns the same response when there is nothing to add. */
-export type HintBox = { apply(response: Response, request: Request): Promise<Response> };
+/**
+ * `begin` runs before the route and returns `finish`, which adds hint headers or a `hints` field
+ * to the reply. `finish` returns the same response when there is nothing to add.
+ */
+export type HintBox = { begin(request: Request): (response: Response) => Promise<Response> };
 
 export function createHintBox(now: () => number = Date.now): HintBox {
   // caller -> owed codes and when each code last went out in JSON.
@@ -61,31 +72,56 @@ export function createHintBox(now: () => number = Date.now): HintBox {
     return hints;
   }
 
+  async function finish(caller: string, request: Request, response: Response, sent?: AdbBody): Promise<Response> {
+    const trigger = triggerOf(request, response, sent);
+    if (trigger && !isJson(response)) {
+      owe(caller, trigger);
+      return withHeaders(response, { code: trigger, message: HINTS[trigger] });
+    }
+    if (trigger) owe(caller, trigger);
+    if (!isJson(response) || !callers.get(caller)?.owed.size) return response;
+    const body = await readObject(response);
+    if (!body || "hints" in body) return response;
+    return replaceBody(response, { ...body, hints: take(caller) });
+  }
+
   return {
-    async apply(response, request) {
+    begin(request) {
       const caller = callerKey(request);
-      if (!caller) return response;
-      const trigger = triggerOf(request, response);
-      if (trigger) {
-        owe(caller, trigger);
-        return withHeaders(response, { code: trigger, message: HINTS[trigger] });
-      }
-      if (!isJson(response) || !callers.get(caller)?.owed.size) return response;
-      const body = await readObject(response);
-      if (!body || "hints" in body) return response;
-      const hints = take(caller);
-      return replaceBody(response, { ...body, hints });
+      if (!caller) return async response => response;
+      const sent = readAdbBody(request);
+      return async response => finish(caller, request, response, await sent);
     },
   };
 }
 
+type AdbBody = { args?: unknown };
+
+const isAdb = (request: Request) => request.method === "POST" && /^\/v1\/phones\/[^/]+\/adb\/?$/.test(new URL(request.url).pathname);
+
 /** The slow call this reply answers, if any. */
-function triggerOf(request: Request, response: Response): HintCode | undefined {
-  const { pathname } = new URL(request.url);
+function triggerOf(request: Request, response: Response, sent?: AdbBody): HintCode | undefined {
+  if (!isAdb(request) || !response.ok) return undefined;
   // `/adb` answers screencap with image/png; pull and bugreport answer octet-stream.
-  if (request.method === "POST" && /^\/v1\/phones\/[^/]+\/adb\/?$/.test(pathname) && response.ok
-    && (response.headers.get("content-type") ?? "").startsWith("image/png")) return "use_screenshot_route";
+  if ((response.headers.get("content-type") ?? "").startsWith("image/png")) return "use_screenshot_route";
+  if (isTap(sent?.args)) return "tap_by_element";
   return undefined;
+}
+
+/** `input tap X Y`, sent as one shell string or as separate args. */
+function isTap(args: unknown): boolean {
+  if (!Array.isArray(args) || args[0] !== "shell" || !args.every(arg => typeof arg === "string")) return false;
+  return /^input\s+(?:touchscreen\s+)?tap\s+\d/.test(args.slice(1).join(" ").trim());
+}
+
+/** The JSON body of an /adb call, read from a copy before the route reads it. Multipart uploads are skipped. */
+async function readAdbBody(request: Request): Promise<AdbBody | undefined> {
+  if (!isAdb(request) || !(request.headers.get("content-type") ?? "").includes("application/json")) return undefined;
+  if (Number(request.headers.get("content-length") ?? 0) > BODY_LIMIT) return undefined;
+  try {
+    const text = await request.clone().text();
+    return text.length > BODY_LIMIT ? undefined : JSON.parse(text) as AdbBody;
+  } catch { return undefined; }
 }
 
 /** A hash of the agent key, used only as an in-memory map key. Undefined for sessions, no auth or hints off. */

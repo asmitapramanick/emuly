@@ -10,15 +10,15 @@ const json = (body: unknown) => Response.json(body);
 
 test("an /adb PNG gets hint headers, and the next JSON reply gets the hint once", async () => {
   const box = createHintBox();
-  const shot = await box.apply(png(), req("POST", "/v1/phones/p1/adb"));
+  const shot = await box.begin(req("POST", "/v1/phones/p1/adb"))(png());
   assert.equal(shot.headers.get("x-emuly-hint"), "use_screenshot_route");
   assert.equal(shot.headers.get("x-emuly-hint-message"), HINTS.use_screenshot_route);
   assert.equal((await shot.arrayBuffer()).byteLength, 4);
 
-  const tap = await box.apply(json({ ok: true }), req("POST", "/v1/phones/p1/tap"));
+  const tap = await box.begin(req("POST", "/v1/phones/p1/tap"))(json({ ok: true }));
   assert.deepEqual(await tap.json(), { ok: true, hints: [{ code: "use_screenshot_route", message: HINTS.use_screenshot_route }] });
 
-  const again = await box.apply(json({ ok: true }), req("POST", "/v1/phones/p1/tap"));
+  const again = await box.begin(req("POST", "/v1/phones/p1/tap"))(json({ ok: true }));
   assert.deepEqual(await again.json(), { ok: true });
 });
 
@@ -26,8 +26,8 @@ test("the JSON hint is sent at most once per 10 minutes", async () => {
   let now = 0;
   const box = createHintBox(() => now);
   const cycle = async () => {
-    await box.apply(png(), req("POST", "/v1/phones/p1/adb"));
-    return (await (await box.apply(json({}), req("GET", "/v1/phones/p1"))).json()) as { hints?: unknown };
+    await box.begin(req("POST", "/v1/phones/p1/adb"))(png());
+    return (await (await box.begin(req("GET", "/v1/phones/p1"))(json({}))).json()) as { hints?: unknown };
   };
   assert.ok((await cycle()).hints);
   now += 60_000;
@@ -38,24 +38,48 @@ test("the JSON hint is sent at most once per 10 minutes", async () => {
 
 test("no hints for sessions, other keys, hints off, or the screenshot route", async () => {
   const box = createHintBox();
-  const session = await box.apply(png(), req("POST", "/v1/phones/p1/adb", { cookie: "emuly_session=x" }));
+  const session = await box.begin(req("POST", "/v1/phones/p1/adb", { cookie: "emuly_session=x" }))(png());
   assert.equal(session.headers.get("x-emuly-hint"), null);
-  const off = await box.apply(png(), req("POST", "/v1/phones/p1/adb", { ...key, "x-emuly-hints": "off" }));
+  const off = await box.begin(req("POST", "/v1/phones/p1/adb", { ...key, "x-emuly-hints": "off" }))(png());
   assert.equal(off.headers.get("x-emuly-hint"), null);
-  const route = await box.apply(png(), req("GET", "/v1/phones/p1/screenshot"));
+  const route = await box.begin(req("GET", "/v1/phones/p1/screenshot"))(png());
   assert.equal(route.headers.get("x-emuly-hint"), null);
 
-  await box.apply(png(), req("POST", "/v1/phones/p1/adb"));
-  const other = await box.apply(json({}), req("GET", "/v1/phones", { authorization: "Bearer emk_other" }));
+  await box.begin(req("POST", "/v1/phones/p1/adb"))(png());
+  const other = await box.begin(req("GET", "/v1/phones", { authorization: "Bearer emk_other" }))(json({}));
   assert.deepEqual(await other.json(), {});
 });
 
 test("status, arrays and existing hints stay as they are", async () => {
   const box = createHintBox();
-  await box.apply(png(), req("POST", "/v1/phones/p1/adb"));
-  const list = await box.apply(json([1]), req("GET", "/v1/phones"));
+  await box.begin(req("POST", "/v1/phones/p1/adb"))(png());
+  const list = await box.begin(req("GET", "/v1/phones"))(json([1]));
   assert.deepEqual(await list.json(), [1]);
-  const error = await box.apply(Response.json({ error: "x" }, { status: 409 }), req("POST", "/v1/phones/p1/tap"));
+  const error = await box.begin(req("POST", "/v1/phones/p1/tap"))(Response.json({ error: "x" }, { status: 409 }));
   assert.equal(error.status, 409);
   assert.deepEqual(await error.json(), { error: "x", hints: [{ code: "use_screenshot_route", message: HINTS.use_screenshot_route }] });
+});
+
+const tapReq = (args: string[], headers: Record<string, string> = key) => new Request(base + "/v1/phones/p1/adb",
+  { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ args }) });
+
+test("an /adb tap gets the tap hint in the same reply, once per 10 minutes", async () => {
+  let now = 0;
+  const box = createHintBox(() => now);
+  const tap = async (args: string[]) => (await (await box.begin(tapReq(args))(json({ exit_code: 0 }))).json()) as { hints?: unknown };
+  assert.deepEqual((await tap(["shell", "input", "tap", "540", "1200"])).hints,
+    [{ code: "tap_by_element", message: HINTS.tap_by_element }]);
+  assert.equal((await tap(["shell", "input tap 540 1200"])).hints, undefined);
+  now += 10 * 60_000;
+  assert.ok((await tap(["shell", "input tap 540 1200"])).hints);
+});
+
+test("no tap hint for other adb input, failed taps or hints off", async () => {
+  const box = createHintBox();
+  const swipe = await box.begin(tapReq(["shell", "input swipe 1 2 3 4"]))(json({}));
+  assert.deepEqual(await swipe.json(), {});
+  const failed = await box.begin(tapReq(["shell", "input tap 1 2"]))(Response.json({ error: "x" }, { status: 502 }));
+  assert.deepEqual(await failed.json(), { error: "x" });
+  const off = await box.begin(tapReq(["shell", "input tap 1 2"], { ...key, "x-emuly-hints": "off" }))(json({}));
+  assert.deepEqual(await off.json(), {});
 });
