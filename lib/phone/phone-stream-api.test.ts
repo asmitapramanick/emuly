@@ -72,3 +72,22 @@ test("the stream-ticket route reads the session once for the user and the sessio
   assert.equal(reads, 1);
   assert.equal(await streamSessionUser(async () => null)(), null, "no session, no user");
 });
+
+test("relay=0 skips the relay ticket when a direct ticket comes, and still issues it when direct fails", async () => {
+  let issued = 0, directFails = false;
+  const api = createPhoneStreamApi({ user: async () => ({ id: 7, sessionId: "synthetic-hash" }),
+    phone: () => ({ state: "running", android_state: "ready", codespace_name: "cs" }),
+    open: async () => { throw new Error("not used"); },
+    issue: async () => { issued++; return "t1"; },
+    observation: async () => "a1",
+    direct: async () => { if (directFails) throw new Error("port not public"); return { url: "wss://cs-8791", ticket: "d1" }; } });
+  const request = (query: string) => new Request(`https://phone.test/app/phones/owned/stream-ticket${query}`, { method: "POST", headers: { origin: "https://phone.test" } });
+  assert.deepEqual(await (await api(request("?relay=0"), "owned")).json(), { attemptId: "a1", direct: { url: "wss://cs-8791", ticket: "d1" } });
+  assert.equal(issued, 0, "no Turso ticket while the page tries direct");
+  directFails = true;
+  assert.deepEqual(await (await api(request("?relay=0"), "owned")).json(), { ticket: "t1", attemptId: "a1" }, "no direct ticket: the relay ticket comes anyway");
+  assert.equal(issued, 1);
+  directFails = false;
+  assert.equal((await (await api(request(""), "owned")).json()).ticket, "t1", "an old page without relay= still gets the relay ticket");
+  assert.equal(issued, 2);
+});

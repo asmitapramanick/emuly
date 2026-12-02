@@ -16,6 +16,11 @@ message that names a replacement. The blocked list includes `sideload`, `backup`
 options such as `-s`, `-H`, `-P`, `-L`. Never send a runner-side path: file commands
 upload bytes through the API, and the runner chooses its own temporary path.
 
+**Files.** Read a file from the phone with `["pull","/path/on/phone"]`: the reply is the file itself
+(up to 100 MB), so save it with `curl -o`. Do not use `shell cat` or `shell base64` for binary files:
+JSON text over 5 MB fails with 413. Install APKs with `POST /v1/phones/<id>/app-installs`
+(`references/tasks/apps.md`), which takes a URL and reports progress, not `install`.
+
 **Say what each call does.** Send the header `X-Emuly-Note` with each adb, screenshot and
 recording call. The user sees the note in the phone's activity log as `[agent] <note>`, and a
 click shows the command. Rules for the note:
@@ -46,7 +51,7 @@ Example argument arrays:
 ["shell","input","tap","540","1200"]
 ["shell","input","swipe","900","1800","120","600","300"]
 ["text","hello world"]
-["shell","input","text","hello%sworld"]
+["shell","input","text","hello world"]
 ["shell","input","keyevent","KEYCODE_HOME"]
 ["shell","dumpsys","battery"]
 ["logcat","-d","-t","200"]
@@ -68,8 +73,10 @@ Tap the field first. The text replaces the phone's clipboard. Line breaks are re
 line, then send `["shell","input","keyevent","KEYCODE_ENTER"]`. The limit is 8192 UTF-8 bytes.
 A runner older than this feature rejects `text`; then update the runner.
 
-`["shell","input","text",...]` still works, but it types ASCII only. In it, use `%s` for spaces,
-and escape shell metacharacters or avoid them. `shell` commands run inside the user's emulator sandbox, so normal app and system
+`["shell","input","text","<text>"]` also works: send the plain text as one argument, with no
+escaping. Emuly escapes spaces and shell characters, pastes non-ASCII text, and says what it typed
+in `input_text` in the reply (`typed`, `typed_with`, `fixed`). Text already escaped by hand (`%s`,
+`\&`, or wrapped in quotes) is sent as is. `shell` commands run inside the user's emulator sandbox, so normal app and system
 inspection commands work.
 
 Read logs with `["logcat","-d","-t","200"]`. The `-f`, `--file`, `-r`, `-n` and

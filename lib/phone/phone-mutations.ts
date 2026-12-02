@@ -3,7 +3,7 @@ import { isMachineName } from "../shared/codespace-name.ts";
 import { logError } from "../shared/log-error.ts";
 import { redactSecrets } from "../shared/redact.ts";
 import { waitUntil } from "@vercel/functions";
-import { holdLease, leaseHeld, withLease, independentWork, type HeldLease } from "../data/coordination.ts";
+import { holdLease, leaseHeld, withLease, independentWork, CoordinationBusyError, type HeldLease } from "../data/coordination.ts";
 import type { SetupResult } from "./phone-setup.ts";
 import { DEFAULT_DEVICE_PRESET, devicePreset } from "../shared/device-presets.ts";
 import { PROVIDER_IDLE_MIN, validIdle } from "../shared/idle.ts";
@@ -91,7 +91,8 @@ export function createPhoneService({ database, github, clock = Date.now, maxPhon
   };
   const background = (work: Promise<unknown>) => {
     // Reconciliation retries persisted state. Log the kind of failure, never its message.
-    const settled = work.catch(error => logError("background", error));
+    // A busy lease means another check already runs this work: expected, not an error.
+    const settled = work.catch(error => { if (!(error instanceof CoordinationBusyError)) logError("background", error); });
     if (process.env.VERCEL) waitUntil(settled);
     else void settled;
   };
@@ -109,6 +110,9 @@ export function createPhoneService({ database, github, clock = Date.now, maxPhon
   /** A setup that still fails this long after the start gives up and stops the codespace, so it uses no more hours. */
   const SETUP_GIVE_UP_MS = 60 * 60_000;
   const SETUP_GAVE_UP_DETAIL = "Phone setup failed for 1 hour. Emuly stopped the codespace. Start the phone to try again.";
+  /** A setup that still says "working" this long after the start is stuck (2026-12-02: 6 phones looped for hours). */
+  const SETUP_WORKING_GIVE_UP_MS = 30 * 60_000;
+  const SETUP_STUCK_DETAIL = "Phone setup did not finish in 30 minutes. Emuly stopped the codespace. Start the phone to try again.";
   /** A boot that has not finished after this long is a real failure, not a slow boot. */
   const BOOT_GIVE_UP_MS = 15 * 60_000;
   /** A boot holds the lease `boot:<id>` (startBoot). A boot that died leaves it to expire after 120 s. */
@@ -267,11 +271,13 @@ export function createPhoneService({ database, github, clock = Date.now, maxPhon
         if (status !== "ready") {
           await queries.execute({ sql: "UPDATE phone_setup_attempts SET retry_at = ?, failed = ? WHERE phone_id = ? AND attempt_id = ?", args: [clock() + (status === "failed" ? SETUP_RETRY_MS : SETUP_CHECK_MS), status === "failed" ? 1 : 0, id, attemptId] });
           const started = Date.parse(String(current.last_started_at ?? ""));
-          if (status === "failed" && Number.isFinite(started) && clock() - started >= SETUP_GIVE_UP_MS) {
+          const elapsed = Number.isFinite(started) ? clock() - started : 0;
+          const stuck = status === "working" && elapsed >= SETUP_WORKING_GIVE_UP_MS;
+          if ((status === "failed" && elapsed >= SETUP_GIVE_UP_MS) || stuck) {
             await queries.execute({ sql: "DELETE FROM phone_setup_attempts WHERE phone_id = ? AND attempt_id = ?", args: [id, attemptId] });
-            await queries.execute({ sql: "UPDATE phones SET state = 'error', state_detail = ? WHERE user_id = ? AND id = ?", args: [SETUP_GAVE_UP_DETAIL, userId, id] });
+            await queries.execute({ sql: "UPDATE phones SET state = 'error', state_detail = ? WHERE user_id = ? AND id = ?", args: [stuck ? SETUP_STUCK_DETAIL : SETUP_GAVE_UP_DETAIL, userId, id] });
             states.record({ from: "booting", to: "error", reason: "error", since: current.last_started_at as string | null });
-            await event(userId, id, "error", "Phone setup failed for 1 hour. Emuly stopped the codespace.", queries);
+            await event(userId, id, "error", stuck ? "Phone setup did not finish in 30 minutes. Emuly stopped the codespace." : "Phone setup failed for 1 hour. Emuly stopped the codespace.", queries);
             return "gave_up";
           }
           if (status === "failed") {

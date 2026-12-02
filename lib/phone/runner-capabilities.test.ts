@@ -51,3 +51,17 @@ test("the Apps runner call asks /health once over 3 upload chunks", async () => 
   assert.equal((await refused.json()).errorCode, "runner_update_required");
   assert.deepEqual(paths, ["/apks/u1", "/apks/u1", "/apks/u1"]);
 });
+
+test("apps/open with restart or clear_data needs a runner with appReset", async () => {
+  let answer = ["apkUpload"];
+  const capabilities = createRunnerCapabilities(async () => Response.json({ ok: true, capabilities: answer }), () => 0);
+  const paths: string[] = [];
+  const runner = appsRunnerGate(capabilities, async (_userId, _id, path: string) => { paths.push(path); return new Response("ok"); });
+  const refused = await runner(7, "p1", "/apps/open", { json: { packageId: "com.example.app", clear_data: true } });
+  assert.equal(refused.status, 503, "an old runner would ignore clear_data and report success");
+  assert.equal((await refused.json()).errorCode, "runner_update_required");
+  assert.equal((await runner(7, "p1", "/apps/open", { json: { packageId: "com.example.app" } })).status, 200, "a plain open still works");
+  answer = ["apkUpload", "appReset"];
+  assert.equal((await runner(7, "p2", "/apps/open", { json: { packageId: "com.example.app", restart: true } })).status, 200);
+  assert.deepEqual(paths, ["/apps/open", "/apps/open"]);
+});

@@ -97,7 +97,17 @@ if curl -fsS http://127.0.0.1:${PORTS.RUNNER}/health >/dev/null 2>&1; then
   if [ -f .pid ]; then kill "$(cat .pid)" 2>/dev/null || true; fi
   rm -f .pid
   for i in $(seq 1 10); do curl -fsS http://127.0.0.1:${PORTS.RUNNER}/health >/dev/null 2>&1 || break; sleep 1; done
+  # A runner that pkill did not match (another command line) still holds the port: stop it by its port.
+  if curl -fsS http://127.0.0.1:${PORTS.RUNNER}/health >/dev/null 2>&1; then
+    for p in $(ss -ltnpH "sport = :${PORTS.RUNNER}" 2>/dev/null | grep -oE 'pid=[0-9]+' | cut -d= -f2 | sort -u); do kill "$p" 2>/dev/null || true; done
+    for i in $(seq 1 5); do curl -fsS http://127.0.0.1:${PORTS.RUNNER}/health >/dev/null 2>&1 || break; sleep 1; done
+  fi
 fi
+# Why the runner is not current: the version and hash it reports. No secrets: health holds none of these.
+emuly_reason() {
+  h=$(curl -fsS -m 3 http://127.0.0.1:${PORTS.RUNNER}/health 2>/dev/null | grep -oE '"(version|scripts)":("[^"]*"|[0-9]+)' | tr '\\n' ' ')
+  echo "EMULY_REASON $1 health=[$h] want_version=${RUNNER_VERSION} want_scripts=${hash} runners=$(pgrep -fc 'runner/runner.mjs')"
+}
 if [ -f .failed ]; then rm -f .failed .pid; echo EMULY_FAILED; exit 1; fi
 # Wait up to 75 s, below the 90 s tunnel timeout, so this call can report readiness.
 emuly_wait() {
@@ -105,10 +115,17 @@ emuly_wait() {
   for i in $(seq 1 75); do
     if [ -f .failed ]; then rm -f .failed .pid; echo EMULY_FAILED; exit 1; fi
     if emuly_current; then echo EMULY_READY; exit 0; fi
-    kill -0 "$(cat .pid)" 2>/dev/null || return 0
+    if ! kill -0 "$(cat .pid)" 2>/dev/null; then
+      # Setup ended. Check once more: a runner that came up at the end is ready.
+      if emuly_current; then echo EMULY_READY; exit 0; fi
+      # After this server's own launch, an ended setup with no current runner is a failure, not "working".
+      # Remove .failed too: run.sh may write it just after the check above, and the next call must not report it again.
+      if [ "$1" = final ]; then emuly_reason ended; rm -f .pid .failed; echo EMULY_FAILED; exit 1; fi
+      return 0
+    fi
     sleep 1
   done
-  echo EMULY_WORKING; exit 0
+  emuly_reason waiting; echo EMULY_WORKING; exit 0
 }
 emuly_wait
 ${writes[0]}
@@ -123,7 +140,9 @@ chmod +x scripts/*.sh run.sh
 ph_begin setup_launch
 source scripts/launch-setup.sh
 ph_end
-emuly_wait
+emuly_wait final
+# Reached only when emuly_wait returns at once: launch-setup.sh left no live .pid to wait on.
+emuly_reason launched
 echo EMULY_WORKING
 `;
 }
@@ -211,6 +230,9 @@ export function createPhoneSetup({ token, exec = codespaceExec }: {
     const eventsKey = events?.split("\n")[1];
     const output = redactSecrets(result.output, [secret, directKey, eventsKey, runnerKey]);
     const progress = await ingest(output);
+    // Why setup is not ready yet (version and hash only), so a stuck setup names its cause in the logs.
+    const reason = output.split("\n").find(line => line.startsWith("EMULY_REASON "));
+    if (reason && !output.includes("EMULY_READY")) console.warn(`[setup] ${codespaceName} ${reason.slice(13, 240).replace(/[^\w .:=\[\]"-]/g, "_")}`);
     if (result.code === 0 && output.includes("EMULY_READY")) return { state: "ready", ...progress };
     if (result.code === 0 && output.includes("EMULY_WORKING")) return { state: "working", ...progress };
     return { state: "failed", ...progress };

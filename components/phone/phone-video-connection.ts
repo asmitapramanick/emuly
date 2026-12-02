@@ -1,6 +1,6 @@
 import { avcCodec, retryDelays, videoPacket } from "../../lib/phone/phone-video.ts";
 import { parseStreamTicket, readPhoneResponse } from "../../lib/phone/phone-response.ts";
-import { phoneTiming } from "./phone-timing.ts";
+import { flushPhoneTiming, phoneTiming } from "./phone-timing.ts";
 
 const HIDDEN_DISCONNECT_MS = 60_000;
 // Presence every 4 minutes. The server lease (PRESENCE_LEASE_MS, 330 s) then has a 90 s margin:
@@ -27,20 +27,26 @@ export type DirectResult = "ok" | "blocked" | "slow";
 // A fast refusal is the network, so a "blocked" note lasts longer. A network change clears both.
 const DIRECT_RETRY_MS = { slow: 60_000, blocked: 10 * 60_000 } as const;
 /** A failed direct path is remembered as "<result>:<time>", so reconnects go to Vercel at once until it expires. */
+// Used only when sessionStorage throws (blocked or full): the failure must still hold. Otherwise each
+// reconnect asks with relay=0, gets no relay ticket, and fails on direct again.
+const failedInMemory = new Map<string, string>();
 function directFailed(id: string): DirectResult | undefined {
-  try {
-    const value = sessionStorage.getItem(directKey(id));
-    if (!value) return undefined;
-    const [result, at] = value.split(":");
-    if ((result === "slow" || result === "blocked") && Date.now() - Number(at) < DIRECT_RETRY_MS[result]) return result;
-    sessionStorage.removeItem(directKey(id));
-    return undefined;
-  } catch { return undefined; }
+  let value: string | null | undefined;
+  try { value = sessionStorage.getItem(directKey(id)); } catch { /* read the copy in memory */ }
+  value ??= failedInMemory.get(id);
+  if (!value) return undefined;
+  const [result, at] = value.split(":");
+  if ((result === "slow" || result === "blocked") && Date.now() - Number(at) < DIRECT_RETRY_MS[result]) return result;
+  forgetDirectFailed(id);
+  return undefined;
 }
 function markDirectFailed(id: string, result: "blocked" | "slow") {
-  try { sessionStorage.setItem(directKey(id), `${result}:${Date.now()}`); } catch { /* private mode: retry direct next time */ }
+  const value = `${result}:${Date.now()}`;
+  try { sessionStorage.setItem(directKey(id), value); failedInMemory.delete(id); }
+  catch { failedInMemory.set(id, value); }
 }
 function forgetDirectFailed(id: string) {
+  failedInMemory.delete(id);
   try { sessionStorage.removeItem(directKey(id)); } catch { /* nothing saved */ }
 }
 /**
@@ -179,7 +185,7 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
   function dispose() {
     if (state === "disposed") return;
     transition("disposed"); clearTimeout(hiddenTimer); stop();
-    report = undefined;
+    report = undefined; flushPhoneTiming();
     document.removeEventListener("visibilitychange", visibility);
     window.removeEventListener("focus", resume);
     window.removeEventListener("pagehide", pagehide);
@@ -210,7 +216,10 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
     const attempt = request;
     const attemptStart = performance.now();
     try {
-      const response = await fetch(`/app/phones/${encodeURIComponent(id)}/stream-ticket?quality=${encodeURIComponent(quality)}`, { method: "POST", signal: AbortSignal.any([request.signal, AbortSignal.timeout(90_000)]) });
+      // relay=0 while this tab has no direct failure on record: direct comes first, so the relay ticket
+      // (two Turso writes) would go unused. A fallback calls connect() again, and then asks with relay=1.
+      const known = directFailed(id);
+      const response = await fetch(`/app/phones/${encodeURIComponent(id)}/stream-ticket?quality=${encodeURIComponent(quality)}&relay=${known ? 1 : 0}`, { method: "POST", signal: AbortSignal.any([request.signal, AbortSignal.timeout(90_000)]) });
       if (!response.ok) {
         // GitHub answers 401 on the forwarded port while a codespace shuts down. Retrying or switching
         // to the tunnel cannot work then, so we tell the page the phone stopped. Do not remove this check.
@@ -238,7 +247,8 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
         if (!attemptId || renewing || performance.now() - issuedAt < TICKET_RENEW_MS) return;
         renewing = true;
         const started = performance.now();
-        void fetch(`/app/phones/${encodeURIComponent(id)}/stream-ticket`, { method: "POST", signal: attempt.signal })
+        // The renew only needs a new attemptId, never a relay ticket.
+        void fetch(`/app/phones/${encodeURIComponent(id)}/stream-ticket?relay=0`, { method: "POST", signal: attempt.signal })
           .then(async response => {
             if (!response.ok) return;
             const { attemptId: renewed } = await readPhoneResponse(response, parseStreamTicket);
@@ -247,6 +257,7 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
             report("presence");
           }).catch(() => {}).finally(() => { renewing = false; });
       }, RENEW_CHECK_MS);
+      // Read again: the direct-result check may have answered while this ticket was on its way.
       const earlier = direct ? directFailed(id) : undefined;
       if (earlier) options.onDirect?.(earlier);
       const viaDirect = Boolean(direct) && !earlier;
@@ -255,7 +266,10 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
       const url = viaDirect ? new URL(`${direct!.url}/stream`) : new URL(`/app/phones/${encodeURIComponent(id)}/stream`, location.href);
       if (!viaDirect) url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
       // The direct ticket carries the quality in its signed part.
-      url.searchParams.set("ticket", viaDirect ? direct!.ticket : ticket);
+      const pass = viaDirect ? direct!.ticket : ticket;
+      // Direct failed after this ticket was asked with relay=0: ask again now, which sends relay=1.
+      if (!pass) { stop(); void connect(); return; }
+      url.searchParams.set("ticket", pass);
       url.searchParams.set("quality", quality);
       // Always ask for audio: a recording keeps it even while the speaker is off. It costs 64 kbit/s.
       url.searchParams.set("audio", "1");
@@ -509,7 +523,8 @@ function createFallback({ id, onState }: VideoConnectionOptions) {
   const issue = async () => {
     const started = performance.now();
     try {
-      const response = await fetch(`/app/phones/${encodeURIComponent(id)}/stream-ticket`, { method: "POST", signal: request.signal });
+      // Only the attemptId is used here, never the relay ticket.
+      const response = await fetch(`/app/phones/${encodeURIComponent(id)}/stream-ticket?relay=0`, { method: "POST", signal: request.signal });
       if (!response.ok) {
         // A stopped phone never recovers on a timer; the page refresh shows its Wake control.
         if (await phoneStopped(response)) {
@@ -537,7 +552,7 @@ function createFallback({ id, onState }: VideoConnectionOptions) {
     dispose() {
       if (request.signal.aborted) return;
       request.abort(); clearInterval(presence); clearInterval(renewal);
-      report = undefined; onState("disposed");
+      report = undefined; flushPhoneTiming(); onState("disposed");
       document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("pagehide", pagehide);
     },

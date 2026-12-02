@@ -337,11 +337,19 @@ export async function createApps({ root, sdk, run, adb, exclusive, booted, onCha
   await cleanup();
   const timer = setInterval(() => { void cleanup().catch(() => {}); }, 60_000);
   timer.unref();
+  /** The package/activity now in front, or null when Android does not say. */
+  async function foreground() {
+    try {
+      const out = await adb(["shell", "dumpsys", "activity", "activities"]);
+      return out.match(/(?:mResumedActivity|topResumedActivity|ResumedActivity)[^\n]*?\s([A-Za-z0-9_.$]+\/[A-Za-z0-9_.$]+)/)?.[1] ?? null;
+    } catch { return null; }
+  }
+
   return {
     inventory, create, content, complete, cancel,
     list: () => ({ operations: [...records.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 20).map(view) }),
     status: id => view(get(id)),
-    async open(packageId) {
+    async open(packageId, { restart = false, clearData = false } = {}) {
       await guardReady();
       if (!validPackage(packageId)) fail(400, "invalid_package", "Invalid package ID.");
       if (!await installedVersion(packageId)) fail(404, "not_installed", "This app is no longer installed.");
@@ -349,10 +357,17 @@ export async function createApps({ root, sdk, run, adb, exclusive, booted, onCha
       const component = output.trim().split("\n").at(-1);
       if (!component || !/^[A-Za-z0-9_.$]+\/[A-Za-z0-9_.$]+$/.test(component) || component.split("/")[0] !== packageId)
         fail(409, "no_launcher", "This app has no launcher activity.");
-      // adb joins shell arguments; preserve a valid inner-class '$' literally.
-      const result = await adb(["shell", "am", "start", "--user", "0", "-n", `'${component}'`]);
+      if (clearData) {
+        // pm clear also stops the app. A non-zero exit rejects; treat it like a "Failed" output.
+        if (!/Success/.test(await adb(["shell", "pm", "clear", "--user", "0", packageId]).catch(() => ""))) fail(409, "launch_failed", "Android could not clear this app's data. Refresh apps and try again.");
+      } else if (restart) await adb(["shell", "am", "force-stop", "--user", "0", packageId]);
+      // adb joins shell arguments; preserve a valid inner-class '$' literally. -W waits until the app is in front.
+      // A cold start after pm clear can be slow. Wait 30 s, then answer with a clear error and not a raw 500.
+      // The app may still come up after that, so the message says to check the screen.
+      const result = await adb(["shell", "am", "start", "-W", "--user", "0", "-n", `'${component}'`], { timeout: 30_000 })
+        .catch(error => error?.killed ? fail(409, "launch_failed", "Android did not finish opening this app in 30 s. Check the screen, then try again.") : Promise.reject(error));
       if (/^Error:|Error type \d+|SecurityException/m.test(result)) fail(409, "launch_failed", "Android could not open this app. Refresh apps and try again.");
-      return { ok: true };
+      return { ok: true, component, foreground: await foreground(), ...(restart ? { restarted: true } : {}), ...(clearData ? { cleared: true } : {}) };
     },
     async stop() {
       stopping = true;

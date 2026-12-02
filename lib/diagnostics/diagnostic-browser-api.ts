@@ -39,11 +39,20 @@ export function createDiagnosticBrowserApi({ user, phone, observations }: {
       for (;;) {
         const { done, value } = await reader.read(); if (done) break;
         size += value.length;
-        if (size > 1024) { await reader.cancel(); return response(413); }
+        if (size > 8192) { await reader.cancel(); return response(413); }
         chunks.push(value);
       }
       const value = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-      return response(await observations.ingest({ userId: owner.id, id }, value) ? 204 : 400);
+      // {records: [...]}: the page sends its reports in one batch. A single record is the old form.
+      const records: unknown[] = value && typeof value === "object" && Array.isArray(value.records) ? value.records : [value];
+      if (records.length < 1 || records.length > 24) return response(400);
+      // One at a time, in order: a presence record is checked against the one before it.
+      // A record that is dropped (invalid, or presence too soon after the last) does not fail the
+      // batch: the others are already stored, and a 400 would make a retry store them twice.
+      // 400 only when no record was stored.
+      let stored = 0;
+      for (const record of records) if (await observations.ingest({ userId: owner.id, id }, record)) stored++;
+      return response(stored ? 204 : 400);
     } catch { diagnosticHealth.invalidRecords++; return response(400); }
     finally { reader.releaseLock(); }
   };

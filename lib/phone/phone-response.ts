@@ -89,15 +89,18 @@ export function parseRunnerUpdate(value: unknown): { status: "ready" | "working"
 }
 
 export type DirectStreamTicket = { url: string; ticket: string };
-export function parseStreamTicket(value: unknown): { ticket: string; attemptId?: string; direct?: DirectStreamTicket } {
+/** `ticket` (the relay ticket) is left out when the page asked with relay=0 and a direct ticket came instead. */
+export function parseStreamTicket(value: unknown): { ticket?: string; attemptId?: string; direct?: DirectStreamTicket } {
   const result = object(value);
-  requireField(text(result.ticket, 256) && /^[A-Za-z0-9_-]+$/.test(result.ticket));
+  requireField(result.ticket === undefined || (text(result.ticket, 256) && /^[A-Za-z0-9_-]+$/.test(result.ticket)));
   requireField(result.attemptId === undefined || text(result.attemptId, 128));
   // A bad direct part is dropped, not an error: the Vercel ticket still works.
   const direct = result.direct as { url?: unknown; ticket?: unknown } | undefined;
   const valid = direct && typeof direct === "object" && typeof direct.url === "string" && new RegExp(`^wss://[\\w-]{1,100}-${PORTS.DIRECT}\\.app\\.github\\.dev$`).test(direct.url)
     && typeof direct.ticket === "string" && direct.ticket.length <= 2048 && /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(direct.ticket);
-  return { ticket: result.ticket as string, ...(result.attemptId !== undefined ? { attemptId: result.attemptId as string } : {}),
+  // With no relay ticket, the direct part is the only way in: it must be valid.
+  requireField(result.ticket !== undefined || Boolean(valid));
+  return { ...(result.ticket !== undefined ? { ticket: result.ticket as string } : {}), ...(result.attemptId !== undefined ? { attemptId: result.attemptId as string } : {}),
     ...(valid ? { direct: { url: direct.url as string, ticket: direct.ticket as string } } : {}) };
 }
 

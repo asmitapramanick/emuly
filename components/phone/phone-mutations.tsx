@@ -1,7 +1,7 @@
 "use client";
 import { dashboardChanged, parseDashboardMessage } from "@/lib/phone/install-view";
 import { phoneHref } from "@/lib/shared/keyboard";
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { mutatePhone, phoneCreationOptions } from "@/app/actions/phones";
@@ -140,13 +140,33 @@ function NewPhoneSkeleton() {
 const STALE_AFTER_HIDE_MS = 5 * 60_000;
 /** A broken stream renders the page at most this often, so the page still moves without it. */
 const BROKEN_STREAM_MS = 30_000;
+/**
+ * With no phone active, a visible tab with no input for this long closes its stream, so it uses no
+ * Vercel Active CPU (the stream was 24% of it on 3 Dec 2026, mostly from open tabs nobody used).
+ * Any input or focus opens it again, and the first message's version renders the page if anything changed.
+ *
+ * TODO: while closed, a change the person did not cause (an agent starts a phone, an idle warning, a setup
+ * error) shows only on the next input. Options, from the 3 Dec 2026 review:
+ * - Web Push: the start request queues a push that the VM scheduler sends next to webhooks; a service
+ *   worker posts `emuly:wake` to the tab (reconnect) and shows the reason ("phone-x is starting, started by
+ *   agent key 'laptop'"). Opt-in, needs VAPID keys, sealed subscriptions in reencrypt.ts, an allowlist of
+ *   push hosts, and dev-service-worker.tsx must stop removing the worker.
+ * - Before closing, read every 15 s instead of 4 s: a smaller saving, but at most 15 s late.
+ * - Move /app/events to the VM: no Vercel CPU at all, and no delay; the VM needs public HTTPS.
+ */
+const IDLE_CLOSE_MS = 10 * 60_000;
+/** Input events that mark the tab as used. */
+const INPUT_EVENTS = ["pointermove", "pointerdown", "keydown", "wheel", "touchstart", "focus"] as const;
 
 /** The stream sends `version`, a key of the shown data (lib/phone/view-version.ts). The page renders
     the same key, so the client renders again only on a real change, never on a reconnect.
     With `phoneId` the stream also carries that phone's agent actions (`emuly:actions`) and new Log rows
     (`emuly:log`). `refresh={false}` keeps the stream for those but never renders the page again. */
-export function PhoneRefresh({ phoneId, version, refresh: refreshPage = true }: { phoneId?: string; version?: number; refresh?: boolean } = {}) {
+export function PhoneRefresh({ phoneId, version, active = true, refresh: refreshPage = true }: { phoneId?: string; version?: number; active?: boolean; refresh?: boolean } = {}) {
   const router = useRouter();
+  // A ref, so a new render updates it without reopening the stream. True: a phone changes on its own.
+  const activeRef = useRef(active);
+  useEffect(() => { activeRef.current = active; }, [active]);
   useEffect(() => {
     let lastRefresh = -Infinity;
     const refresh = () => {
@@ -165,9 +185,14 @@ export function PhoneRefresh({ phoneId, version, refresh: refreshPage = true }: 
     // When the stream failed with no data message since. Null while it is fine.
     let brokenSince: number | null = null;
     let hiddenAt: number | null = null;
+    let lastInput = performance.now();
+    let idleClosed = false;
     const connect = () => {
       stream?.close();
+      stream = undefined;
+      // A hidden tab opens no stream, so it keeps idleClosed: the visible connect then knows to refresh.
       if (document.hidden) return;
+      idleClosed = false;
       stream = new EventSource(phoneId ? `/app/events?phone=${encodeURIComponent(phoneId)}` : "/app/events");
       stream.onmessage = event => {
         brokenSince = null;
@@ -195,19 +220,38 @@ export function PhoneRefresh({ phoneId, version, refresh: refreshPage = true }: 
       if (document.hidden) { hiddenAt ??= performance.now(); connect(); return; }
       const longHide = hiddenAt !== null && performance.now() - hiddenAt > STALE_AFTER_HIDE_MS;
       hiddenAt = null;
+      lastInput = performance.now();
+      // connect() clears idleClosed, so read it first.
+      const wasIdleClosed = idleClosed;
       connect();
       // A short hide needs no render: the first message's version tells whether anything changed.
-      if (longHide) refresh();
+      // A stream that the idle timer closed needs one, like onInput: /app shows hours that are not in the version.
+      if (longHide || wasIdleClosed) refresh();
+    };
+    const onInput = () => {
+      lastInput = performance.now();
+      // After 10 min or more closed, render once: /app shows hours that are not in the version.
+      if (idleClosed && !document.hidden) { connect(); refresh(); }
     };
     connect();
     const timer = setInterval(() => {
       if (brokenSince !== null && performance.now() - brokenSince >= BROKEN_STREAM_MS) refresh();
     }, BROKEN_STREAM_MS);
+    const idleTimer = setInterval(() => {
+      if (!stream || activeRef.current || performance.now() - lastInput < IDLE_CLOSE_MS) return;
+      stream.close();
+      stream = undefined;
+      brokenSince = null;
+      idleClosed = true;
+    }, 30_000);
     document.addEventListener("visibilitychange", onVisibility);
+    for (const name of INPUT_EVENTS) window.addEventListener(name, onInput, { passive: true, capture: true });
     return () => {
       clearInterval(timer);
+      clearInterval(idleTimer);
       stream?.close();
       document.removeEventListener("visibilitychange", onVisibility);
+      for (const name of INPUT_EVENTS) window.removeEventListener(name, onInput, { capture: true });
     };
     // `version` is only the start value: a new render's key must not reopen the stream.
   }, [router, phoneId, refreshPage]);

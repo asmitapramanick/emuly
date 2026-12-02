@@ -96,7 +96,10 @@ If an APK endpoint returns `503` with `runner_update_required`, the phone runner
 Send `POST /v1/phones/<id>/apps/update` and repeat it until it returns `{"status":"ready"}`, then retry.
 
 Read the inventory with `GET /v1/phones/<id>/apps`. Open an app with
-`POST /v1/phones/<id>/apps/open` and body `{"packageId":"com.example.app"}`.
+`POST /v1/phones/<id>/apps/open` and body `{"packageId":"com.example.app"}`. It finds the launcher
+activity, so do not guess one for `am start -n` or use `monkey`. Add `"restart": true` to force-stop
+the app first, or `"clear_data": true` to wipe its data first (like `pm clear`). The reply's
+`foreground` names the activity now in front, so no `pidof` or screenshot check is needed.
 
 ## Chunked APK upload (no CLI)
 

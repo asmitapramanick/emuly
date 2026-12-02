@@ -13,7 +13,7 @@ import { liveQualities, qualities } from "./scrcpy-protocol.mjs";
 import { createApps, CHUNK_SIZE } from "./apps.mjs";
 import { startAgentDeviceProxy } from "./agent-device-proxy.mjs";
 import { pullSize, ADB_DOWNLOAD_MAX_BYTES, ADB_FILES_MAX, ADB_OUTPUT_MAX_BYTES, ADB_UPLOAD_MAX_BYTES,
-  adbArguments, adbTimeout, isDownload, isScreencap } from "./adb-protocol.mjs";
+  adbArguments, adbTimeout, isDownload, isScreencap, planInputText } from "./adb-protocol.mjs";
 import { AppError } from "./apk-download.mjs";
 import { createAdbReplay } from "./adb-replay.mjs";
 import { HttpError, createKeyedAdb, createTextRoute, idempotencyKey } from "./routes.mjs";
@@ -226,7 +226,8 @@ async function adbRoute(req, ticket, key) {
     const request = await readAdbRequest(req, ticket);
     directory = request.directory;
     if (!directory && isDownload(request.args)) directory = await mkdtemp(join(tmpdir(), "emuly-adb-"));
-    return await keyedAdb(key, request, () => runAdb(request, directory));
+    try { return await keyedAdb(key, request, () => runAdb(request, directory)); }
+    finally { if (!isScreencap(request.args)) screenChanged(); }
   } catch (error) {
     // A request that did not parse did not run.
     if (error instanceof HttpError) error.ran ??= false;
@@ -237,14 +238,30 @@ async function adbRoute(req, ticket, key) {
   }
 }
 
+/** Types any text through scrcpy's clipboard paste (paste-text.mjs). */
+async function paste(text, seconds) {
+  try { await pasteText({ adb, ADB, SERIAL, ROOT, text, timeoutMs: seconds * 1000 }); }
+  catch (error) { return { exit_code: 1, stdout: "", stderr: String(error?.message ?? error).slice(0, 300) }; }
+  return { exit_code: 0, stdout: "", stderr: "" };
+}
+
 /** Runs one parsed adb request. Errors before adb starts (bad input, a file over the limit) did not run the command. */
 async function runAdb(request, directory) {
   try {
     if (!(await booted())) throw new HttpError(409, "Android is not ready. Start the phone first.", false);
-    if (request.args[0] === "text") {
-      try { await pasteText({ adb, ADB, SERIAL, ROOT, text: request.args[1], timeoutMs: request.seconds * 1000 }); }
-      catch (error) { return { exit_code: 1, stdout: "", stderr: String(error?.message ?? error).slice(0, 300) }; }
-      return { exit_code: 0, stdout: "", stderr: "" };
+    if (request.args[0] === "text") return paste(request.args[1], request.seconds);
+    // `input text` breaks on spaces, shell characters and non-ASCII; type it right and say how.
+    const text = planInputText(request.args);
+    if (text) {
+      const result = "paste" in text.run ? await paste(text.run.paste, request.seconds)
+        : await adbCapture(text.run.shell, { timeout: request.seconds * 1000 + 2000, binary: false })
+          .then(({ exitCode, stdout, stderr }) => ({ exit_code: exitCode, stdout, stderr }));
+      return { ...result, input_text: text.report };
+    }
+    // Same capture as GET /screenshot, so calls within 1 s of each other share one screencap.
+    if (isScreencap(request.args)) {
+      try { return { png: await screenshot() }; }
+      catch (error) { throw new HttpError(502, String(error?.message ?? error).slice(0, 200) || "adb screenshot failed.", true); }
     }
     const args = request.args.map(item => {
       const file = placeholderIndex(item);
@@ -281,7 +298,9 @@ async function runAdb(request, directory) {
     }
     return request.binary || isScreencap(args)
       ? { png: result.stdout }
-      : { exit_code: result.exitCode, stdout: result.stdout, stderr: result.stderr };
+      : { exit_code: result.exitCode, stdout: result.stdout, stderr: result.stderr,
+        // A NUL or a replacement character: the file was binary, so `pull` is the right route (agent hint).
+        ...(/[\u0000\uFFFD]/.test(result.stdout) ? { binary_output: true } : {}) };
   } catch (error) {
     // Errors before adb starts (bad input, a file over the limit) did not run the command.
     if (error instanceof HttpError) { error.ran ??= false; throw error; }
@@ -399,13 +418,19 @@ function pushBoot(ok) {
 }
 
 const SCREENSHOT_REUSE_MS = 1_000;
-let shot; // { at, png } or { pending }
+let shot; // { epoch, at, png } or { epoch, pending }
+// Raised after each input: runner POST routes, /agent-device/ calls and browser input on scrcpy. A
+// capture from an older epoch may show the screen from before that input, so it is never shared after it.
+let screenEpoch = 0;
+const screenChanged = () => { screenEpoch++; };
 function screenshot() {
+  if (shot?.epoch !== screenEpoch) shot = undefined;
   if (shot?.pending) return shot.pending;
   if (shot && Date.now() - shot.at < SCREENSHOT_REUSE_MS) return Promise.resolve(shot.png);
   const pending = adb(["exec-out", "screencap", "-p"], { binary: true, timeout: 15_000 });
-  shot = { pending };
-  pending.then(png => { if (shot?.pending === pending) shot = { at: Date.now(), png }; },
+  const epoch = screenEpoch;
+  shot = { epoch, pending };
+  pending.then(png => { if (shot?.pending === pending) shot = { epoch, at: Date.now(), png }; },
     () => { if (shot?.pending === pending) shot = undefined; });
   return pending;
 }
@@ -414,7 +439,7 @@ function screenshot() {
 const ui = createUiReader({ adb });
 
 const routes = {
-  "GET /health": async () => ({ ok: true, version: RUNNER_VERSION, key: await runnerKey.fingerprint(), scripts: SCRIPTS_VERSION, capabilities: ["appsInventory", "apkUpload", "urlInstall", "appLaunch", "clipboard", "adbPassthrough", "adbFiles", "unicodeText", "links", "netCheck", "sharedStream", "directStream", "directUpload", "directChunk", "pushEvents", "frameGrid", "screenshotScale", "fileFetch", "uiTree", "egress"], avd: "t", api_level: 36, booted: await booted(),
+  "GET /health": async () => ({ ok: true, version: RUNNER_VERSION, key: await runnerKey.fingerprint(), scripts: SCRIPTS_VERSION, capabilities: ["appsInventory", "apkUpload", "urlInstall", "appLaunch", "clipboard", "adbPassthrough", "adbFiles", "unicodeText", "links", "netCheck", "sharedStream", "directStream", "directUpload", "directChunk", "pushEvents", "frameGrid", "screenshotScale", "fileFetch", "uiTree", "egress", "appReset"], avd: "t", api_level: 36, booted: await booted(),
     busy: { viewers: scrcpy.viewers(), links: links.count(), work: requestsInFlight + lifecycleWork + fetches.active() + (adbBusy ? 1 : 0) + (boot || stopping ? 1 : 0),
       idle_ms: Date.now() - lastRequestAt } }),
 
@@ -488,7 +513,7 @@ const routes = {
   "POST /text": createTextRoute({ adb }),
 
   "GET /apps": () => apps.inventory(),
-  "POST /apps/open": ({ packageId }) => apps.open(packageId),
+  "POST /apps/open": ({ packageId, restart, clear_data }) => apps.open(packageId, { restart: restart === true, clearData: clear_data === true }),
   "GET /app-installs": () => apps.list(),
   "POST /app-installs": body => apps.create(body),
   "GET /file-fetches": () => fetches.list(),
@@ -605,10 +630,18 @@ const server = createServer(async (req, res) => {
       return createReadStream(file).on("error", () => res.destroy()).pipe(res);
     }
     // Raw passthrough: streaming bodies, no JSON parsing, no buffering.
-    if (path.startsWith("/agent-device/")) return agentDevice.forward(req, res);
+    // A tap or swipe there changes the screen. Raise the epoch at the start and again when it ends,
+    // so a capture taken while the input runs is not shared after it.
+    if (path.startsWith("/agent-device/")) {
+      screenChanged();
+      res.once("close", screenChanged);
+      return agentDevice.forward(req, res);
+    }
     const handler = routes[`${req.method} ${path}`];
     if (!handler) return send(404, { error: "not found" });
-    const result = await handler(req.method === "POST" ? await readBody(req) : {});
+    let result;
+    try { result = await handler(req.method === "POST" ? await readBody(req) : {}); }
+    finally { if (req.method === "POST") screenChanged(); }
     if (result?.png) {
       res.writeHead(200, { "content-type": "image/png", "cache-control": "no-store" });
       return res.end(result.png);
@@ -622,7 +655,7 @@ const server = createServer(async (req, res) => {
 
 // One shared scrcpy session per quality (scrcpy-hub.mjs). EMULY_SHARED_STREAM=0 gives each viewer its own.
 const scrcpy = createHub({ open: quality => openScrcpy({ adb, ADB, SERIAL, ROOT, quality }),
-  share: process.env.EMULY_SHARED_STREAM !== "0" });
+  share: process.env.EMULY_SHARED_STREAM !== "0", onInput: () => screenChanged() });
 // Recordings live next to the runner, not in /tmp, so a file survives a runner restart.
 const recorder = createRecorder({ attach: (socket, quality) => scrcpy.attach(socket, quality, { audio: true }), qualities,
   dir: join(ROOT, "recordings") });
