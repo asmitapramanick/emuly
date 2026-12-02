@@ -50,11 +50,28 @@ test("/adb input text: hand-escaped text is sent as is, never escaped twice", ()
 });
 
 test("/adb input text: partly escaped text is escaped in full, so no part is lost", () => {
-  for (const [text, arg] of [["hello world\\!", "hello%sworld\\\\\\!"], ["'a' and 'b'", "\\'a\\'%sand%s\\'b\\'"], ["a%sb c", "a%sb%sc"]]) {
+  for (const [text, arg, typed] of [["hello world\\!", "hello%sworld\\\\\\!", "hello world\\!"], ["'a' and 'b'", "\\'a\\'%sand%s\\'b\\'", "'a' and 'b'"],
+    ["a%sb c", "a%sb%sc", "a b c"]]) {
     const plan = planInputText(shell(text))!;
     assert.deepEqual(plan.run, { shell: shell(arg) }, text);
-    assert.equal(plan.report.typed, text, text);
+    assert.equal(plan.report.typed, typed, text);
     assert.notEqual(plan.report.note, "Already escaped, sent as is.");
+  }
+});
+
+test("/adb input text: quoted non-ASCII or long text is pasted as what the quotes mean", () => {
+  const accented = planInputText(shell("'h\u00e9llo'"))!;
+  assert.deepEqual(accented.run, { paste: "h\u00e9llo" });
+  assert.equal(accented.report.typed_with, "paste");
+  const long = planInputText(shell(`'${"x".repeat(600)}'`))!;
+  assert.deepEqual(long.run, { paste: "x".repeat(600) });
+});
+
+test("/adb input text: inside double quotes a backslash stays unless it escapes $ ` \" or \\", () => {
+  for (const [text, typed] of [['"C:\\path"', "C:\\path"], ['"a\\$b"', "a$b"], ['"say \\"hi\\""', 'say "hi"']]) {
+    const plan = planInputText(shell(text))!;
+    assert.deepEqual(plan.run, { shell: shell(text) }, text);
+    assert.equal(plan.report.typed, typed, text);
   }
 });
 

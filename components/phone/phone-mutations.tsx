@@ -190,8 +190,9 @@ export function PhoneRefresh({ phoneId, version, active = true, refresh: refresh
     const connect = () => {
       stream?.close();
       stream = undefined;
-      idleClosed = false;
+      // A hidden tab opens no stream, so it keeps idleClosed: the visible connect then knows to refresh.
       if (document.hidden) return;
+      idleClosed = false;
       stream = new EventSource(phoneId ? `/app/events?phone=${encodeURIComponent(phoneId)}` : "/app/events");
       stream.onmessage = event => {
         brokenSince = null;

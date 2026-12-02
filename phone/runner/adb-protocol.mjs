@@ -297,23 +297,31 @@ export function planInputText(args) {
   const raw = inputTextOf(args);
   if (raw === null || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(raw)) return null;
   if (handEscaped(raw)) {
-    return { run: { shell: args }, report: { typed: unescapeTyped(raw), typed_with: "input_text", fixed: [], note: "Already escaped, sent as is." } };
+    const typed = unescapeTyped(raw);
+    // input text cannot type non-ASCII, and long text is slow: paste what the escapes mean.
+    if (/[^\x20-\x7e]/.test(typed) || typed.length > 500)
+      return { run: { paste: typed }, report: { typed, typed_with: "paste", fixed: [pasteReason(typed)], tip: INPUT_TEXT_TIP } };
+    return { run: { shell: args }, report: { typed, typed_with: "input_text", fixed: [], note: "Already escaped, sent as is." } };
   }
   const fixed = args.length > 4 && args[1] === "input" ? [`Joined ${args.length - 3} parts into one text, as adb would have typed only the first.`] : [];
   if (/[^\x20-\x7e]/.test(raw) || raw.length > 500) {
-    fixed.push(raw.length > 500 ? "Long text: pasted in one step instead of one key per letter."
-      : "Non-ASCII text: pasted, because input text types ASCII only.");
+    fixed.push(pasteReason(raw));
     return { run: { paste: raw }, report: { typed: raw, typed_with: "paste", fixed, tip: INPUT_TEXT_TIP } };
   }
   if (raw.includes(" ")) fixed.push("Spaces sent as %s.");
   const special = [...new Set(raw.match(/[\\'"`$&|;<>()*?!#~{}[\]]/g) ?? [])];
   if (special.length) fixed.push(`Escaped shell characters ${special.join(" ")}.`);
   /** @type {InputTextReport} */
-  const report = { typed: raw, typed_with: "input_text", fixed, ...(fixed.length ? { tip: INPUT_TEXT_TIP } : {}) };
+  // %s is not escaped, so the device still types it as a space: report that.
+  const report = { typed: raw.replace(/%s/g, " "), typed_with: "input_text", fixed, ...(fixed.length ? { tip: INPUT_TEXT_TIP } : {}) };
   return { run: { shell: ["shell", "input", "text", inputTextArg(raw)] }, report };
 }
 
 /** @typedef {{ typed: string, typed_with: "input_text" | "paste", fixed: string[], note?: string, tip?: string }} InputTextReport */
+
+/** @param {string} text */
+const pasteReason = text => text.length > 500 ? "Long text: pasted in one step instead of one key per letter."
+  : "Non-ASCII text: pasted, because input text types ASCII only.";
 
 const INPUT_TEXT_TIP = 'Send the plain text as one argument, ["shell","input","text","your text"]: Emuly escapes it. ["text","…"] types any language.';
 
@@ -347,7 +355,9 @@ function handEscaped(raw) {
 function unescapeTyped(raw) {
   const quoted = /^(['"])(.*)\1$/.exec(raw);
   // Inside single quotes a backslash is literal; '\'' is how a quote is written.
-  const text = quoted?.[1] === "'" ? quoted[2].replace(/'\\''/g, "'") : (quoted ? quoted[2] : raw).replace(/\\(.)/g, "$1");
+  // Inside double quotes sh removes a backslash only before $ ` " \; before anything else it stays.
+  const text = quoted?.[1] === "'" ? quoted[2].replace(/'\\''/g, "'")
+    : quoted ? quoted[2].replace(/\\([$`"\\])/g, "$1") : raw.replace(/\\(.)/g, "$1");
   return text.replace(/%s/g, " ");
 }
 

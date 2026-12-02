@@ -119,7 +119,8 @@ emuly_wait() {
       # Setup ended. Check once more: a runner that came up at the end is ready.
       if emuly_current; then echo EMULY_READY; exit 0; fi
       # After this server's own launch, an ended setup with no current runner is a failure, not "working".
-      if [ "$1" = final ]; then emuly_reason ended; rm -f .pid; echo EMULY_FAILED; exit 1; fi
+      # Remove .failed too: run.sh may write it just after the check above, and the next call must not report it again.
+      if [ "$1" = final ]; then emuly_reason ended; rm -f .pid .failed; echo EMULY_FAILED; exit 1; fi
       return 0
     fi
     sleep 1

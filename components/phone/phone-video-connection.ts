@@ -27,20 +27,26 @@ export type DirectResult = "ok" | "blocked" | "slow";
 // A fast refusal is the network, so a "blocked" note lasts longer. A network change clears both.
 const DIRECT_RETRY_MS = { slow: 60_000, blocked: 10 * 60_000 } as const;
 /** A failed direct path is remembered as "<result>:<time>", so reconnects go to Vercel at once until it expires. */
+// Used only when sessionStorage throws (blocked or full): the failure must still hold. Otherwise each
+// reconnect asks with relay=0, gets no relay ticket, and fails on direct again.
+const failedInMemory = new Map<string, string>();
 function directFailed(id: string): DirectResult | undefined {
-  try {
-    const value = sessionStorage.getItem(directKey(id));
-    if (!value) return undefined;
-    const [result, at] = value.split(":");
-    if ((result === "slow" || result === "blocked") && Date.now() - Number(at) < DIRECT_RETRY_MS[result]) return result;
-    sessionStorage.removeItem(directKey(id));
-    return undefined;
-  } catch { return undefined; }
+  let value: string | null | undefined;
+  try { value = sessionStorage.getItem(directKey(id)); } catch { /* read the copy in memory */ }
+  value ??= failedInMemory.get(id);
+  if (!value) return undefined;
+  const [result, at] = value.split(":");
+  if ((result === "slow" || result === "blocked") && Date.now() - Number(at) < DIRECT_RETRY_MS[result]) return result;
+  forgetDirectFailed(id);
+  return undefined;
 }
 function markDirectFailed(id: string, result: "blocked" | "slow") {
-  try { sessionStorage.setItem(directKey(id), `${result}:${Date.now()}`); } catch { /* private mode: retry direct next time */ }
+  const value = `${result}:${Date.now()}`;
+  try { sessionStorage.setItem(directKey(id), value); failedInMemory.delete(id); }
+  catch { failedInMemory.set(id, value); }
 }
 function forgetDirectFailed(id: string) {
+  failedInMemory.delete(id);
   try { sessionStorage.removeItem(directKey(id)); } catch { /* nothing saved */ }
 }
 /**
