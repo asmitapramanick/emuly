@@ -3,6 +3,7 @@ import { waitUntil } from "@vercel/functions";
 import { asyncDb } from "../data/async-db";
 import { createApiUsage, errorOf } from "./api-usage";
 import { withAgentHelp } from "../agent-help";
+import { createHintBox } from "../agent-hints";
 import { env } from "../env";
 import { withSkillUpdate } from "../skill-update";
 import { SKILL_NAME, skillVersion } from "../agent-runbook";
@@ -10,6 +11,7 @@ import { SKILL_NAME, skillVersion } from "../agent-runbook";
 // One recorder per function instance. On Vercel, waitUntil keeps the instance alive for the flush
 // after the response is sent, so a request never waits for it.
 const usage = createApiUsage(asyncDb, task => { if (process.env.VERCEL) waitUntil(task); });
+const hints = createHintBox();
 
 /**
  * Wraps a /v1 route handler to count the call anonymously (see api-usage.ts).
@@ -22,6 +24,8 @@ export function withApiUsage<C>(route: (request: Request, context: C) => Respons
     const response = await route(request, context);
     let helped = response;
     try { helped = await withAgentHelp(response, request, env.baseUrl); } catch { /* keep the reply */ }
+    // Advice when the agent works the slow way (lib/agent-hints.ts).
+    try { helped = await hints.apply(helped, request); } catch { /* keep the reply */ }
     // An old skill that sends its version hears about the update on any /v1 call (lib/skill-update.ts).
     try { return await withSkillUpdate(helped, request, skillVersion(), env.baseUrl, SKILL_NAME); } catch { return helped; }
   };

@@ -226,7 +226,8 @@ async function adbRoute(req, ticket, key) {
     const request = await readAdbRequest(req, ticket);
     directory = request.directory;
     if (!directory && isDownload(request.args)) directory = await mkdtemp(join(tmpdir(), "emuly-adb-"));
-    return await keyedAdb(key, request, () => runAdb(request, directory));
+    try { return await keyedAdb(key, request, () => runAdb(request, directory)); }
+    finally { if (!isScreencap(request.args)) screenChanged(); }
   } catch (error) {
     // A request that did not parse did not run.
     if (error instanceof HttpError) error.ran ??= false;
@@ -245,6 +246,11 @@ async function runAdb(request, directory) {
       try { await pasteText({ adb, ADB, SERIAL, ROOT, text: request.args[1], timeoutMs: request.seconds * 1000 }); }
       catch (error) { return { exit_code: 1, stdout: "", stderr: String(error?.message ?? error).slice(0, 300) }; }
       return { exit_code: 0, stdout: "", stderr: "" };
+    }
+    // Same capture as GET /screenshot, so calls within 1 s of each other share one screencap.
+    if (isScreencap(request.args)) {
+      try { return { png: await screenshot() }; }
+      catch (error) { throw new HttpError(502, String(error?.message ?? error).slice(0, 200) || "adb screenshot failed.", true); }
     }
     const args = request.args.map(item => {
       const file = placeholderIndex(item);
@@ -399,13 +405,19 @@ function pushBoot(ok) {
 }
 
 const SCREENSHOT_REUSE_MS = 1_000;
-let shot; // { at, png } or { pending }
+let shot; // { epoch, at, png } or { epoch, pending }
+// Raised after each input the runner sends (tap, swipe, key, text, any other adb command). A capture
+// from an older epoch may show the screen from before that input, so it is never shared after it.
+let screenEpoch = 0;
+const screenChanged = () => { screenEpoch++; };
 function screenshot() {
+  if (shot?.epoch !== screenEpoch) shot = undefined;
   if (shot?.pending) return shot.pending;
   if (shot && Date.now() - shot.at < SCREENSHOT_REUSE_MS) return Promise.resolve(shot.png);
   const pending = adb(["exec-out", "screencap", "-p"], { binary: true, timeout: 15_000 });
-  shot = { pending };
-  pending.then(png => { if (shot?.pending === pending) shot = { at: Date.now(), png }; },
+  const epoch = screenEpoch;
+  shot = { epoch, pending };
+  pending.then(png => { if (shot?.pending === pending) shot = { epoch, at: Date.now(), png }; },
     () => { if (shot?.pending === pending) shot = undefined; });
   return pending;
 }
@@ -608,7 +620,9 @@ const server = createServer(async (req, res) => {
     if (path.startsWith("/agent-device/")) return agentDevice.forward(req, res);
     const handler = routes[`${req.method} ${path}`];
     if (!handler) return send(404, { error: "not found" });
-    const result = await handler(req.method === "POST" ? await readBody(req) : {});
+    let result;
+    try { result = await handler(req.method === "POST" ? await readBody(req) : {}); }
+    finally { if (req.method === "POST") screenChanged(); }
     if (result?.png) {
       res.writeHead(200, { "content-type": "image/png", "cache-control": "no-store" });
       return res.end(result.png);
