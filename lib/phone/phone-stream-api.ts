@@ -49,15 +49,20 @@ export function createPhoneStreamApi({ user, phone, open, observation, issue, di
       // The three steps do not depend on each other, so their Turso and GitHub waits overlap.
       // Phase 4: a direct ticket for port 8791. The browser tries it first and falls back to `ticket`.
       // A direct failure only drops the direct path; a ticket or observation failure is a 503.
-      const [ticket, attemptId, directStream] = await Promise.all([
-        issue ? issue({ userId: identity.id, phoneId: id, sessionId: identity.sessionId, origin, cookie })
-          : issueStreamTicket({ userId: identity.id, phoneId: id, origin, cookie, open: () => open(identity.id, id, identity.sessionId) }),
+      const relayTicket = () => issue ? issue({ userId: identity.id, phoneId: id, sessionId: identity.sessionId, origin, cookie })
+        : issueStreamTicket({ userId: identity.id, phoneId: id, origin, cookie, open: () => open(identity.id, id, identity.sessionId) });
+      // relay=0: the page will try the direct port first, so it needs no relay ticket (two Turso writes).
+      // If direct fails, the page asks again with relay=1. A missing direct ticket still gets a relay one.
+      const wantRelay = new URL(request.url).searchParams.get("relay") !== "0";
+      const [early, attemptId, directStream] = await Promise.all([
+        wantRelay ? relayTicket() : undefined,
         observation?.(identity.id, id),
         direct && stored.codespace_name
           ? direct({ userId: identity.id, phoneId: id, codespaceName: stored.codespace_name, sessionId: identity.sessionId, quality, origin, boot: stored.android_started_at }).catch(() => undefined)
           : undefined,
       ]);
-      return Response.json({ ticket, ...(attemptId ? { attemptId } : {}), ...(directStream ? { direct: directStream } : {}) }, { headers: { "Cache-Control": NO_STORE } });
+      const ticket = early ?? (directStream ? undefined : await relayTicket());
+      return Response.json({ ...(ticket ? { ticket } : {}), ...(attemptId ? { attemptId } : {}), ...(directStream ? { direct: directStream } : {}) }, { headers: { "Cache-Control": NO_STORE } });
     } catch { return apiError(...EMPTY_ERRORS[503]!, 503); }
   };
 }

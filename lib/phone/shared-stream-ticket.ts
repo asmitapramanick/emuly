@@ -11,8 +11,8 @@ const hash = (value: string) => createHash("sha256").update(value).digest("hex")
  * shared record of used tickets, and Vercel Fluid instances share no memory, so a per-instance list
  * lets a copied ticket open the relay again on another instance until it expires. The direct port
  * can use signed tickets because one runner process checks them all and keeps the used nonces
- * (phone/runner/direct-ticket.mjs). To save writes without that risk, issue this ticket only when
- * the page falls back to the relay; the direct path, which works most of the time, does not need it.
+ * (phone/runner/direct-ticket.mjs). The safe way to save writes is the one in use: the page asks with
+ * relay=0 while it tries the direct port, and gets this ticket only for a fallback (phone-stream-api.ts).
  */
 export async function issueSharedStreamTicket(database: DatabaseQueries, ticket: {
   userId: number; phoneId: string; sessionId: string; origin: string; cookie: string;

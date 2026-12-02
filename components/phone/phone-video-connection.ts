@@ -210,7 +210,10 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
     const attempt = request;
     const attemptStart = performance.now();
     try {
-      const response = await fetch(`/app/phones/${encodeURIComponent(id)}/stream-ticket?quality=${encodeURIComponent(quality)}`, { method: "POST", signal: AbortSignal.any([request.signal, AbortSignal.timeout(90_000)]) });
+      // relay=0 while this tab has no direct failure on record: direct comes first, so the relay ticket
+      // (two Turso writes) would go unused. A fallback calls connect() again, and then asks with relay=1.
+      const known = directFailed(id);
+      const response = await fetch(`/app/phones/${encodeURIComponent(id)}/stream-ticket?quality=${encodeURIComponent(quality)}&relay=${known ? 1 : 0}`, { method: "POST", signal: AbortSignal.any([request.signal, AbortSignal.timeout(90_000)]) });
       if (!response.ok) {
         // GitHub answers 401 on the forwarded port while a codespace shuts down. Retrying or switching
         // to the tunnel cannot work then, so we tell the page the phone stopped. Do not remove this check.
@@ -238,7 +241,8 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
         if (!attemptId || renewing || performance.now() - issuedAt < TICKET_RENEW_MS) return;
         renewing = true;
         const started = performance.now();
-        void fetch(`/app/phones/${encodeURIComponent(id)}/stream-ticket`, { method: "POST", signal: attempt.signal })
+        // The renew only needs a new attemptId, never a relay ticket.
+        void fetch(`/app/phones/${encodeURIComponent(id)}/stream-ticket?relay=0`, { method: "POST", signal: attempt.signal })
           .then(async response => {
             if (!response.ok) return;
             const { attemptId: renewed } = await readPhoneResponse(response, parseStreamTicket);
@@ -247,6 +251,7 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
             report("presence");
           }).catch(() => {}).finally(() => { renewing = false; });
       }, RENEW_CHECK_MS);
+      // Read again: the direct-result check may have answered while this ticket was on its way.
       const earlier = direct ? directFailed(id) : undefined;
       if (earlier) options.onDirect?.(earlier);
       const viaDirect = Boolean(direct) && !earlier;
@@ -255,7 +260,10 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
       const url = viaDirect ? new URL(`${direct!.url}/stream`) : new URL(`/app/phones/${encodeURIComponent(id)}/stream`, location.href);
       if (!viaDirect) url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
       // The direct ticket carries the quality in its signed part.
-      url.searchParams.set("ticket", viaDirect ? direct!.ticket : ticket);
+      const pass = viaDirect ? direct!.ticket : ticket;
+      // Direct failed after this ticket was asked with relay=0: ask again now, which sends relay=1.
+      if (!pass) { stop(); void connect(); return; }
+      url.searchParams.set("ticket", pass);
       url.searchParams.set("quality", quality);
       // Always ask for audio: a recording keeps it even while the speaker is off. It costs 64 kbit/s.
       url.searchParams.set("audio", "1");
@@ -509,7 +517,8 @@ function createFallback({ id, onState }: VideoConnectionOptions) {
   const issue = async () => {
     const started = performance.now();
     try {
-      const response = await fetch(`/app/phones/${encodeURIComponent(id)}/stream-ticket`, { method: "POST", signal: request.signal });
+      // Only the attemptId is used here, never the relay ticket.
+      const response = await fetch(`/app/phones/${encodeURIComponent(id)}/stream-ticket?relay=0`, { method: "POST", signal: request.signal });
       if (!response.ok) {
         // A stopped phone never recovers on a timer; the page refresh shows its Wake control.
         if (await phoneStopped(response)) {

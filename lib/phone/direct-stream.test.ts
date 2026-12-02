@@ -35,6 +35,10 @@ test("a public port gives a direct URL and a ticket that the browser parser acce
   const direct = await directStream(input);
   assert.equal(direct?.url, "wss://phone-a-8791.app.github.dev");
   assert.deepEqual(parseStreamTicket({ ticket: "abc", direct }).direct, direct);
+  // relay=0 answers carry no relay ticket; then a valid direct part is required.
+  assert.deepEqual(parseStreamTicket({ direct }), { direct });
+  assert.throws(() => parseStreamTicket({}));
+  assert.throws(() => parseStreamTicket({ direct: { url: "wss://evil.test", ticket: "a.b" } }));
 });
 
 test("no public port, or a slow one, gives no direct stream ticket", async t => {

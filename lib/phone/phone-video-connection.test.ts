@@ -557,7 +557,7 @@ test("direct: a direct ticket opens the codespace port, and the quality goes to 
   const b = browser(t); storage(t);
   b.ticket(async () => ({ ticket: "vercel", attemptId: "attempt", direct: DIRECT }));
   const session = b.start(); await setImmediate();
-  assert.match(b.requests[0].url, /stream-ticket\?quality=auto$/);
+  assert.match(b.requests[0].url, /stream-ticket\?quality=auto&relay=0$/, "no relay ticket while direct comes first");
   const ws = b.sockets[0];
   assert.equal(`${ws.url.origin}${ws.url.pathname}`, "wss://phone-a-8791.app.github.dev/stream");
   assert.equal(ws.url.searchParams.get("ticket"), "part.sig");
