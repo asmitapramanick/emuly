@@ -1,6 +1,9 @@
 import type { SyncError } from "../shared/sync-error.ts";
 import type { Phone } from "./phones.ts";
 
+/** Phone states that change on their own. While a phone is in one, the page keeps its events stream open. */
+export const ACTIVE_STATES: ReadonlySet<string> = new Set(["pending", "booting", "running", "stopping"]);
+
 /**
  * A 32-bit key of what the phone page and /app show. The page renders it and the /app/events stream
  * sends it, so the client renders again only when the shown data changed. `last_activity_at` and

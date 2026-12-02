@@ -19,7 +19,7 @@ import s from "../../../../../components/console.module.css";
 import { Topbar, Avatar } from "@/components/shell/topbar";
 import { Tabs, type Tab } from "@/components/ui/tabs";
 import { PhoneLog } from "@/components/phone/phone-log";
-import { viewVersion } from "../../../../../lib/phone/view-version";
+import { ACTIVE_STATES, viewVersion } from "../../../../../lib/phone/view-version";
 import { DangerPanel } from "@/components/phone/danger-panel";
 import { Pill } from "@/components/ui/pill";
 import { streamQuality } from "../../../../../lib/shared/display-settings";
@@ -98,7 +98,7 @@ async function StoredPhone({ phone, user, search }: {
     </Topbar>
     <main className={`${s.detail} ${screenReady ? s.detailLive : ""} ${screenReady && isWide(phone.device_preset) ? s.detailWide : ""}`} id="main-content" tabIndex={-1}>
       {/* Always open: the stream carries agent actions. A sync error only turns the page refresh off. */}
-      <PhoneRefresh phoneId={phone.id} version={viewVersion(phones, syncError)} refresh={!syncError || syncError.kind === "other"} />
+      <PhoneRefresh phoneId={phone.id} version={viewVersion(phones, syncError)} active={phones.some(item => ACTIVE_STATES.has(item.state))} refresh={!syncError || syncError.kind === "other"} />
         <h1 className={s.srOnly}>Phone details</h1>
       <section className={`${s.stage} ${s.disconnected} ${screenReady ? s.liveStage : ""}`} aria-label="Phone screen">
         {screenReady &&
