@@ -124,7 +124,7 @@ export function createEgress({ file = EGRESS_FILE, listenPort = EGRESS_PORT, loo
 
   async function load() {
     try {
-      const saved = JSON.parse(await readFile(file, "utf8"));
+      const saved = JSON.parse(await readFile(/* turbopackIgnore: true */ file, "utf8"));
       const checked = egressSetting(saved);
       setting = { ...checked, since: typeof saved.since === "string" ? saved.since : new Date().toISOString() };
     } catch { /* No file or a bad file: direct. */ }

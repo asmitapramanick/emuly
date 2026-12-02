@@ -32,7 +32,7 @@ function agentDeviceExport() {
  */
 export function scriptsVersion(root = join(process.cwd(), "phone")) {
   const hash = createHash("sha256");
-  for (const file of FILES) hash.update(file).update("\0").update(readFileSync(join(root, file), "utf8").replace(/\r\n/g, "\n"));
+  for (const file of FILES) hash.update(file).update("\0").update(readFileSync(join(/* turbopackIgnore: true */ root, file), "utf8").replace(/\r\n/g, "\n"));
   return hash.digest("hex").slice(0, 16);
 }
 
@@ -65,7 +65,7 @@ touch .failed
  */
 export function setupScript(root = join(process.cwd(), "phone"), cursor = 0, preset = DEFAULT_DEVICE_PRESET, directKey?: string, eventsFile?: string, runnerKey?: string) {
   // Windows checkouts and editors can add CRLF; bash on the codespace rejects it.
-  const files: [string, string][] = [...FILES.map(file => [file, Buffer.from(readFileSync(join(root, file), "utf8").replace(/\r\n/g, "\n")).toString("base64")] as [string, string]),
+  const files: [string, string][] = [...FILES.map(file => [file, Buffer.from(readFileSync(join(/* turbopackIgnore: true */ root, file), "utf8").replace(/\r\n/g, "\n")).toString("base64")] as [string, string]),
     ["runner/ws.cjs", readFileSync(join(process.cwd(), "node_modules/next/dist/compiled/ws/index.js")).toString("base64")],
     ["runner/ws.LICENSE", readFileSync(join(process.cwd(), "node_modules/next/dist/compiled/ws/LICENSE")).toString("base64")],
     ["device.env", Buffer.from(deviceEnv(preset)).toString("base64")],
