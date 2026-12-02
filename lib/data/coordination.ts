@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { DatabaseQueries } from "./async-database.ts";
 
 export class CoordinationBusyError extends Error {
+  override name = "CoordinationBusyError";
   constructor() { super("Another request is already in progress. Try again shortly."); }
 }
 
