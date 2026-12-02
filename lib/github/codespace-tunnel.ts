@@ -16,6 +16,8 @@ import { githubApi } from "./github.ts";
  *   Dev Tunnels relay -> forward port 16634     -> gRPC StartRemoteServerAsync starts sshd
  *   forward the sshd port                       -> ssh exec
  * Every step uses the owner's token, so it only reaches the owner's codespaces.
+ * Terminal output over ssh does NOT reset GitHub's idle timer. codespaceKeepAlive sends the gRPC
+ * NotifyCodespaceOfClientActivity call that does. The VM scheduler sends it: lib/phone/keep-awake.ts.
  */
 export class CodespaceTunnelError extends Error {
   // Node loads this file with type stripping only, which rejects parameter properties.
@@ -109,9 +111,19 @@ export async function openCodespacePort(token: string, codespaceName: string, si
   }
 }
 
-export async function codespaceExec({ token, codespaceName, command, stdin, pty = false, timeoutMs = 60_000, outputLimit = 4000 }: {
-  token: string; codespaceName: string; command: string; stdin?: string; pty?: boolean; timeoutMs?: number; outputLimit?: number;
-}): Promise<{ code: number; output: string }> {
+type AgentSession = {
+  /** Calls one unary method on the codespace agent (port 16634). */
+  call<Req, Res>(method: string, encode: (value: Req) => Buffer, decode: (buffer: Buffer) => Res, value: Req): Promise<Res>;
+  /** Forwards one more codespace port and returns a stream to it. */
+  open(port: number): ReturnType<TunnelRelayTunnelClient["connectToForwardedPort"]>;
+};
+
+/**
+ * Opens the relay and a gRPC connection to the codespace agent, runs `use`, then closes all of it.
+ * The ssh exec and the keep-alive both go through here, so setup and cleanup live in one place.
+ */
+async function withCodespaceAgent<T>(token: string, codespaceName: string, timeoutMs: number,
+  use: (agent: AgentSession, onClose: (close: () => void) => void) => Promise<T>): Promise<T> {
   const { manager, lookup } = await loadCodespaceTunnel(token, codespaceName);
   const tunnel = await lookup();
 
@@ -119,7 +131,7 @@ export async function codespaceExec({ token, codespaceName, command, stdin, pty 
   client.acceptLocalConnectionsForForwardedPorts = false;
   let bridge: net.Server | undefined;
   let rpc: GrpcClient | undefined;
-  let ssh: ssh2.Client | undefined;
+  const closers: (() => void)[] = [];
   const forward = async (port: number) => {
     try {
       await manager.createTunnelPort(tunnel, { portNumber: port, protocol: "http", labels: ["InternalPort"] }, { includePorts: true });
@@ -150,31 +162,15 @@ export async function codespaceExec({ token, codespaceName, command, stdin, pty 
     });
     const address = bridge.address() as net.AddressInfo;
     rpc = new GrpcClient(`127.0.0.1:${address.port}`, credentials.createInsecure());
-    const keys = ssh2.utils.generateKeyPairSync("ed25519");
     const metadata = new Metadata();
     // The tunnel already checked the token; the agent expects this fixed value.
     metadata.add("Authorization", "Bearer token");
-    const started = await measure("ssh_server", () => new Promise<{ ok: boolean; port: number; user: string; message: string }>((resolve, reject) =>
-      rpc!.makeUnaryRequest(SSH_METHOD, encodeRequest, decodeResponse, keys.public, metadata, (error, value) =>
-        error || !value ? reject(error ?? new Error("empty reply")) : resolve(value))));
-    if (!started.ok || !started.port) throw new CodespaceTunnelError(`The codespace could not start SSH: ${started.message}`);
-
-    await forward(started.port);
-    const sock = await client.connectToForwardedPort(started.port);
-    sock.on("error", () => {});
-    ssh = new ssh2.Client();
-    await measure("ssh_auth", () => new Promise<void>((resolve, reject) => ssh!.on("ready", resolve).on("error", reject)
-      .connect({ sock, username: started.user, privateKey: keys.private, readyTimeout: 30_000 })));
-    return await measure("command", () => new Promise<{ code: number; output: string }>((resolve, reject) => ssh!.exec(command, { pty }, (error, channel) => {
-      if (error) return reject(error);
-      let output = "";
-      const limit = Number.isSafeInteger(outputLimit) ? Math.max(4000, Math.min(65536, outputLimit)) : 4000;
-      const keep = (chunk: Buffer) => { output = (output + chunk.toString("utf8")).slice(-limit); };
-      channel.on("data", keep);
-      channel.stderr.on("data", keep);
-      channel.on("close", (code: number | null) => resolve({ code: code ?? 1, output }));
-      channel.end(stdin ?? "");
-    })));
+    return await use({
+      call: (method, encode, decode, value) => new Promise((resolve, reject) =>
+        rpc!.makeUnaryRequest(method, encode, decode, value, metadata, (error, reply) =>
+          error || reply === undefined ? reject(error ?? new Error("empty reply")) : resolve(reply))),
+      open: async port => { await forward(port); return client.connectToForwardedPort(port); },
+    }, close => { closers.push(close); });
   })();
 
   let timer: NodeJS.Timeout | undefined;
@@ -184,12 +180,79 @@ export async function codespaceExec({ token, codespaceName, command, stdin, pty 
     })]);
   } finally {
     clearTimeout(timer);
-    ssh?.end();
+    for (const close of closers) close();
     rpc?.close();
     bridge?.close();
     await client.dispose().catch(() => {});
     work.catch(() => {});
   }
+}
+
+export async function codespaceExec({ token, codespaceName, command, stdin, pty = false, timeoutMs = 60_000, outputLimit = 4000 }: {
+  token: string; codespaceName: string; command: string; stdin?: string; pty?: boolean; timeoutMs?: number; outputLimit?: number;
+}): Promise<{ code: number; output: string }> {
+  return withCodespaceAgent(token, codespaceName, timeoutMs, async (agent, onClose) => {
+    const keys = ssh2.utils.generateKeyPairSync("ed25519");
+    const started = await measure("ssh_server", () => agent.call(SSH_METHOD, encodeRequest, decodeResponse, keys.public));
+    if (!started.ok || !started.port) throw new CodespaceTunnelError(`The codespace could not start SSH: ${started.message}`);
+
+    const sock = await agent.open(started.port);
+    sock.on("error", () => {});
+    const ssh = new ssh2.Client();
+    onClose(() => ssh.end());
+    await measure("ssh_auth", () => new Promise<void>((resolve, reject) => ssh.on("ready", resolve).on("error", reject)
+      .connect({ sock, username: started.user, privateKey: keys.private, readyTimeout: 30_000 })));
+    return await measure("command", () => new Promise<{ code: number; output: string }>((resolve, reject) => ssh.exec(command, { pty }, (error, channel) => {
+      if (error) return reject(error);
+      let output = "";
+      const limit = Number.isSafeInteger(outputLimit) ? Math.max(4000, Math.min(65536, outputLimit)) : 4000;
+      const keep = (chunk: Buffer) => { output = (output + chunk.toString("utf8")).slice(-limit); };
+      channel.on("data", keep);
+      channel.stderr.on("data", keep);
+      channel.on("close", (code: number | null) => resolve({ code: code ?? 1, output }));
+      channel.end(stdin ?? "");
+    })));
+  });
+}
+
+/**
+ * Resets GitHub's idle timer for a codespace. This is the call `gh codespace ssh` sends each minute
+ * (cli/cli internal/codespaces/rpc/invoker.go). Terminal output over ssh does NOT reset the timer:
+ * on 2 Dec 2026 a 5 min codespace that got an echo each 2 min stopped at 5 min, like one with no
+ * ping, and one that got `gh codespace ssh` stayed up. This call needs no sshd, key pair or SSH login.
+ * Returns { code: 0 } when the agent accepts it.
+ */
+export async function codespaceKeepAlive({ token, codespaceName, timeoutMs = 60_000 }: { token: string; codespaceName: string; timeoutMs?: number }) {
+  return withCodespaceAgent(token, codespaceName, timeoutMs, async agent => {
+    const reply = await measure("command", () => agent.call(ACTIVITY_METHOD, encodeActivity, decodeActivity, KEEP_ALIVE_ACTIVITY));
+    if (!reply.ok) throw new CodespaceTunnelError(`The codespace did not accept the keep-alive: ${reply.message}`);
+    return { code: 0 };
+  });
+}
+
+const ACTIVITY_METHOD = "/Codespaces.Grpc.CodespaceHostService.v1.CodespaceHost/NotifyCodespaceOfClientActivity";
+const KEEP_ALIVE_ACTIVITY = "keepAlive";
+
+// NotifyCodespaceOfClientActivityRequest { string ClientId = 1; repeated string ClientActivities = 2; }
+export function encodeActivity(activity: string) {
+  const field = (tag: number, text: string) => { const value = Buffer.from(text, "utf8"); return Buffer.concat([Buffer.from([tag]), varint(value.length), value]); };
+  return Buffer.concat([field(0x0a, "emuly"), field(0x12, activity)]);
+}
+
+// NotifyCodespaceOfClientActivityResponse { bool Result = 1; string Message = 2; }
+export function decodeActivity(buffer: Buffer) {
+  const out = { ok: false, message: "" };
+  let i = 0;
+  const read = () => { let n = 0, shift = 0, b; do { b = buffer[i++]!; n |= (b & 0x7f) << shift; shift += 7; } while (b & 0x80); return n; };
+  while (i < buffer.length) {
+    const tag = read(); const field = tag >> 3;
+    if ((tag & 7) === 0) { const v = read(); if (field === 1) out.ok = v !== 0; continue; }
+    if ((tag & 7) !== 2) throw new Error("unexpected protobuf wire type");
+    const len = read();
+    if (field === 2) out.message = buffer.subarray(i, i + len).toString("utf8");
+    i += len;
+  }
+  return out;
 }
 
 // StartRemoteServerRequest { string UserPublicKey = 1; }

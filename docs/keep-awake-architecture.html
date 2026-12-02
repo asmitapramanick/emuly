@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keep-awake: what was wrong and the new design</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --card: #ffffff; --ink: #1d1d1f; --muted: #5f6368; --line: #e3e3df;
+    --bad: #c62828; --bad-bg: #fdecea; --good: #1b7f3b; --good-bg: #e7f5ec; --accent: #2457c5; --accent-bg: #e9effb;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #151517; --card: #1e1e21; --ink: #ececec; --muted: #a0a0a8; --line: #2e2e33;
+      --bad: #ff6b6b; --bad-bg: #3a1f1f; --good: #5cd68a; --good-bg: #1c3226; --accent: #7aa2ff; --accent-bg: #1f2a44; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 48px 20px 80px; }
+  h1 { font-size: 32px; line-height: 1.2; margin: 0 0 8px; color: var(--ink); }
+  h2 { font-size: 22px; margin: 48px 0 12px; color: var(--ink); }
+  h3 { font-size: 17px; margin: 0 0 6px; }
+  p { margin: 0 0 12px; }
+  .lead { color: var(--muted); font-size: 18px; max-width: 760px; }
+  code { font-family: var(--mono); font-size: 0.9em; background: var(--accent-bg); padding: 1px 5px; border-radius: 4px; }
+  .grid { display: grid; gap: 16px; }
+  .two { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+  .three { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; }
+  .bad { border-left: 4px solid var(--bad); }
+  .good { border-left: 4px solid var(--good); }
+  .tag { display: inline-block; font-size: 12px; font-weight: 600; letter-spacing: .02em; padding: 2px 8px; border-radius: 99px; margin-bottom: 8px; }
+  .tag.bad { background: var(--bad-bg); color: var(--bad); border: 0; }
+  .tag.good { background: var(--good-bg); color: var(--good); border: 0; }
+  .stat { font-size: 34px; font-weight: 700; line-height: 1.1; }
+  .muted { color: var(--muted); font-size: 14px; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; font-size: 15px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 13px; color: var(--muted); font-weight: 600; background: var(--bg); }
+  tr:last-child td { border-bottom: 0; }
+  .ok { color: var(--good); font-weight: 600; }
+  .no { color: var(--bad); font-weight: 600; }
+  svg { width: 100%; height: auto; display: block; }
+  svg text { font-family: system-ui, sans-serif; fill: var(--ink); }
+  svg .small { font-size: 12px; fill: var(--muted); }
+  .box { fill: var(--card); stroke: var(--line); stroke-width: 1.5; }
+  .box-bad { fill: var(--bad-bg); stroke: var(--bad); stroke-width: 1.5; }
+  .box-good { fill: var(--good-bg); stroke: var(--good); stroke-width: 1.5; }
+  .arrow { stroke: var(--muted); stroke-width: 1.6; fill: none; marker-end: url(#tip); }
+  .arrow-bad { stroke: var(--bad); stroke-width: 1.8; fill: none; stroke-dasharray: 5 4; marker-end: url(#tipbad); }
+  .arrow-good { stroke: var(--good); stroke-width: 2; fill: none; marker-end: url(#tipgood); }
+  .bar-bad { fill: var(--bad); } .bar-good { fill: var(--good); } .bar-off { fill: var(--line); }
+  footer { margin-top: 48px; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Keep-awake: what was wrong, and the new design</h1>
+  <p class="lead">GitHub stops a codespace after 240 minutes with no use that GitHub can see. Taps, video and agent calls go through a forwarded port, so GitHub cannot see them. Keep-awake tells GitHub that someone still uses the phone. Live tests on 2 Dec 2026 showed that it never worked, and why.</p>
+
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#888"/></marker>
+      <marker id="tipbad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c62828"/></marker>
+      <marker id="tipgood" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1b7f3b"/></marker>
+    </defs>
+  </svg>
+
+  <h2>Two timers stop a phone</h2>
+  <div class="grid two">
+    <div class="card">
+      <h3>Emuly's idle stop</h3>
+      <p>The user picks 15 min to 4 h. Taps, keys and agent calls reset it. The scheduler checks every phone once a minute and stops the idle ones. <strong>This timer works.</strong></p>
+      <p class="muted"><code>lib/phone/idle-stop.ts</code></p>
+    </div>
+    <div class="card">
+      <h3>GitHub's idle stop</h3>
+      <p>Always 240 min for a new phone. GitHub does not see taps or video, so a person who uses a phone for more than 4 hours without a break loses it here. <strong>Keep-awake exists only for this timer.</strong></p>
+      <p class="muted"><code>PROVIDER_IDLE_MIN</code> in <code>lib/shared/idle.ts</code></p>
+    </div>
+  </div>
+
+  <h2>What was wrong</h2>
+  <div class="grid two">
+    <div class="card bad">
+      <span class="tag bad">Problem 1</span>
+      <h3>The ping was the wrong message</h3>
+      <p>Emuly started an SSH server in the codespace, logged in and ran <code>echo emuly-awake</code>. GitHub ignores that. It counts only one special message, <code>keepAlive</code>, which the <code>gh</code> tool sends once a minute.</p>
+    </div>
+    <div class="card bad">
+      <span class="tag bad">Problem 2</span>
+      <h3>The timer lived in a place that restarts</h3>
+      <p>The ping timer lived in the video relay on Vercel. The relay closes each connection after 280 s, and the timer starts again from zero. A ping that must wait 210 min can never fire there. The direct video path (about 85% of views) had no ping at all.</p>
+    </div>
+  </div>
+
+  <h2>Old design</h2>
+  <div class="card">
+    <svg viewBox="0 0 900 230" role="img" aria-label="Old design: browser to Vercel relay, which sends an SSH echo to the codespace every minute. GitHub ignores it.">
+      <rect class="box" x="20" y="80" width="150" height="64" rx="10"/><text x="95" y="108" text-anchor="middle" font-weight="600">Browser</text><text class="small" x="95" y="128" text-anchor="middle">relay viewers only</text>
+      <rect class="box-bad" x="250" y="60" width="210" height="104" rx="10"/><text x="355" y="90" text-anchor="middle" font-weight="600">Vercel video relay</text><text class="small" x="355" y="112" text-anchor="middle">timer: ping every 60 s</text><text class="small" x="355" y="132" text-anchor="middle">closes every 280 s</text><text class="small" x="355" y="150" text-anchor="middle">timer resets each time</text>
+      <rect class="box" x="560" y="80" width="150" height="64" rx="10"/><text x="635" y="108" text-anchor="middle" font-weight="600">Codespace</text><text class="small" x="635" y="128" text-anchor="middle">sshd + shell</text>
+      <rect class="box-bad" x="760" y="80" width="120" height="64" rx="10"/><text x="820" y="108" text-anchor="middle" font-weight="600">GitHub</text><text class="small" x="820" y="128" text-anchor="middle">idle timer</text>
+      <path class="arrow" d="M170 112 H246"/>
+      <path class="arrow-bad" d="M460 112 H556"/><text class="small" x="508" y="100" text-anchor="middle">SSH login</text><text class="small" x="508" y="134" text-anchor="middle">echo</text>
+      <path class="arrow-bad" d="M710 112 H756"/><text x="733" y="70" text-anchor="middle" font-size="22" fill="#c62828">✕</text>
+      <text class="small" x="450" y="205" text-anchor="middle">Each ping: GitHub API call + tunnel + sshd start + SSH key exchange + login, on Vercel CPU. GitHub does not count it.</text>
+    </svg>
+  </div>
+
+  <h2>New design</h2>
+  <div class="card">
+    <svg viewBox="0 0 900 250" role="img" aria-label="New design: the scheduler on the VM checks each phone every minute and sends one keepAlive message 210 minutes after the last one, only while the phone is in use.">
+      <rect class="box-good" x="20" y="60" width="250" height="130" rx="10"/><text x="145" y="90" text-anchor="middle" font-weight="600">Scheduler on the VM</text><text class="small" x="145" y="114" text-anchor="middle">already runs every minute</text><text class="small" x="145" y="134" text-anchor="middle">1. idle stop (unchanged)</text><text class="small" x="145" y="154" text-anchor="middle">2. keep-awake check (new)</text><text class="small" x="145" y="174" text-anchor="middle">lib/phone/keep-awake.ts</text>
+      <rect class="box" x="360" y="72" width="190" height="104" rx="10"/><text x="455" y="100" text-anchor="middle" font-weight="600">Is it due?</text><text class="small" x="455" y="122" text-anchor="middle">in use (inside idle time,</text><text class="small" x="455" y="140" text-anchor="middle">or kept) AND 210 min</text><text class="small" x="455" y="158" text-anchor="middle">since the last keepAlive</text>
+      <rect class="box" x="620" y="92" width="120" height="64" rx="10"/><text x="680" y="120" text-anchor="middle" font-weight="600">Codespace</text><text class="small" x="680" y="140" text-anchor="middle">GitHub agent</text>
+      <rect class="box-good" x="780" y="92" width="100" height="64" rx="10"/><text x="830" y="120" text-anchor="middle" font-weight="600">GitHub</text><text class="small" x="830" y="140" text-anchor="middle">timer reset</text>
+      <path class="arrow" d="M270 124 H356"/>
+      <path class="arrow-good" d="M550 124 H616"/><text class="small" x="583" y="112" text-anchor="middle">yes</text>
+      <text class="small" x="583" y="150" text-anchor="middle">keepAlive</text>
+      <path class="arrow-good" d="M740 124 H776"/><text x="758" y="80" text-anchor="middle" font-size="20" fill="#1b7f3b">✓</text>
+      <text class="small" x="450" y="225" text-anchor="middle">One gRPC message with the owner's token. No SSH server, no key pair, no login, no shell. Works for every viewer: direct, relay and agents.</text>
+    </svg>
+  </div>
+
+  <div class="grid three" style="margin-top:16px">
+    <div class="card"><h3>Safe</h3><p>Each call uses only the owner's token, so it reaches only that owner's codespace. The message cannot run commands. No token or error text goes into a log.</p></div>
+    <div class="card"><h3>Only when needed</h3><p>A phone past its own idle time gets no ping. Emuly's idle stop ends it. A session shorter than about 3.5 hours gets no ping at all.</p></div>
+    <div class="card"><h3>Never on Vercel</h3><p>Only the VM scheduler runs it. <code>/api/cron</code> does not. The relay has no timer any more.</p></div>
+  </div>
+
+  <h2>One phone, 5 hours of steady use</h2>
+  <div class="card">
+    <svg viewBox="0 0 900 170" role="img" aria-label="Timeline of 300 minutes. Old design: a ping every minute, about 240 pings, and GitHub still stops the phone at 240 minutes. New design: one keepAlive at 210 minutes and the phone keeps running.">
+      <text x="20" y="40" font-weight="600">Old</text>
+      <g id="oldticks"></g>
+      <line x1="120" y1="20" x2="120" y2="60" class="bar-off" stroke="var(--line)"/>
+      <text x="20" y="110" font-weight="600">New</text>
+      <rect class="bar-good" x="120" y="96" width="560" height="10" rx="5" opacity=".25"/>
+      <rect class="bar-good" x="680" y="84" width="4" height="34" rx="2"/><text class="small" x="682" y="78" text-anchor="middle">keepAlive at 210</text>
+      <rect class="bar-good" x="684" y="96" width="176" height="10" rx="5" opacity=".25"/>
+      <rect class="bar-bad" x="760" y="22" width="4" height="40" rx="2"/><text class="small" x="762" y="16" text-anchor="middle">GitHub stops at 240</text>
+      <text class="small" x="120" y="150">0 min</text><text class="small" x="440" y="150" text-anchor="middle">150</text><text class="small" x="860" y="150" text-anchor="end">300 min</text>
+    </svg>
+    <p class="muted">Old: about 240 pings, and the phone still stops at 240 min, because GitHub ignores the echo. New: one message, and the phone keeps running.</p>
+  </div>
+
+  <h2>Live proof</h2>
+  <p>Each test used codespaces that GitHub stops after <strong>5 min</strong>, for a fast answer. The rule is the same at 240 min.</p>
+  <table>
+    <thead><tr><th>Test</th><th>Codespace</th><th>What it got every 2 min</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td rowspan="2">1</td><td>A</td><td>Emuly's old ping: SSH <code>echo</code> (succeeded, code 0)</td><td class="no">Stopped at 5.0 min</td></tr>
+      <tr><td>B</td><td>Nothing</td><td>Stopped at 5.0 min</td></tr>
+      <tr><td rowspan="3">2</td><td>C</td><td><code>gh codespace ssh</code></td><td class="ok">Still running at 9 min</td></tr>
+      <tr><td>D</td><td>Old ping with 60 s of output</td><td class="no">Stopped at 4.8 min</td></tr>
+      <tr><td>E</td><td>Nothing</td><td>Stopped at 5.0 min</td></tr>
+      <tr><td rowspan="2">3</td><td>F</td><td>New <code>keepAlive</code> for 12 min, then nothing</td><td class="ok">Ran 12 min, stopped 5.2 min after the last one</td></tr>
+      <tr><td>G</td><td>Nothing</td><td>Stopped at 5.0 min</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Cost</h2>
+  <div class="grid three">
+    <div class="card"><div class="stat">2,010 → 0</div><p class="muted">keep-awake runs on Vercel each week (25 Nov to 2 Dec), before and after</p></div>
+    <div class="card"><div class="stat">~4.5 s → ~2.3 s</div><p class="muted">wall time of one ping: SSH echo against keepAlive (live measure)</p></div>
+    <div class="card"><div class="stat">~100 ms → ~50 ms</div><p class="muted">CPU of one ping on a warm process (live measure, laptop)</p></div>
+  </div>
+
+  <h2>Files</h2>
+  <table>
+    <thead><tr><th>File</th><th>Change</th></tr></thead>
+    <tbody>
+      <tr><td><code>lib/phone/keep-awake.ts</code></td><td>New. <code>awakeDue()</code> is a pure rule with no I/O. <code>createKeepAwake()</code> reads phones, sends at most 4 pings at once, retries a failure after 2 min.</td></tr>
+      <tr><td><code>lib/github/codespace-tunnel.ts</code></td><td>New <code>codespaceKeepAlive()</code>. The relay and gRPC setup moved into one shared helper, used by it and by <code>codespaceExec()</code>.</td></tr>
+      <tr><td><code>lib/phone/scheduler-parts.ts</code></td><td>The minute loop calls keep-awake after the idle stop.</td></tr>
+      <tr><td><code>lib/shared/idle.ts</code></td><td><code>awakeEveryMs()</code>: 240 → 210 min, 30 → 15, 15 → 7, 5 → 2.</td></tr>
+      <tr><td><code>lib/phone/phone-link.ts</code>, <code>phone-runner.ts</code>, <code>phone-stream-proxy.mjs</code></td><td>Relay keep-awake timer removed.</td></tr>
+    </tbody>
+  </table>
+
+  <footer>Measured 2 Dec 2026 on throwaway codespaces in the blacknut1803 and ditipriya02 accounts. The gh behavior is from cli/cli <code>internal/codespaces/rpc/invoker.go</code>.</footer>
+</main>
+<script>
+  // Old design: one red tick per minute until GitHub stops the phone at 240 min.
+  const g = document.getElementById("oldticks");
+  for (let m = 1; m <= 240; m += 1) {
+    const r = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    r.setAttribute("x", String(120 + m * (740 / 300))); r.setAttribute("y", "30");
+    r.setAttribute("width", "1.4"); r.setAttribute("height", "22"); r.setAttribute("class", "bar-bad"); r.setAttribute("opacity", ".7");
+    g.appendChild(r);
+  }
+</script>
+</body>
+</html>

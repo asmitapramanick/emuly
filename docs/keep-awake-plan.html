@@ -1,0 +1,273 @@
+<title>Keep-awake plan</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: an implementation plan for one engineer
+   IDEA a control-room run sheet: readouts first, then numbered work orders
+   PICTURE two timelines of the same 4-hour session: 240 pings today, 1 ping after
+   COLOUR steel panel, black ink, white, alarm red for Vercel CPU, green for "no CPU"
+   TYPE Inter Tight 600 + Inter, mono for code
+   LAYOUT title and readouts across the top, timeline full width beneath; phone stacks */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#16191c);--panel:light-dark(#d5dbe0,#22272c);--soft:light-dark(#eef1f3,#1d2125);--ink:light-dark(#0b0d0f,#eef1f3);--mute:light-dark(#4a535b,#a3adb5);--red:#e8251a;--green:light-dark(#1d7a46,#4cc483);--rule:light-dark(#b9c2c9,#3a4148)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip;margin:0}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+.top{background:var(--panel)}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;letter-spacing:-.02em;line-height:1.1;margin:0}
+h1{font-size:clamp(30px,4.4vw,48px);max-width:22ch}
+h2{font-size:clamp(22px,2.6vw,30px);margin-bottom:14px}
+h3{font-size:19px;margin-bottom:6px}
+p{margin:0 0 12px;max-width:70ch}
+.lede{font-size:17px;margin-top:14px;max-width:64ch}
+.reads{display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));gap:2px;margin-top:26px;background:var(--rule);border:2px solid var(--ink)}
+.read{background:var(--bg);padding:14px 16px}
+.read b{display:block;font:700 clamp(26px,3vw,36px)/1 "Inter Tight",sans-serif;white-space:nowrap}
+.read span{font-size:14px;color:var(--mute)}
+.read.hot b{color:var(--red)}
+.read.ok b{color:var(--green)}
+.tl{margin-top:8px}
+.lane{display:grid;grid-template-columns:150px minmax(0,1fr);gap:14px;align-items:center;padding:14px 0;border-top:1px solid var(--rule)}
+.lane .who{font-weight:600;font-size:15px}
+.lane .who small{display:block;font-weight:400;color:var(--mute);font-size:13px}
+.track{position:relative;height:44px;background:var(--soft);border-radius:3px}
+.tick{position:absolute;top:6px;bottom:6px;width:2px;background:var(--red)}
+.ping{position:absolute;top:2px;bottom:2px;width:6px;margin-left:-3px;background:var(--red);border-radius:2px}
+.idle{position:absolute;top:0;bottom:0;border-right:2px dashed var(--ink)}
+.idle span{position:absolute;right:6px;top:50%;transform:translateY(-50%);font-size:13px;white-space:nowrap;background:var(--soft);padding:0 4px}
+.axis{display:flex;justify-content:space-between;margin-left:164px;font-size:13px;color:var(--mute)}
+@media(max-width:600px){.lane{grid-template-columns:1fr;gap:6px}.axis{margin-left:0}}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:22px}
+.card{background:var(--soft);border:1px solid var(--rule);border-radius:4px;padding:18px}
+.card.warn{border-left:4px solid var(--red)}
+.card.good{border-left:4px solid var(--green)}
+.steps{counter-reset:s;list-style:none;padding:0;margin:0}
+.steps>li{counter-increment:s;display:grid;grid-template-columns:52px minmax(0,1fr);gap:14px;padding:22px 0;border-top:2px solid var(--ink)}
+.steps>li::before{content:counter(s);font:700 34px/1 "Inter Tight",sans-serif;color:var(--red)}
+.steps>li.zero::before{content:"0"}
+.file{font:13px/1.4 "JetBrains Mono",monospace;color:var(--mute);margin-bottom:8px;overflow-wrap:anywhere}
+pre{background:var(--soft);border:1px solid var(--rule);border-radius:4px;padding:12px 14px;font:13px/1.5 "JetBrains Mono",monospace;overflow-x:auto;margin:10px 0}
+code{font-family:"JetBrains Mono",monospace;font-size:.88em;overflow-wrap:anywhere}
+ul{margin:0 0 12px;padding-left:20px}
+li{margin:3px 0}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600;border-bottom:2px solid var(--ink)}
+.y{color:var(--green);font-weight:600}
+.n{color:var(--red);font-weight:600}
+.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+.box{border:2px solid var(--ink);border-radius:4px;padding:6px 10px;font-size:14px;background:var(--bg)}
+.box.r{border-color:var(--red)}
+.arr{color:var(--mute)}
+.note{font-size:14px;color:var(--mute)}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0}.stack td::before{content:attr(data-l);font-weight:600}.steps>li{grid-template-columns:34px minmax(0,1fr)}}
+</style>
+
+<section class="band top">
+ <div class="wrap">
+  <h1>Ping the codespace once before GitHub's timer ends, not every minute</h1>
+  <p class="lede">GitHub stops a new codespace after 240 idle minutes. Emuly pings it every 60 seconds. In the last 7 days, no relay session lasted longer than 14 minutes, so 2,010 SSH logins did no useful work.</p>
+  <div class="reads">
+   <div class="read hot"><b>2,010</b><span>keep-awake pings in 7 days</span></div>
+   <div class="read"><b>970</b><span>relay sessions that started a timer</span></div>
+   <div class="read"><b>14 min</b><span>longest relay session seen</span></div>
+   <div class="read"><b>240 min</b><span>GitHub idle timeout (new phones)</span></div>
+   <div class="read ok"><b>≈ 0</b><span>pings in 7 days after the change</span></div>
+  </div>
+ </div>
+</section>
+
+<section class="band">
+ <div class="wrap">
+  <h2>One 4-hour session, today and after</h2>
+  <p>Each red mark is one ping. Each ping is one GitHub API call, one Dev Tunnels connection, one gRPC call and one SSH login on the Vercel server.</p>
+  <div class="tl" id="tl"></div>
+  <div class="axis"><span>0 min</span><span>60</span><span>120</span><span>180</span><span>240 min</span></div>
+  <p class="note" style="margin-top:12px">Most real sessions end in under 15 minutes. With the new rule, those sessions get zero pings.</p>
+ </div>
+</section>
+
+<section class="band" style="background:var(--soft)">
+ <div class="wrap">
+  <h2>What the code does today</h2>
+  <div class="grid2">
+   <div class="card">
+    <h3>Two idle timers</h3>
+    <p><b>Emuly idle stop</b> (<code>lib/phone/idle-stop.ts</code>): the user picks 15 min to 4 h (<code>idle_timeout_min</code>). It counts taps, typing and agent calls. The scheduler runs it.</p>
+    <p><b>GitHub idle stop</b>: Emuly sends <code>PROVIDER_IDLE_MIN</code> = 240 (<code>lib/shared/idle.ts</code>) when it creates a codespace. GitHub counts only editor, terminal and SSH input. Older phones have <code>provider_idle_min = NULL</code>, and GitHub got their <code>idle_timeout_min</code>.</p>
+   </div>
+   <div class="card">
+    <h3>Where the ping runs</h3>
+    <div class="flow"><span class="box">Browser</span><span class="arr">→</span><span class="box r">Vercel <code>/stream</code> relay</span><span class="arr">→</span><span class="box r">pulse() every 60 s</span><span class="arr">→</span><span class="box">codespace <code>echo</code></span></div>
+    <p>The timer starts in <code>links.stream()</code> (<code>lib/phone/phone-link.ts:308</code>). Only the relay route calls it (<code>runnerStream</code>, <code>lib/phone/phone-runner.ts:120</code>).</p>
+    <p>The direct path (about 85% of views) never starts a timer. Direct viewers already work with no keep-awake.</p>
+   </div>
+   <div class="card">
+    <h3>The pulse, step by step</h3>
+    <ul>
+     <li>First ping at once when the stream opens, then <code>setInterval(…, 60_000)</code>.</li>
+     <li>Skip if no viewers, or if <code>activity.recent()</code> says the user was idle past <code>idle_timeout_min</code>.</li>
+     <li>Run <code>codespaceExec("echo emuly-awake")</code> with a 90 s timeout.</li>
+     <li>Raise <code>coverage_gap</code> after 120 s with no success.</li>
+     <li>Stop the timer when the last viewer leaves.</li>
+    </ul>
+   </div>
+   <div class="card good">
+    <h3>The ping does work</h3>
+    <p>GitHub resets the idle timer on terminal input or output. The keep-awake command is <code>echo emuly-awake</code> with a pty, on the same SSH path as <code>gh codespace ssh</code>. That line is terminal output. The phone video is a forwarded port, and that does not count.</p>
+    <p>On 2 Dec 2026 the echo succeeded on <code>phone-nimble-marlin</code> (blacknut1803). <code>last_used_at</code> stayed at the start time, 13:06:36. That field is the last start or connect time. It stays still while a working terminal line keeps the codespace up. Do not remove keep-awake because it did not move.</p>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="band">
+ <div class="wrap">
+  <h2>Implementation steps</h2>
+  <ol class="steps">
+   <li class="zero"><div>
+    <h3>Do not judge the ping by last_used_at</h3>
+    <p>On 2 Dec 2026 one echo ran on a running phone. The command succeeded. <code>last_used_at</code> did not change. The first conclusion was that the ping does nothing. That conclusion was wrong.</p>
+    <p><code>last_used_at</code> updates when GitHub starts the codespace. The idle timer updates on terminal output. A <code>gh codespace ssh</code> line can keep a 5-minute codespace alive past that timeout while <code>last_used_at</code> stays at the start time. Emuly's echo is that same SSH path.</p>
+    <p>To recheck, make a codespace with a 5-minute idle timeout, send the echo, and watch <code>state</code>. Still Available after 5 minutes means the ping worked. <code>last_used_at</code> will not answer this. Then do steps 1 to 6. Those steps only make the ping rare. They do not add the feature.</p>
+   </div></li>
+   <li><div>
+    <h3>Add one function for the ping interval</h3>
+    <div class="file">lib/shared/idle.ts</div>
+    <pre>/** Ping this long after the last success: GitHub's timeout less a margin. */
+export const AWAKE_MARGIN_MIN = 30;
+export const AWAKE_RETRY_MS = 2 * 60_000;
+export function awakeEveryMs(providerIdleMin: number) {
+  const minutes = Math.max(IDLE_MIN, providerIdleMin - AWAKE_MARGIN_MIN, Math.floor(providerIdleMin / 2));
+  return minutes * 60_000;
+}</pre>
+    <p>For 240 the result is 210 min. For an older phone with 30 min, it is 15 min. For 15 min, it is 7 min. For 5 min, it is 5 min.</p>
+   </div></li>
+   <li><div>
+    <h3>Give the link the GitHub timeout of each phone</h3>
+    <div class="file">lib/phone/last-activity.ts · lib/phone/phone-link.ts</div>
+    <p><code>activity.recent()</code> already reads the phone row. Add a second method on the same object, so there is no new dependency:</p>
+    <pre>async providerIdleMin(phone) {
+  const row = (await database.execute({ sql: "SELECT provider_idle_min, idle_timeout_min FROM phones WHERE user_id = ? AND id = ?",
+    args: [phone.userId, phone.id] })).rows[0];
+  return Number(row?.provider_idle_min ?? row?.idle_timeout_min ?? IDLE_MIN);
+}</pre>
+    <p>Add <code>providerIdleMin?(phone): Promise&lt;number&gt;</code> to the <code>activity</code> type in <code>createEmulyLinks</code>. When it is missing or fails, use <code>IDLE_MIN</code> (5 min), which is the safe value.</p>
+   </div></li>
+   <li><div>
+    <h3>Change the timer from setInterval to one setTimeout</h3>
+    <div class="file">lib/phone/phone-link.ts:308–360</div>
+    <ul>
+     <li>Delete the immediate <code>void pulse()</code>. Opening the stream is not a reason to ping, because the codespace just started or was just used.</li>
+     <li>Replace <code>entry.awake = setInterval(…)</code> with a <code>schedule(ms)</code> helper that sets one <code>setTimeout</code> and calls <code>unref()</code>.</li>
+     <li>First delay: <code>awakeEveryMs(await providerIdleMin)</code>.</li>
+     <li>After a success: schedule the full interval again.</li>
+     <li>After a failure or an <code>already_pending</code> skip: schedule <code>AWAKE_RETRY_MS</code>.</li>
+     <li>After a <code>no_activity</code> skip: schedule the full interval. Emuly's own idle stop handles that phone.</li>
+     <li>Coverage gap: raise it when <code>now − lastSuccess &gt; interval + 2 min</code>, not after a fixed 120 s.</li>
+     <li>Use <code>clearTimeout</code> in <code>close()</code> and in <code>releaseStream</code>. <code>clearInterval</code> and <code>clearTimeout</code> share one ID space in Node, so this is only for clarity.</li>
+     <li>Send the real delay in <code>retryDelayMs</code> on <code>awake_timer_start</code> and <code>keep_awake</code>. The contract allows up to 86,400,000 ms.</li>
+    </ul>
+   </div></li>
+   <li><div>
+    <h3>Update the tests</h3>
+    <div class="file">lib/phone/phone-link.test.ts</div>
+    <ul>
+     <li>The test at line 283 ("a failed keep-awake logs a bounded error") expects a ping within 20 ms. Give that test a small interval with an injected <code>providerIdleMin</code> of 0 (or a test-only <code>awakeEveryMs</code> option), then keep its credential checks.</li>
+     <li>New: opening a stream sends no ping at once.</li>
+     <li>New: with a 240 min timeout, the first ping comes at 210 min. Use <code>t.mock.timers</code>.</li>
+     <li>New: a failed ping retries after 2 min, then returns to the full interval after a success.</li>
+     <li>New: the last viewer leaving clears the timeout.</li>
+     <li>New, in <code>idle.test.ts</code>: <code>awakeEveryMs</code> for 5, 15, 30 and 240.</li>
+    </ul>
+   </div></li>
+   <li><div>
+    <h3>Check and ship</h3>
+    <ul>
+     <li>No schema change: <code>provider_idle_min</code> already exists. No migration.</li>
+     <li>No runner change: the ping runs on the server. No <code>RUNNER_VERSION</code> bump.</li>
+     <li>Run <code>pnpm lint</code>, <code>pnpm test</code> and <code>pnpm build</code>, then push to <code>main</code>.</li>
+    </ul>
+   </div></li>
+   <li><div>
+    <h3>Measure after the deploy</h3>
+    <pre>turso db shell emuly "SELECT code, outcome, count(*) FROM diagnostic_steps
+ WHERE code IN ('keep_awake','coverage_gap') AND observed_at &gt; '&lt;deploy time&gt;' GROUP BY 1,2"</pre>
+    <p>Expected: about 0 <code>keep_awake</code> rows a day, instead of about 290. Also check the Vercel Fluid CPU graph after 3 to 7 days.</p>
+   </div></li>
+  </ol>
+ </div>
+</section>
+
+<section class="band" style="background:var(--soft)">
+ <div class="wrap grid2">
+  <div>
+   <h2>What changes, what does not</h2>
+   <div class="scroll"><table class="stack">
+    <thead><tr><th>Area</th><th>Effect</th></tr></thead>
+    <tbody id="fx"></tbody>
+   </table></div>
+  </div>
+  <div>
+   <h2>Risks</h2>
+   <div class="card warn" style="margin-bottom:14px">
+    <h3>A relay session longer than 210 min</h3>
+    <p>It gets one ping at 210 min, 30 min before GitHub's limit. A failed ping retries every 2 min, so there are about 15 tries in that margin.</p>
+   </div>
+   <div class="card warn" style="margin-bottom:14px">
+    <h3>The Vercel function ends first</h3>
+    <p>The ping timer lives inside the relay WebSocket function. If Vercel ends that function before 210 min, the ping never runs. This is also true today, after the function ends. It is a reason for the later move to the scheduler VM.</p>
+   </div>
+   <div class="card good">
+    <h3>Rollback</h3>
+    <p>Set <code>AWAKE_MARGIN_MIN</code> so the interval is 1 min, or revert the one commit. No data changes.</p>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="band">
+ <div class="wrap grid2">
+  <div class="card warn">
+   <h3>Do not remove the ping</h3>
+   <p>A still <code>last_used_at</code> is the false result from 2 Dec 2026. The echo is terminal output, which is what GitHub counts. Removing <code>keepAwake</code> would drop keep-awake for a long session.</p>
+   <p>The cost problem is real. The relay pings every 60 seconds, and a short session does not need that. Steps 1 to 6 keep the ping and make it rare: one line near GitHub's timeout, only while the phone still has recent use.</p>
+  </div>
+  <div class="card">
+   <h3>Later, in its own change</h3>
+   <ul>
+    <li>Direct-path viewers get no keep-awake today. If a direct user ever hits the 240 min stop, move keep-awake to the scheduler VM for all running phones with recent activity.</li>
+    <li>The scheduler VM can keep one SSH connection per codespace. Then a ping costs no new key exchange.</li>
+    <li>Move the fallback video relay to a Cloudflare Worker (the TODO in <code>app/(app)/app/phones/[id]/stream/route.ts</code>).</li>
+   </ul>
+  </div>
+ </div>
+ <p class="wrap note" style="margin-top:20px">Data: production <code>diagnostic_steps</code>, 25 Nov to 2 Dec 2026. Session lengths come from 381 matched <code>awake_timer_start</code>/<code>stop</code> pairs. The CPU cost of one ping is not measured, because the Hobby plan keeps no per-route CPU data.</p>
+</section>
+
+<script>
+{
+const lanes=[
+ {who:"Today",sub:"every 60 s",pings:Array.from({length:240},(_,i)=>i)},
+ {who:"After",sub:"timeout − 30 min",pings:[210]}
+];
+const el=document.getElementById("tl");
+el.innerHTML=lanes.map(l=>`<div class="lane"><div class="who">${l.who}<small>${l.sub} · ${l.pings.length} ping${l.pings.length>1?"s":""}</small></div><div class="track">${
+ l.pings.map(m=>l.pings.length>20?`<i class="tick" style="left:${m/240*100}%"></i>`:`<i class="ping" style="left:${m/240*100}%"></i>`).join("")
+}<div class="idle" style="left:0;width:100%"><span>GitHub stops at 240 min</span></div></div></div>`).join("");
+const fx=[
+ ["Emuly idle stop (15 min to 4 h)","No change. It uses last_activity_at, not pings."],
+ ["Video, taps, audio","No change. The ping never touches the stream."],
+ ["Relay sessions under 210 min","Zero pings (today: 1 every minute)."],
+ ["A 4 h relay session","1 ping (today: 240)."],
+ ["Direct path viewers","No change. They had no ping before."],
+ ["keep_awake rows in diagnostic_steps","About 2,000 a week fall to about 0."],
+ ["coverage_gap alarms","282 false alarms a week fall to about 0."],
+ ["Schema, runner, skill","No change."]
+];
+document.getElementById("fx").innerHTML=fx.map(r=>`<tr><td data-l="Area">${r[0]}</td><td data-l="Effect">${r[1]}</td></tr>`).join("");
+}
+</script>

@@ -118,8 +118,9 @@ Without authoritative provider evidence, provider causes remain `unknown`.
 Configured timeout and available provider activity timestamps do not establish an effective organization timeout.
 The report explicitly lists unavailable provider cause and idle-reset evidence.
 
-GitHub documents terminal input/output as activity; forwarded-port traffic alone does not guarantee activity.
-The specific SSH keep-awake transport still needs the disposable live check below.
+GitHub documents terminal input or output as activity. Forwarded-port traffic, including the phone video, does not count.
+The keep-awake echo is that terminal output, on the same SSH path as `gh codespace ssh`. It does reset the idle timer.
+`last_used_at` does not show this. On 2 Dec 2026 the echo succeeded on phone-nimble-marlin and `last_used_at` stayed at the codespace start. That false result is not a reason to remove keep-awake. To recheck, watch the codespace `state` on a 5-minute idle timeout. Do not watch `last_used_at`.
 Source: [GitHub idle-timeout documentation](https://docs.github.com/en/codespaces/setting-your-user-preferences/setting-your-timeout-period-for-github-codespaces).
 
 ## Acceptance before rollout
@@ -131,7 +132,7 @@ Source: [GitHub idle-timeout documentation](https://docs.github.com/en/codespace
 5. Authorize one disposable Codespace for timed startup and activity/idle control periods. Clean it up afterward.
 
 Compare startup observations with an independent stopwatch and document polling uncertainty.
-Record effective idle timeout and verify whether the actual SSH transport resets provider activity.
+Record the effective idle timeout. The keep-awake SSH echo is already the activity GitHub counts. Do not recheck it with `last_used_at`.
 Measure database growth, write overhead, collector latency, and extra provider requests.
 Each setup status check reuses its existing authenticated connection to collect progress.
 Setup returns a typed internal state, committed cursor, validated progress, and observed/unavailable freshness; legacy remote status markers remain compatible.

@@ -109,7 +109,8 @@ export function decideRunChanges({ previous, codespace, state, source, open, now
   const active = ACTIVE_GITHUB_STATES.includes(codespace.state);
   const cores = codespace.machine?.cpus ?? previous.cores ?? (previous.machine === "basicLinux32gb" ? 2 : 4);
   if (open && (state === "stopped" || state === "deleted" || (active && open.cores !== cores))) {
-    // last_used_at is activity, not a stop timestamp. Add the idle window that GitHub got.
+    // last_used_at is the start or connect time, not a stop timestamp and not the idle clock.
+    // A keep-awake call does not move it. Add the idle window that GitHub got.
     const idleEnd = Date.parse(codespace.last_used_at ?? "") + (previous.provider_idle_min ?? previous.idle_timeout_min) * 60_000;
     const end = state === "stopped" && source === "reconciled" && previous.state !== "stopping" && Number.isFinite(idleEnd)
       ? Math.max(Date.parse(open.started_at), Math.min(now, idleEnd)) : now;

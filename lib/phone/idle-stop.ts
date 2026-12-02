@@ -20,16 +20,23 @@ export function idleStopAt(phone: IdleColumns): string | null {
 type IdlePhone = { userId: number; id: string; codespaceName: string };
 
 /**
- * Stops each running phone that had no human or agent action for its idle time.
- * This is the only timer that enforces the user's idle_timeout_min: GitHub's own timer gets
- * PROVIDER_IDLE_MIN (240 min) and is only a safety net, because it does not count API calls.
+ * Stops each running phone that nobody has used for its own idle_timeout_min.
+ * The scheduler on the VM runs this once a minute (scripts/scheduler.ts). /api/cron runs the same check.
+ * The user picks that time. Settings offers 15, 30, 60, 120 and 240 minutes, and any whole number from
+ * 5 to 240 is accepted (lib/shared/idle.ts).
  *
- * The idle clock starts at phones.last_activity_at (browser input and agent calls). Before the
- * first action it starts at Android's start, then at the codespace start.
- * For a ready phone, Android's own last input (scrcpy clicks) must also be old.
- * If a ready phone's Android cannot be read, the phone gets ANDROID_UNKNOWN_GRACE_MS more, so a short
- * runner fault does not stop a phone that someone uses through scrcpy.
- * A phone that is still booting is left to the boot code.
+ * This is the only timer that enforces that choice. On a new phone GitHub's own timer is
+ * PROVIDER_IDLE_MIN (240 min), and it is only a backup: watching the phone is a forwarded port, so
+ * GitHub does not count it.
+ *
+ * The clock is phones.last_activity_at. Taps, keys and agent calls move it. Opening the phone page
+ * moves it once on the relay path only (lib/phone/phone-link.ts); the direct path does not.
+ * Leaving the picture open, with no input, does not.
+ * Before the first action the clock starts at Android's start, then at the codespace start.
+ * For a ready phone, Android's own last touch must also be old. That sees scrcpy clicks, which never
+ * pass through Emuly. If Android cannot be read, the phone gets ANDROID_UNKNOWN_GRACE_MS more, so a
+ * short runner fault does not stop a phone someone is using through scrcpy.
+ * A phone that is still booting is left to the boot code. A kept phone is left alone.
  * IDLE_WARNING_MS before the stop, the phone gets one phone.idle_warning event for each idle period.
  */
 export async function stopIdlePhones({ database, androidIdleMs, stop, clock = Date.now, emit = (event, queries = database) => emitEvent(event, queries) }: {

@@ -5,6 +5,8 @@ import { webhookOutbox } from "../webhooks/webhook-control.ts";
 import { createDiagnostics } from "../diagnostics/diagnostics.ts";
 import { purgeDeletedPhones } from "../data/purge-deleted-phones.ts";
 import { stopIdlePhones } from "./idle-stop.ts";
+import { createKeepAwake } from "./keep-awake.ts";
+import { codespaceKeepAlive } from "../github/codespace-tunnel.ts";
 import { runnerAndroidIdleMs } from "./phone-runner.ts";
 import { createSyncGate } from "./sync-gate.ts";
 import type { SchedulerParts } from "./scheduler.ts";
@@ -25,6 +27,9 @@ export function schedulerParts(): SchedulerParts {
     autoStop: (userId, id) => control().autoStop(userId, id),
     autoKeep: (userId, id) => control().autoKeep(userId, id) });
   const deliver = webhookOutbox();
+  // Each call uses only the owner's token, so it reaches only that owner's codespace. No ssh, no shell.
+  const keepAwake = createKeepAwake({ database,
+    ping: async phone => codespaceKeepAlive({ token: await getAccessToken(phone.userId), codespaceName: phone.codespaceName, timeoutMs: 30_000 }) });
   const setup = createPhoneSetup({ token: userId => getAccessToken(userId) });
   let scripts: string | undefined;
   // In-place runner update: a running phone gets a new runner after a deploy, without a phone stop.
@@ -49,6 +54,8 @@ export function schedulerParts(): SchedulerParts {
       await purgeDeletedPhones(database);
       await stopIdlePhones({ database, stop: (userId, id) => control().idleStop(userId, id),
         androidIdleMs: phone => runnerAndroidIdleMs(phone.userId, phone.id, phone.codespaceName) });
+      // After the idle stop, so a phone stopped this minute gets no ping.
+      await keepAwake();
     },
   };
 }

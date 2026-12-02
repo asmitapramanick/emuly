@@ -2,7 +2,7 @@
 
 type Lease = { url: string; headers: Record<string, string>; signal: AbortSignal; release: () => void; failed?: () => void;
   acceptedInput?: () => void; route?: "forwarded" | "tunnel"; drop?: () => void;
-  viewers?: number; lastAwakeSuccess?: number };
+  viewers?: number };
 type Ticket = { userId: number; phoneId: string; origin: string; cookie: string; expires: number; open: () => Promise<Lease> };
 const g = globalThis as unknown as { __phoneTickets?: Map<string, Ticket> };
 const tickets = () => g.__phoneTickets ??= new Map();

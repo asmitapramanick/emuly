@@ -23,8 +23,7 @@ export function relayCookie(response: Response): string | undefined {
   }
   return undefined;
 }
-type Entry = { connection: Promise<Connection>; abort: AbortController; active: number; viewers: number; timer?: NodeJS.Timeout; awake?: NodeJS.Timeout;
-  lastAwakeSuccess?: number };
+type Entry = { connection: Promise<Connection>; abort: AbortController; active: number; viewers: number; timer?: NodeJS.Timeout };
 class RunnerResponseError extends Error {}
 
 /** key=value only. Never log headers, tokens, ticket values, cookies, or URLs with query strings. */
@@ -54,12 +53,11 @@ export type RecordingAction = "start" | "stop" | "status" | "file" | "discard" |
 export type ProxyRequest = { method: string; headers: Headers; body?: ReadableStream<Uint8Array> | null; signal?: AbortSignal };
 
 /** One connection per owned phone. Only a read-only probe may fall back; never replay a mutation. */
-export function createEmulyLinks({ token, tunnel, keepAwake, activity, observations, fetch: request = fetch, idleMs = 120_000, runnerKey = () => undefined }: {
+export function createEmulyLinks({ token, tunnel, activity, observations, fetch: request = fetch, idleMs = 120_000, runnerKey = () => undefined }: {
   token: (userId: number) => Promise<string>;
   /** The runner key for a codespace, sent as `x-phone-secret` (phone/runner/runner-key.mjs). Undefined sends none. */
   runnerKey?: (codespaceName: string) => string | undefined;
   tunnel: (token: string, name: string, signal: AbortSignal) => Promise<Bridge>;
-  keepAwake?: (token: string, name: string) => Promise<unknown>;
   /** Records human and agent actions, and says whether the phone had one within its idle time. */
   activity?: { mark(phone: Owner): void; recent(phone: Owner): Promise<boolean> };
   fetch?: typeof fetch;
@@ -76,8 +74,6 @@ export function createEmulyLinks({ token, tunnel, keepAwake, activity, observati
     if (!entry) return;
     entries.delete(key(phone));
     clearTimeout(entry.timer);
-    clearInterval(entry.awake);
-    if (entry.awake) observations?.mark(phone, "awake_timer_stop", { count: entry.viewers, errorCode: "observer_shutdown" });
     entry.abort.abort(reason);
     void entry.connection.then(connection => connection.close(), () => {});
   };
@@ -102,6 +98,7 @@ export function createEmulyLinks({ token, tunnel, keepAwake, activity, observati
     } catch { signal.throwIfAborted(); }
     return { ...await tunnel(secret, phone.codespaceName, signal), forwarded: false };
   }
+
   function acquire(phone: Owner) {
     assertCodespaceName(phone.codespaceName);
     let entry = entries.get(key(phone));
@@ -302,77 +299,22 @@ export function createEmulyLinks({ token, tunnel, keepAwake, activity, observati
         if (connection.forwarded) headers["X-Github-Token"] = await token(phone.userId);
         entry.abort.signal.throwIfAborted();
         entry.viewers++;
-        // Opening the phone page is an action. Watching it with no input after that is not.
+        // Opening the phone page moves last_activity_at once. Watching with no tap or key does not.
+        // idle-stop.ts reads that time, so an open picture alone does not keep the phone running.
         activity?.mark(phone);
         observations?.mark(phone, "stream_attach", { count: entry.viewers });
-        if (keepAwake && !entry.awake) {
-          let pending = false;
-          const coverageStarted = Date.now();
-          let lastSuccess = 0, gap = false, expected = coverageStarted, consecutiveFailures = 0;
-          observations?.mark(phone, "awake_timer_start", { count: entry.viewers, retryDelayMs: 60000 });
-          const pulse = async () => {
-            const scheduledAt = new Date(expected).toISOString(); expected += 60000;
-            if (Date.now() - (lastSuccess || coverageStarted) >= 120000 && !gap) {
-              gap = true;
-              observations?.mark(phone, "coverage_gap", { outcome: "unknown", errorCode: "coverage_missing" });
-            }
-            if (pending || entry.abort.signal.aborted || !entry.viewers) {
-              observations?.mark(phone, "keep_awake", { outcome: "skipped", scheduledAt, count: entry.viewers,
-                errorCode: pending ? "already_pending" : entry.abort.signal.aborted ? "connection_aborted" : "no_viewers" });
-              return;
-            }
-            pending = true;
-            let secret = "";
-            // An open tab with no input must not keep the phone awake past its idle time.
-            if (activity && !(await activity.recent(phone).catch(() => true))) {
-              observations?.mark(phone, "keep_awake", { outcome: "skipped", scheduledAt, count: entry.viewers, errorCode: "no_activity" });
-              pending = false;
-              return;
-            }
-            try {
-              const work = () => measure("keep_awake", async () => {
-                secret = await measure("credential_lookup", () => token(phone.userId));
-                if (entry.abort.signal.aborted || !entry.viewers) {
-                  observations?.mark(phone, "keep_awake", { outcome: "skipped", errorCode: "connection_aborted" });
-                  return;
-                }
-                const result = await keepAwake(secret, phone.codespaceName);
-                if (result && typeof result === "object" && "code" in result && result.code !== 0) throw new Error("Keep-awake command failed");
-                lastSuccess = Date.now();
-                entry.lastAwakeSuccess = lastSuccess;
-                consecutiveFailures = 0;
-                if (gap) { gap = false; observations?.mark(phone, "coverage_recovered"); }
-              }, { scheduledAt, count: entry.viewers, retryDelayMs: 60000, consecutiveFailures,
-                ...(lastSuccess ? { sinceSuccessMs: Math.min(86400000, Date.now() - lastSuccess) } : {}) });
-              await (observations ? observations.scope(phone, work) : work());
-            } catch (error) {
-              consecutiveFailures++;
-              // A failed keep-awake must not interrupt the video. Log only the redacted error, never the token.
-              streamLog("keep_awake_failed", { phone: phone.id, viewers: entry.viewers,
-                awake_ms: lastSuccess ? Date.now() - lastSuccess : "none", error: safeErrorText(error, secret) });
-            }
-            finally { pending = false; }
-          };
-          entry.awake = setInterval(() => { void pulse(); }, 60_000);
-          entry.awake.unref();
-          void pulse();
-        }
         let released = false;
         const releaseStream = () => {
           if (released) return;
           released = true;
           observations?.mark(phone, "stream_detach", { count: Math.max(0, entry.viewers - 1) });
-          if (--entry.viewers === 0) {
-            clearInterval(entry.awake); entry.awake = undefined;
-            observations?.mark(phone, "awake_timer_stop", { count: 0, errorCode: "no_viewers" });
-          }
+          entry.viewers--;
           release();
         };
         return { url: connection.url.replace(/^http/, "ws") + "/stream", headers, signal: entry.abort.signal, release: releaseStream,
           // The proxy needs to report which transport carried the stream and drop this bridge when GitHub stops the phone.
           route: connection.forwarded ? "forwarded" as const : "tunnel" as const,
           get viewers() { return entry.viewers; },
-          get lastAwakeSuccess() { return entry.lastAwakeSuccess; },
           drop() { if (entries.get(key(phone)) === entry) close(phone, "stream_dropped"); },
           acceptedInput() { observations?.input(phone); activity?.mark(phone); },
           failed() { if (connection.forwarded && entries.get(key(phone)) === entry) { close(phone, "stream_failed"); streamFallback.add(key(phone)); } } };

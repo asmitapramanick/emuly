@@ -1,0 +1,170 @@
+<title>Emuly Vercel CPU</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: an engineering explainer for one developer
+   IDEA a swimlane map of four machines, with the hot path glowing
+   PICTURE "today" lanes with a token looping every minute, then the "proposed" lanes
+   COLOUR white, ink, burn red for Vercel CPU, signal green for free or fixed cost
+   TYPE Space Grotesk + Inter
+   LAYOUT title and key figures on top, lanes full width, then steps, then the plan */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b0d10);--ink:light-dark(#0b0b10,#eceef2);--mute:light-dark(#5b5f6a,#9aa0ab);--line:light-dark(#e3e5ea,#252a31);--card:light-dark(#f6f7f9,#14181d);--burn:light-dark(#d8432f,#ff6b55);--burnbg:light-dark(#fdebe8,#3a1712);--ok:light-dark(#00875a,#2fd39a);--okbg:light-dark(#e6f7ef,#0f2a20);--wait:light-dark(#eef0f3,#1c2128)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;margin:0;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;letter-spacing:-.02em;line-height:1.1;margin:0}
+h1{font-size:clamp(30px,4.6vw,48px);max-width:18ch}
+h2{font-size:clamp(22px,2.6vw,30px);margin-bottom:12px}
+h3{font-size:18px;margin-bottom:6px}
+p{margin:0 0 12px;max-width:68ch}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1180px;margin:0 auto}
+.lead{font-size:18px;color:var(--mute);margin-top:14px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));gap:12px;margin-top:28px}
+.fig1{border-top:2px solid var(--ink);padding-top:10px}
+.fig1 b{display:block;font:600 clamp(26px,3.4vw,38px)/1.1 "Space Grotesk",sans-serif;white-space:nowrap}
+.fig1.hot b{color:var(--burn)}
+.fig1 span{font-size:14px;color:var(--mute)}
+.scroll{overflow-x:auto;margin-top:18px}
+.lanes{display:grid;grid-template-columns:repeat(4,minmax(140px,1fr));gap:10px;min-width:620px;position:relative}
+.lh{font:600 15px "Space Grotesk",sans-serif;padding:10px 12px;border-radius:8px;background:var(--ink);color:var(--bg)}
+.lh small{display:block;font:400 13px Inter,sans-serif;opacity:.75}
+.c{border-radius:8px;padding:10px 12px;font-size:14px;background:var(--wait);border:1px solid var(--line)}
+.c b{display:block;font-size:15px}
+.c.burn{background:var(--burnbg);border-color:var(--burn)}
+.c.burn b{color:var(--burn)}
+.c.ok{background:var(--okbg);border-color:var(--ok)}
+.c.ok b{color:var(--ok)}
+.c.ghost{background:none;border:1px dashed var(--line);color:var(--mute)}
+.span{grid-column:1/-1}
+.row-label{grid-column:1/-1;font-size:13px;color:var(--mute);margin-top:8px;border-top:1px solid var(--line);padding-top:8px}
+.loop{grid-column:2/5;position:relative;height:6px;border-radius:3px;background:var(--line);margin:4px 0}
+.loop i{position:absolute;top:-4px;width:14px;height:14px;border-radius:50%;background:var(--burn);left:0}
+@media(prefers-reduced-motion:no-preference){.loop i{animation:go 3s linear infinite}}
+@keyframes go{from{transform:translateX(0)}to{transform:translateX(calc(var(--w,400px) - 14px))}}
+.legend{display:flex;flex-wrap:wrap;gap:16px;font-size:14px;color:var(--mute);margin-top:14px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.alt{background:var(--card)}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(15em,1fr));gap:14px;margin-top:16px}
+.step{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:14px}
+.step .n{font:600 13px Inter;color:var(--burn)}
+.step.cheap .n{color:var(--mute)}
+.bars{margin-top:16px;display:grid;gap:10px}
+.bar{display:grid;grid-template-columns:minmax(9em,14em) 1fr auto;gap:12px;align-items:center;font-size:14px}
+.bar .t{height:22px;border-radius:4px;background:var(--burn)}
+.bar.good .t{background:var(--ok)}
+.bar .v{white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:600}
+table{border-collapse:collapse;width:100%;margin-top:14px;font-size:15px}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:500}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:99px;white-space:nowrap}
+.tag.big{background:var(--burnbg);color:var(--burn)}
+.tag.mid{background:var(--wait);color:var(--ink)}
+.note{font-size:13px;color:var(--mute);margin-top:10px}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0}.stack td::before{content:attr(data-l);color:var(--mute);font-size:12px}.bar{grid-template-columns:1fr auto}.bar .t{grid-column:1/-1;grid-row:2}}
+</style>
+
+<section class="band"><div class="wrap">
+<h1>Most Vercel CPU goes to one tiny ping, rebuilt every minute</h1>
+<p class="lead">While you watch a phone, the Vercel server opens a full secure connection into the codespace, sends one word, and closes it. Then it does it all again 60 seconds later. The video itself does not touch Vercel for most viewers.</p>
+<div class="figs">
+<div class="fig1"><b>2h 25m</b><span>Vercel CPU, last 30 days (emuly)</span></div>
+<div class="fig1 hot"><b>2,006</b><span>keep-awake pings last week</span></div>
+<div class="fig1 hot"><b>2,226</b><span>full SSH logins from Vercel last week</span></div>
+<div class="fig1"><b>15%</b><span>views where video falls back through Vercel (132 of 859)</span></div>
+</div>
+</div></section>
+
+<section class="band alt"><div class="wrap">
+<h2>Today: what runs where</h2>
+<p>Read each row from left to right. Red boxes burn Vercel CPU. Grey boxes only wait, and waiting is almost free on Fluid compute. Green boxes run outside Vercel.</p>
+<div class="scroll"><div class="lanes" id="today">
+<div class="lh">Browser<small>your laptop</small></div>
+<div class="lh">Vercel server<small>bom1 function</small></div>
+<div class="lh">GitHub<small>API + Dev Tunnels</small></div>
+<div class="lh">Codespace<small>phone + runner</small></div>
+
+<div class="row-label">1. You open the phone page (once)</div>
+<div class="c"><b>Open phone</b>asks for a stream ticket</div>
+<div class="c"><b>Stream ticket</b>one short request</div>
+<div class="c ghost">not used</div>
+<div class="c ghost">not used</div>
+
+<div class="row-label">2. Video plays (most of the time)</div>
+<div class="c ok span"><b>Video goes straight from the codespace to your browser</b>Vercel is not in the path. This costs Vercel nothing.</div>
+
+<div class="row-label">3. Keep-awake ping (every 60 s while a tab watches)</div>
+<div class="c ok"><b>Just shows video</b>sends no ping</div>
+<div class="c burn"><b>Timer + SSH client</b>reads token, does TLS, does 2 SSH key exchanges</div>
+<div class="c"><b>Tunnel relay</b>passes bytes along</div>
+<div class="c ok"><b>Runs echo</b>resets the idle timer</div>
+<div class="loop" id="loop"><i></i></div>
+
+<div class="row-label">4. Fallback video (about 15% of views, for example Jio DNS blocks)</div>
+<div class="c burn span"><b>Every video frame goes browser ← Vercel ← codespace</b>The function handles and re-encrypts each frame, up to 300 s per connection, then reconnects.</div>
+</div></div>
+<div class="legend"><span><i style="background:var(--burn)"></i>Burns Vercel CPU</span><span><i style="background:var(--wait);border:1px solid var(--line)"></i>Light or only waiting</span><span><i style="background:var(--ok)"></i>Outside Vercel</span></div>
+</div></section>
+
+<section class="band"><div class="wrap">
+<h2>Why one ping costs so much</h2>
+<p>To say one word, the server must first build a locked, private line. Building that line is heavy maths. Sending the word is almost free. Today the line is thrown away after each word.</p>
+<div class="steps">
+<div class="step cheap"><div class="n">Step 1 · light</div><h3>Timer fires</h3><p>Checks recent activity and reads your GitHub token from Turso.</p></div>
+<div class="step"><div class="n">Step 2 · heavy</div><h3>GitHub API over TLS</h3><p>Asks GitHub for the codespace tunnel keys. TLS setup uses key-exchange maths.</p></div>
+<div class="step"><div class="n">Step 3 · heavy</div><h3>Dev Tunnels + SSH #1</h3><p>Connects to the tunnel relay. Another TLS setup and an SSH key exchange, partly in JavaScript.</p></div>
+<div class="step"><div class="n">Step 4 · heavy</div><h3>ssh2 login #2</h3><p>Starts sshd with gRPC, then logs in again with a second key exchange.</p></div>
+<div class="step cheap"><div class="n">Step 5 · light</div><h3>echo emuly-awake</h3><p>The only useful work. Then everything closes, and the next minute starts from zero.</p></div>
+</div>
+<h3 style="margin-top:28px">Full SSH builds for 3 hours of watching</h3>
+<div class="bars">
+<div class="bar"><span>Today, every 1 min</span><div class="t" style="width:100%"></div><span class="v">180</span></div>
+<div class="bar good"><span>Proposed, every 25 min</span><div class="t" style="width:4.4%"></div><span class="v">8</span></div>
+</div>
+<p class="note">CPU per ping is not measured yet: the Hobby plan keeps per-route CPU for 30 minutes only. Counts come from the production diagnostic tables, 25 Nov to 2 Dec 2026.</p>
+</div></section>
+
+<section class="band alt"><div class="wrap">
+<h2>Proposed: Vercel only answers short requests</h2>
+<p>Move the repeating and long-running work to places where it costs nothing extra, or ping far less often.</p>
+<div class="scroll"><div class="lanes">
+<div class="lh">Browser<small>your laptop</small></div>
+<div class="lh">Vercel server<small>short API calls</small></div>
+<div class="lh">Scheduler VM<small>already exists</small></div>
+<div class="lh">Codespace<small>phone + runner</small></div>
+
+<div class="row-label">Video (as today)</div>
+<div class="c ok span"><b>Video goes straight from the codespace to your browser</b>No change.</div>
+
+<div class="row-label">Keep-awake</div>
+<div class="c ok"><b>Shows video</b>tells Vercel it is watching</div>
+<div class="c"><b>Mark "watched"</b>one database write</div>
+<div class="c ok"><b>Ping before timeout</b>about every 25 min, reuses one SSH line</div>
+<div class="c ok"><b>Runs echo</b>stays awake</div>
+
+<div class="row-label">Fallback video</div>
+<div class="c ok span"><b>Fallback goes through a Cloudflare Worker, not Vercel</b>A Worker bills per request; waiting and passing bytes do not count as CPU in the same way. This is already a TODO in the stream route.</div>
+</div></div>
+</div></section>
+
+<section class="band"><div class="wrap">
+<h2>The plan, in order of value</h2>
+<table class="stack">
+<thead><tr><th>Change</th><th>What it removes</th><th>Effort</th><th>Effect</th></tr></thead>
+<tbody>
+<tr><td data-l="Change">Ping only before the idle timeout (read it from the GitHub API)</td><td data-l="Removes">About 95% of SSH builds</td><td data-l="Effort">Small</td><td data-l="Effect"><span class="tag big">Large</span></td></tr>
+<tr><td data-l="Change">Run keep-awake on the scheduler VM and keep one SSH line open</td><td data-l="Removes">The rest of the SSH crypto on Vercel</td><td data-l="Effort">Medium</td><td data-l="Effect"><span class="tag big">Large</span></td></tr>
+<tr><td data-l="Change">Move the fallback video relay to a Cloudflare Worker</td><td data-l="Removes">Video bytes through Vercel for 15% of views</td><td data-l="Effort">Medium</td><td data-l="Effect"><span class="tag big">Large</span></td></tr>
+<tr><td data-l="Change">Write diagnostic rows in batches, or only failures</td><td data-l="Removes">5,000 to 14,000 small database writes a day</td><td data-l="Effort">Small</td><td data-l="Effect"><span class="tag mid">Medium</span></td></tr>
+<tr><td data-l="Change">Stop the 30 s links poll when the runner can push</td><td data-l="Removes">About 9,000 calls a week</td><td data-l="Effort">Small</td><td data-l="Effect"><span class="tag mid">Small</span></td></tr>
+</tbody></table>
+<h3 style="margin-top:28px">What about the database schema?</h3>
+<p>No redesign is needed. The database is small: 110 phones, 123 sessions, 8,132 events and 47,813 diagnostic rows. A quiet dashboard read is one indexed query, and the heavy reads run only when a version number changes. A new schema would save very little CPU.</p>
+</div></section>
+
+<script>{
+const loop=document.getElementById('loop');
+const size=()=>loop.style.setProperty('--w',loop.clientWidth+'px');
+const ro=new ResizeObserver(size);ro.observe(loop);size();
+}</script>

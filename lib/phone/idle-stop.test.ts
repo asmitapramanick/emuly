@@ -169,3 +169,71 @@ test("idleStopAt gives the stop time only for a running, not booting, not kept p
   assert.equal(idleStopAt({ ...base, state: "stopped" }), null);
   assert.equal(idleStopAt({ ...base, android_state: "booting" }), null);
 });
+
+/**
+ * Runs the scheduler once a minute over a timeline. `use` lists the minutes with a tap or an agent call.
+ * Returns the minute of the stop, or null. Android reports the same last input, like a real phone.
+ */
+async function simulate({ idleMin, use, until, android = true, kept = false }: { idleMin: number; use: number[]; until: number; android?: boolean; kept?: boolean }) {
+  const start = NOW;
+  const client = await fixture(null, idleMin, "ready", new Date(start).toISOString());
+  if (kept) await client.execute("INSERT INTO phone_keeps (phone_id, phase, requested_at) VALUES ('p1', 'starting', '2026-11-01')");
+  const activity = createActivity(client, () => clock);
+  let clock = start, lastInput = start;
+  try {
+    for (let minute = 0; minute <= until; minute++) {
+      clock = start + minute * 60_000;
+      if (use.includes(minute)) { activity.mark({ userId: 1, id: "p1" }); lastInput = clock; await new Promise(resolve => setImmediate(resolve)); }
+      const stops: string[] = [];
+      await stopIdlePhones({ database: client, clock: () => clock, emit: () => {},
+        androidIdleMs: async () => android ? clock - lastInput : null, stop: async (_, id) => { stops.push(id); } });
+      if (stops.length) return minute;
+    }
+    return null;
+  } finally { client.close(); }
+}
+
+test("15 min timeout: use for 10 min, then stop. The phone stops 15 min after the last use", async () => {
+  assert.equal(await simulate({ idleMin: 15, use: [0, 2, 4, 6, 8, 10], until: 60 }), 25);
+});
+
+test("every idle choice stops exactly at the last use plus the chosen time", async () => {
+  for (const idleMin of [5, 15, 30, 60, 120, 240]) {
+    assert.equal(await simulate({ idleMin, use: [0, 3], until: idleMin + 20 }), 3 + idleMin, `${idleMin} min`);
+  }
+});
+
+test("use one minute before the stop starts a new full idle period", async () => {
+  assert.equal(await simulate({ idleMin: 15, use: [0, 14], until: 60 }), 29);
+});
+
+test("steady use keeps the phone running for hours", async () => {
+  const use = Array.from({ length: 60 }, (_, i) => i * 10);
+  assert.equal(await simulate({ idleMin: 15, use, until: 600 }), null);
+  assert.equal(await simulate({ idleMin: 15, use, until: 610 }), 605);
+});
+
+test("no use at all stops the phone after its idle time from the start", async () => {
+  assert.equal(await simulate({ idleMin: 15, use: [], until: 60 }), 15);
+});
+
+test("a click only Android sees (scrcpy) also keeps the phone running", async () => {
+  // The stored time is from minute 0. Android saw input at minute 12, so the stop moves to 27.
+  const client = await fixture(ago(0), 15);
+  try {
+    const at = (minute: number, androidIdle: number) => stopIdlePhones({ database: client, clock: () => NOW + minute * 60_000,
+      emit: () => {}, androidIdleMs: async () => androidIdle * 60_000, stop: async () => {} });
+    assert.equal(await at(15, 3), 0);
+    assert.equal(await at(26, 14), 0);
+    assert.equal(await at(27, 15), 1);
+  } finally { client.close(); }
+});
+
+test("when Android cannot be read, the stop waits for the grace time", async () => {
+  const graceMin = ANDROID_UNKNOWN_GRACE_MS / 60_000;
+  assert.equal(await simulate({ idleMin: 15, use: [0, 10], until: 60, android: false }), 25 + graceMin);
+});
+
+test("a kept phone never stops for idle", async () => {
+  assert.equal(await simulate({ idleMin: 5, use: [], until: 300, kept: true }), null);
+});

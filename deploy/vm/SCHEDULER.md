@@ -10,6 +10,10 @@
 | runner | 60 s | In-place runner update of quiet running phones (`lib/phone/runner-update.ts`) |
 | hourly | 1 h | Retention warnings and auto-keep |
 
+The idle stop uses `phones.last_activity_at` and, for a ready phone, Android's last touch. Taps, keys and agent calls set that time. Opening the page sets it only on the relay path. Leaving the picture open does not. The phone's own `idle_timeout_min` is the limit. See `lib/phone/idle-stop.ts`.
+
+The same minute loop keeps GitHub's own 240 min timer from stopping a phone that is still in use. It sends one gRPC keepAlive about 210 min after the codespace start or the last keepAlive (`lib/phone/keep-awake.ts`). The last ping times are in memory, so after a restart each phone in use gets one extra keepAlive. `/api/cron` does not run it.
+
 Users run in parallel (`EMULY_SCHEDULER_PARALLEL`, default 8). Boots run in this
 process, so the VM holds the long `/boot` call and Vercel spends no CPU on it.
 The process holds the `scheduled:reconcile` lease. While it runs, `/api/cron`

@@ -1,7 +1,7 @@
 import "server-only";
 import { asyncDb } from "../data/async-db.ts";
 import { getAccessToken } from "../github/github-token.ts";
-import { codespaceExec, openCodespacePort } from "../github/codespace-tunnel.ts";
+import { openCodespacePort } from "../github/codespace-tunnel.ts";
 import { createEmulyLinks, type RunnerPath, type AppsPath, type LinksPath, type AppsRequest, type AdbRequest, type ProxyRequest, type RecordingAction } from "./phone-link.ts";
 import { agentDeviceInfo, agentDeviceTokenHash, agentDeviceTokenMatches } from "./agent-device.ts";
 import { phoneObservations } from "./phone-observation.ts";
@@ -11,11 +11,10 @@ import { runnerSecret } from "./direct-ticket.ts";
 const global = globalThis as unknown as { __emulyLinks?: ReturnType<typeof createEmulyLinks>; __emulyLinksVersion?: number; __emulyActivity?: ReturnType<typeof createActivity> };
 const activity = () => global.__emulyActivity ??= createActivity(asyncDb());
 const links = () => {
-  if (global.__emulyLinksVersion !== 10) { global.__emulyLinks = undefined; global.__emulyLinksVersion = 10; }
+  if (global.__emulyLinksVersion !== 12) { global.__emulyLinks = undefined; global.__emulyLinksVersion = 12; }
   return global.__emulyLinks ??= createEmulyLinks({ token: getAccessToken, tunnel: openCodespacePort, runnerKey: name => runnerSecret(name),
-  observations: phoneObservations(asyncDb()), activity: activity(),
-  // Command completion is measured; provider idle-timer reset remains unverified.
-  keepAwake: (token, codespaceName) => codespaceExec({ token, codespaceName, command: "echo emuly-awake", pty: true, timeoutMs: 90_000 }) });
+  observations: phoneObservations(asyncDb()), activity: activity() });
+  // Keep-awake is not here: the VM scheduler sends it (lib/phone/keep-awake.ts). The relay closes every 280 s, so a timer here could not last.
 };
 type CodespaceNeed = "active" | "running" | "ready";
 const NEED_SQL: Record<CodespaceNeed, string> = {

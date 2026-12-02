@@ -7,6 +7,9 @@ export const ACTIVITY_WRITE_MS = 30_000;
 
 /**
  * Records the last human or agent action on a phone in phones.last_activity_at.
+ * Taps, keys and agent calls write it. Opening the phone page writes it only on the relay path.
+ * Watching the picture does not.
+ * lib/phone/idle-stop.ts stops the phone when this time is older than idle_timeout_min.
  * Writes are fire-and-forget: a failed write must never break a tap or an adb call.
  */
 export function createActivity(database: Client, clock: () => number = Date.now) {

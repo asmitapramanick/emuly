@@ -280,20 +280,6 @@ test("a stream lease reports its route and can drop a dead bridge for the next s
   } finally { links.close(phone); }
 });
 
-test("a failed keep-awake logs a bounded error without the credential", async t => {
-  const warnings: string[] = [];
-  t.mock.method(console, "warn", (...args: unknown[]) => { warnings.push(args.map(String).join(" ")); });
-  const links = createEmulyLinks({ token: async () => "gho_SECRET123",
-    fetch: async () => new Response(null, { status: 403 }),
-    tunnel: async () => ({ url: "http://bridge.invalid", close() {} }),
-    keepAwake: async () => { throw new Error("codespace exec failed for gho_SECRET123"); } });
-  const stream = await links.stream(phone);
-  await new Promise(resolve => setTimeout(resolve, 20));
-  stream.release(); links.close(phone);
-  assert.ok(warnings.some(line => line.includes("keep_awake_failed")));
-  assert.ok(warnings.every(line => !line.includes("gho_SECRET123")), "logs never contain the token");
-});
-
 test("closing a connection gives each stream the reason, so the proxy can log it", async () => {
   const links = createEmulyLinks({ token: async () => "synthetic", idleMs: 10,
     fetch: async () => new Response(null, { status: 403 }),
