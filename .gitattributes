@@ -2,3 +2,5 @@
 * text=auto eol=lf
 phone/** text eol=lf
 content/open/*.sh text eol=lf
+# git archive writes the commit into this file, so a copied deploy (the scheduler VM) reports its own release.
+lib/diagnostics/archived-commit.ts export-subst

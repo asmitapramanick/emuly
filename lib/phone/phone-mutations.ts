@@ -162,9 +162,13 @@ export function createPhoneService({ database, github, clock = Date.now, maxPhon
         await diagnostics.scope(operationId, () => measure("android_boot", async () => {
           // The attempt id lets the runner tag its push event with this boot (runner-events.ts).
           const result = await runner(userId, id, "/boot", { attempt: started, ...(operationId ? { diagnosticOperation: operationId } : {}) });
-          const reply = await result.json();
+          // Each failure carries a diagnosticCode, so android_boot records say why, not unknown_failure.
+          const reply = await result.json().catch((error: unknown) => {
+            throw Object.assign(error instanceof Error ? error : new Error("Bad /boot reply."), { diagnosticCode: "invalid_reply" });
+          });
           answered = true;
-          if (reply.booted !== true) throw new Error("Android boot was not confirmed.");
+          if (reply.booted !== true) throw Object.assign(new Error("Android boot was not confirmed."),
+            { diagnosticCode: result.ok ? "boot_not_confirmed" : "runner_error" });
         }));
         booted = true;
       } catch (error) {

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createClient } from "../data/async-database.ts";
 import { migrateHosted } from "../data/hosted-migrations.ts";
 import { validateStep, type Step } from "./diagnostic-contract.ts";
-import { createDiagnostics, diagnosticHealth, measure } from "./diagnostics.ts";
+import { createDiagnostics, diagnosticHealth, measure, writeFailureClass } from "./diagnostics.ts";
 import { diagnosticReport } from "./diagnostic-reports.ts";
 import { createPhoneObservations, phoneObservations } from "../phone/phone-observation.ts";
 import { createDiagnosticBrowserApi } from "./diagnostic-browser-api.ts";
@@ -243,3 +243,15 @@ test("health counters flush to the all-time total and to today's row, and the he
     assert.deepEqual(report.daily.filter(r => r.code === "collectorFailures").map(r => [r.day, Number(r.count)]), [[today, beforeDaily + 3]]);
   } finally { f.close(); }
 });
+
+test("write failures map database client errors to a fixed class, never the message", () => {
+  const err = (message: string, code?: string, cause?: { code: string }) => Object.assign(new Error(message), { code, cause });
+  assert.equal(writeFailureClass(err("SQLITE_CONSTRAINT: UNIQUE constraint failed", "SQLITE_CONSTRAINT")), "constraint");
+  assert.equal(writeFailureClass(err("fetch failed", undefined, { code: "ECONNRESET" })), "network");
+  assert.equal(writeFailureClass(err("Server returned HTTP status 503", "SERVER_ERROR")), "server");
+  assert.equal(writeFailureClass(err("Server returned HTTP status 401", "SERVER_ERROR")), "auth");
+  assert.equal(writeFailureClass(err("Server returned HTTP status 429", "SERVER_ERROR")), "limit");
+  assert.equal(writeFailureClass(err("The client is closed", "CLIENT_CLOSED")), "closed");
+  assert.equal(writeFailureClass(err("something else")), "other");
+});
+

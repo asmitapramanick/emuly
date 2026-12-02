@@ -22,15 +22,22 @@ export const ABANDONED_AFTER_MS = 6 * 60_000;
 /** Health counters. `writeFailures` is the total. The `writeFailures_*` keys split it by error class
     (never the message, which can hold ids), so we can see why writes fail. */
 export const diagnosticHealth = { writeFailures: 0, writeFailures_constraint: 0, writeFailures_busy: 0, writeFailures_timeout: 0,
-  writeFailures_schema: 0, writeFailures_other: 0, invalidRecords: 0, droppedRecords: 0, collectorFailures: 0 };
-type WriteFailureClass = "constraint" | "busy" | "timeout" | "schema" | "other";
+  writeFailures_schema: 0, writeFailures_network: 0, writeFailures_server: 0, writeFailures_auth: 0, writeFailures_limit: 0,
+  writeFailures_closed: 0, writeFailures_other: 0, invalidRecords: 0, droppedRecords: 0, collectorFailures: 0 };
+type WriteFailureClass = "constraint" | "busy" | "timeout" | "schema" | "network" | "server" | "auth" | "limit" | "closed" | "other";
 /** Maps a database error to a fixed class. Only the class is stored, never the error text. */
 export function writeFailureClass(error: unknown): WriteFailureClass {
-  const code = String((error as { code?: unknown })?.code ?? ""), text = error instanceof Error ? `${error.name} ${error.message}` : "";
+  const e = error as { code?: unknown; cause?: { code?: unknown } } | undefined;
+  const code = `${String(e?.code ?? "")} ${String(e?.cause?.code ?? "")}`, text = error instanceof Error ? `${error.name} ${error.message}` : "";
   if (/CONSTRAINT/i.test(code) || /constraint failed/i.test(text)) return "constraint";
   if (/BUSY|LOCKED/i.test(code) || /database is locked|busy/i.test(text)) return "busy";
-  if (/Timeout|ETIMEDOUT/i.test(text)) return "timeout";
+  if (/Timeout|ETIMEDOUT/i.test(`${code} ${text}`)) return "timeout";
   if (/no such (table|column)|has no column/i.test(text)) return "schema";
+  if (/CLIENT_CLOSED|STREAM_CLOSED/i.test(code) || /client (is )?closed|stream (is )?closed/i.test(text)) return "closed";
+  if (/AUTH|PERMISSION|READONLY/i.test(code) || /HTTP status 40[13]|unauthori[sz]ed|forbidden|readonly/i.test(text)) return "auth";
+  if (/TOOBIG|FULL|RATE|QUOTA|BLOCKED/i.test(code) || /HTTP status 429|too big|quota|limit exceeded|rate limit/i.test(text)) return "limit";
+  if (/SERVER_ERROR/i.test(code) || /HTTP status 5\d\d/i.test(text)) return "server";
+  if (/ECONN|ENOTFOUND|EAI_AGAIN|EPIPE|UND_ERR|WEBSOCKET|HRANA/i.test(code) || /fetch failed|socket|network/i.test(text)) return "network";
   return "other";
 }
 const release = releaseId;
