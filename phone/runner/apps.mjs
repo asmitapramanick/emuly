@@ -362,7 +362,10 @@ export async function createApps({ root, sdk, run, adb, exclusive, booted, onCha
         if (!/Success/.test(await adb(["shell", "pm", "clear", "--user", "0", packageId]))) fail(409, "launch_failed", "Android could not clear this app's data. Refresh apps and try again.");
       } else if (restart) await adb(["shell", "am", "force-stop", "--user", "0", packageId]);
       // adb joins shell arguments; preserve a valid inner-class '$' literally. -W waits until the app is in front.
-      const result = await adb(["shell", "am", "start", "-W", "--user", "0", "-n", `'${component}'`]);
+      // A cold start after pm clear can be slow. Wait 30 s, then answer with a clear error and not a raw 500.
+      // The app may still come up after that, so the message says to check the screen.
+      const result = await adb(["shell", "am", "start", "-W", "--user", "0", "-n", `'${component}'`], { timeout: 30_000 })
+        .catch(error => error?.killed ? fail(409, "launch_failed", "Android did not finish opening this app in 30 s. Check the screen, then try again.") : Promise.reject(error));
       if (/^Error:|Error type \d+|SecurityException/m.test(result)) fail(409, "launch_failed", "Android could not open this app. Refresh apps and try again.");
       return { ok: true, component, foreground: await foreground(), ...(restart ? { restarted: true } : {}), ...(clearData ? { cleared: true } : {}) };
     },

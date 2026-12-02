@@ -220,9 +220,12 @@ export function PhoneRefresh({ phoneId, version, active = true, refresh: refresh
       const longHide = hiddenAt !== null && performance.now() - hiddenAt > STALE_AFTER_HIDE_MS;
       hiddenAt = null;
       lastInput = performance.now();
+      // connect() clears idleClosed, so read it first.
+      const wasIdleClosed = idleClosed;
       connect();
       // A short hide needs no render: the first message's version tells whether anything changed.
-      if (longHide) refresh();
+      // A stream that the idle timer closed needs one, like onInput: /app shows hours that are not in the version.
+      if (longHide || wasIdleClosed) refresh();
     };
     const onInput = () => {
       lastInput = performance.now();

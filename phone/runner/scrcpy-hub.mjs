@@ -49,7 +49,7 @@ const OPEN = 1;
  * share=false gives every viewer its own session that ends with it (the old behaviour).
  */
 export function createHub({ open, share = true, lingerMs = LINGER_MS, switchLingerMs = SWITCH_LINGER_MS,
-  now = Date.now, capabilities = ["clipboard"] }) {
+  now = Date.now, capabilities = ["clipboard"], onInput = () => {} }) {
   const entries = new Map();
   let serial = 0;
 
@@ -219,6 +219,8 @@ export function createHub({ open, share = true, lingerMs = LINGER_MS, switchLing
         }
         if (input.type === "get-clipboard") entry.clipboard = { viewer, at: now() };
         entry.session.write(bytes);
+        // A touch, key or paste from the browser changes the screen: a saved screenshot is stale now.
+        if (input.type !== "get-clipboard") onInput();
       } catch { viewer.close(); }
     });
 

@@ -419,8 +419,8 @@ function pushBoot(ok) {
 
 const SCREENSHOT_REUSE_MS = 1_000;
 let shot; // { epoch, at, png } or { epoch, pending }
-// Raised after each input the runner sends (tap, swipe, key, text, any other adb command). A capture
-// from an older epoch may show the screen from before that input, so it is never shared after it.
+// Raised after each input: runner POST routes, /agent-device/ calls and browser input on scrcpy. A
+// capture from an older epoch may show the screen from before that input, so it is never shared after it.
 let screenEpoch = 0;
 const screenChanged = () => { screenEpoch++; };
 function screenshot() {
@@ -439,7 +439,7 @@ function screenshot() {
 const ui = createUiReader({ adb });
 
 const routes = {
-  "GET /health": async () => ({ ok: true, version: RUNNER_VERSION, key: await runnerKey.fingerprint(), scripts: SCRIPTS_VERSION, capabilities: ["appsInventory", "apkUpload", "urlInstall", "appLaunch", "clipboard", "adbPassthrough", "adbFiles", "unicodeText", "links", "netCheck", "sharedStream", "directStream", "directUpload", "directChunk", "pushEvents", "frameGrid", "screenshotScale", "fileFetch", "uiTree", "egress"], avd: "t", api_level: 36, booted: await booted(),
+  "GET /health": async () => ({ ok: true, version: RUNNER_VERSION, key: await runnerKey.fingerprint(), scripts: SCRIPTS_VERSION, capabilities: ["appsInventory", "apkUpload", "urlInstall", "appLaunch", "clipboard", "adbPassthrough", "adbFiles", "unicodeText", "links", "netCheck", "sharedStream", "directStream", "directUpload", "directChunk", "pushEvents", "frameGrid", "screenshotScale", "fileFetch", "uiTree", "egress", "appReset"], avd: "t", api_level: 36, booted: await booted(),
     busy: { viewers: scrcpy.viewers(), links: links.count(), work: requestsInFlight + lifecycleWork + fetches.active() + (adbBusy ? 1 : 0) + (boot || stopping ? 1 : 0),
       idle_ms: Date.now() - lastRequestAt } }),
 
@@ -630,7 +630,13 @@ const server = createServer(async (req, res) => {
       return createReadStream(file).on("error", () => res.destroy()).pipe(res);
     }
     // Raw passthrough: streaming bodies, no JSON parsing, no buffering.
-    if (path.startsWith("/agent-device/")) return agentDevice.forward(req, res);
+    // A tap or swipe there changes the screen. Raise the epoch at the start and again when it ends,
+    // so a capture taken while the input runs is not shared after it.
+    if (path.startsWith("/agent-device/")) {
+      screenChanged();
+      res.once("close", screenChanged);
+      return agentDevice.forward(req, res);
+    }
     const handler = routes[`${req.method} ${path}`];
     if (!handler) return send(404, { error: "not found" });
     let result;
@@ -649,7 +655,7 @@ const server = createServer(async (req, res) => {
 
 // One shared scrcpy session per quality (scrcpy-hub.mjs). EMULY_SHARED_STREAM=0 gives each viewer its own.
 const scrcpy = createHub({ open: quality => openScrcpy({ adb, ADB, SERIAL, ROOT, quality }),
-  share: process.env.EMULY_SHARED_STREAM !== "0" });
+  share: process.env.EMULY_SHARED_STREAM !== "0", onInput: () => screenChanged() });
 // Recordings live next to the runner, not in /tmp, so a file survives a runner restart.
 const recorder = createRecorder({ attach: (socket, quality) => scrcpy.attach(socket, quality, { audio: true }), qualities,
   dir: join(ROOT, "recordings") });

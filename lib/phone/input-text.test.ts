@@ -49,6 +49,15 @@ test("/adb input text: hand-escaped text is sent as is, never escaped twice", ()
   }
 });
 
+test("/adb input text: partly escaped text is escaped in full, so no part is lost", () => {
+  for (const [text, arg] of [["hello world\\!", "hello%sworld\\\\\\!"], ["'a' and 'b'", "\\'a\\'%sand%s\\'b\\'"], ["a%sb c", "a%sb%sc"]]) {
+    const plan = planInputText(shell(text))!;
+    assert.deepEqual(plan.run, { shell: shell(arg) }, text);
+    assert.equal(plan.report.typed, text, text);
+    assert.notEqual(plan.report.note, "Already escaped, sent as is.");
+  }
+});
+
 test("/adb input text: other commands, chained one-string forms and control characters run untouched", () => {
   for (const args of [["shell", "input", "tap", "1", "2"], ["shell", "input text a; input keyevent 66"], shell("a\nb"), ["text", "x"]])
     assert.equal(planInputText(args), null, JSON.stringify(args));

@@ -284,8 +284,9 @@ export function inputTextArg(text) {
  *
  * Returns how to type the text, or null to run the command as sent:
  * - `shell`: escaped args (inputTextArg). `paste`: non-ASCII or long text through pasteText.
- * - Text the agent already escaped (`%s`, a backslash escape, or wrapped in quotes) runs as sent,
- *   so nothing is escaped twice. `%s` keeps meaning a space, as the skill teaches.
+ * - Text the agent already escaped in full runs as sent, so nothing is escaped twice (handEscaped).
+ *   `%s` keeps meaning a space, as the skill teaches. Text that is only partly escaped, such as
+ *   `hello world\!`, is escaped here, so no part of it is lost.
  * - A one-string shell form (`["shell","input text a b"]`) with `; | &` may chain commands on
  *   purpose, so it runs as sent.
  * `report` goes into the reply as `input_text`: what was typed and what was changed.
@@ -295,7 +296,7 @@ export function inputTextArg(text) {
 export function planInputText(args) {
   const raw = inputTextOf(args);
   if (raw === null || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(raw)) return null;
-  if (/%s|\\[^A-Za-z0-9]/.test(raw) || /^(['"]).*\1$/.test(raw)) {
+  if (handEscaped(raw)) {
     return { run: { shell: args }, report: { typed: unescapeTyped(raw), typed_with: "input_text", fixed: [], note: "Already escaped, sent as is." } };
   }
   const fixed = args.length > 4 && args[1] === "input" ? [`Joined ${args.length - 3} parts into one text, as adb would have typed only the first.`] : [];
@@ -322,6 +323,24 @@ function inputTextOf(args) {
   if (args[1] === "input" && args[2] === "text" && args.length >= 4) return args.slice(3).join(" ");
   const one = args.length === 2 ? /^input\s+text\s+(.+)$/.exec(args[1]) : null;
   return one && !/[;|&]/.test(one[1]) ? one[1] : null;
+}
+
+const SHELL_CHARS = /[\\'"`$&|;<>()*?!#~{}[\]]/;
+
+/**
+ * True when the agent escaped the text in full, so the device shell gives `input text` one word:
+ * - one single-quoted word, where `'\''` writes a quote: `'it'\''s'`
+ * - one double-quoted word with no bare `$`, backtick or `"` inside
+ * - `%s` or backslash escapes, and no bare space or shell character left: `a\&b`, `hello%sworld`
+ * `'a' and 'b'` or `hello world\!` are not: the shell would split them or lose a part.
+ * @param {string} raw
+ */
+function handEscaped(raw) {
+  if (/^'(?:[^']|'\\'')*'$/.test(raw)) return true;
+  if (/^"(?:[^"\\$`]|\\.)*"$/.test(raw)) return true;
+  if (!/%s|\\[^A-Za-z0-9]/.test(raw)) return false;
+  const rest = raw.replace(/\\./g, "");
+  return !rest.includes(" ") && !SHELL_CHARS.test(rest);
 }
 
 /** What hand-escaped text types: outer quotes off, %s as a space, backslash escapes undone. @param {string} raw */

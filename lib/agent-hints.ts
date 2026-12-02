@@ -15,8 +15,11 @@ import { createHash } from "node:crypto";
  * - `X-Emuly-Hints: off` turns them off (some tools pay per token).
  * - The same hint goes into JSON at most once per caller per 10 minutes.
  *
- * Owed hints live in memory, in this function instance. That adds no network trip. When the next
- * call lands on another instance the hint is missed, which costs nothing; the next slow call owes it again.
+ * Best effort: owed hints and the 10-minute limit live in a Map in memory, in this function instance.
+ * That adds no network trip (no Turso read or write on the hot path). The cost is that the limit is not
+ * exact: a cold start, or a call that lands on another Vercel instance, starts with an empty Map, so the
+ * same hint can come back sooner than 10 minutes, and an owed hint can be missed. Both cost only a few
+ * tokens. Do not move this state to the database to make it exact: the extra trip costs more than a hint.
  *
  * To add a hint: add its message to HINTS and its rule to RULES.
  *
@@ -82,13 +85,19 @@ export function createHintBox(now: () => number = Date.now): HintBox {
   }
 
   async function finish(caller: string, request: Request, response: Response, sent?: AdbBody): Promise<Response> {
+    // A 401 means the Bearer value is not a real key. Keep it out of the Map, so random values
+    // cannot push real callers out (MAX_CALLERS) and reset their limit.
+    if (response.status === 401) return response;
     const trigger = triggerOf(request, response, sent);
-    if (trigger && !isJson(response)) {
-      owe(caller, trigger);
-      return withHeaders(response, { code: trigger, message: HINTS[trigger] });
-    }
     if (trigger) owe(caller, trigger);
-    if (!isJson(response) || !callers.get(caller)?.owed.size) return response;
+    // A binary reply cannot carry a hints field: send the hint in headers now. It stays owed for the next JSON reply.
+    if (!isJson(response)) return trigger ? withHeaders(response, { code: trigger, message: HINTS[trigger] }) : response;
+    return flushOwed(caller, response);
+  }
+
+  /** Adds the caller's owed hints to a JSON object reply. */
+  async function flushOwed(caller: string, response: Response): Promise<Response> {
+    if (!callers.get(caller)?.owed.size) return response;
     const body = await readObject(response);
     if (!body || "hints" in body) return response;
     return replaceBody(response, { ...body, hints: take(caller) });
@@ -114,9 +123,14 @@ type Call = { args: unknown[]; commands: string[]; response: Response };
 /**
  * One row per hint, checked in order; the first match wins. `onErrors` rules also fire on a failed
  * reply, because a failed call is when the agent reads the reply most closely.
+ *
+ * Order matters: one call gives one hint, so `am start ...; screencap -p` gets only use_apps_open.
+ * Rows that name a clear better route come first; the screenshot and tap rows come last because
+ * the agent may still need that output. Put a new row where its advice should win.
  */
 const RULES: { code: HintCode; onErrors: boolean; match(call: Call): boolean }[] = [
-  { code: "use_apps_open", onErrors: true, match: ({ commands }) => commands.some(c => /^(?:am\s+start(?:-activity)?\b|monkey\s+.*-p\s)/.test(c)) },
+  { code: "use_apps_open", onErrors: true, match: ({ commands }) => commands.some(c =>
+    /^(?:(?:am|cmd\s+activity)\s+start(?:-activity)?(?=\s|$)|monkey\s+.*-p\s)/.test(c)) },
   // `adb install`, not `shell pm install`, which reads a file already on the phone.
   { code: "use_app_installs", onErrors: true, match: ({ args }) => args[0] === "install" || args[0] === "install-multiple" },
   { code: "use_links", onErrors: true, match: ({ commands }) => commands.some(c => /^(?:(?:toybox\s+)?(?:nc|netcat)\s|cmd\s+connectivity\b)/.test(c)) },
@@ -137,12 +151,36 @@ function triggerOf(request: Request, response: Response, sent?: AdbBody): HintCo
 }
 
 /**
- * The commands in a `shell` call, split at `;`, `&&`, `||` and `|`, so `sleep 1; am start ...` counts.
+ * The commands in a `shell` call, split at `;`, `&&`, `||` and `|` outside quotes, so
+ * `sleep 1; am start ...` counts and `echo 'a;am start'` does not. `sh -c "..."` (or bash) is
+ * opened one level, so the commands inside it count too.
  * Works for one shell string and for separate args. Empty for anything else.
  */
 export function shellCommands(args: unknown[]): string[] {
   if (args[0] !== "shell" || !args.every(arg => typeof arg === "string")) return [];
-  return (args.slice(1) as string[]).join(" ").split(/;|&&|\|\||\|/).map(part => part.trim()).filter(Boolean);
+  return splitCommands((args.slice(1) as string[]).join(" ")).flatMap(command => {
+    const inner = /^(?:sh|bash)\s+-c\s+(['"])(.*)\1$/.exec(command);
+    return inner ? splitCommands(inner[2]!) : [command];
+  });
+}
+
+/** Splits a shell line at `;`, `&&`, `||` and `|` that are not inside quotes or after a backslash. */
+function splitCommands(line: string): string[] {
+  const parts: string[] = [];
+  let quote = "", part = "";
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i]!;
+    if (c === "\\" && quote !== "'") { part += c + (line[++i] ?? ""); continue; }
+    if (quote) { if (c === quote) quote = ""; part += c; continue; }
+    if (c === "'" || c === '"') { quote = c; part += c; continue; }
+    if (c === ";" || c === "|" || (c === "&" && line[i + 1] === "&")) {
+      if (line[i + 1] === c) i++;
+      parts.push(part); part = ""; continue;
+    }
+    part += c;
+  }
+  parts.push(part);
+  return parts.map(p => p.trim()).filter(Boolean);
 }
 
 /** The JSON body of an /adb call, read from a copy before the route reads it. Multipart uploads are skipped. */
@@ -166,11 +204,22 @@ function callerKey(request: Request): string | undefined {
 const isJson = (response: Response) => (response.headers.get("content-type") ?? "").includes("application/json") && !!response.body
   && Number(response.headers.get("content-length") ?? 0) <= BODY_LIMIT;
 
+/**
+ * The JSON object of a reply, or undefined. Many replies have no content-length, so the read stops
+ * after BODY_LIMIT bytes: a 5 MB /adb stdout costs no full read and parse just to skip the hint.
+ */
 async function readObject(response: Response): Promise<Record<string, unknown> | undefined> {
+  const reader = response.clone().body?.getReader();
+  if (!reader) return undefined;
   try {
-    const text = await response.clone().text();
-    if (text.length > BODY_LIMIT) return undefined;
-    const body: unknown = JSON.parse(text);
+    const chunks: Uint8Array[] = [];
+    let bytes = 0;
+    for (let part = await reader.read(); !part.done; part = await reader.read()) {
+      bytes += part.value.byteLength;
+      if (bytes > BODY_LIMIT) { void reader.cancel(); return undefined; }
+      chunks.push(part.value);
+    }
+    const body: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
     return body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : undefined;
   } catch { return undefined; }
 }

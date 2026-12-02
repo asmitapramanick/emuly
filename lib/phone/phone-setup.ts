@@ -140,6 +140,7 @@ ph_begin setup_launch
 source scripts/launch-setup.sh
 ph_end
 emuly_wait final
+# Reached only when emuly_wait returns at once: launch-setup.sh left no live .pid to wait on.
 emuly_reason launched
 echo EMULY_WORKING
 `;

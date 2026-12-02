@@ -102,6 +102,7 @@ test("/adb install gets the app-installs hint; base64 always and binary or overs
   assert.equal(await hintOf(["shell", "base64 /sdcard/a.png"], json({ stdout: "iVBO" })), "use_pull");
   assert.equal(await hintOf(["shell", "cat", "/sdcard/a.png"], Response.json({ stdout: "x" }, { headers: { "x-emuly-output": "binary" } })), "use_pull");
   assert.equal(await hintOf(["shell", "sleep 1; am start -n com.app/.Main"], json({})), "use_apps_open");
+  assert.equal(await hintOf(["shell", "am start-service -n com.app/.Sync"], json({})), undefined, "a service start is not an app launch");
   assert.equal(await hintOf(["shell", "cat /sdcard/big"], Response.json({ error: "x" }, { status: 413 })), "use_pull");
   assert.equal(await hintOf(["shell", "cat /sdcard/a.txt"], json({ stdout: "hello" })), undefined);
   assert.equal(await hintOf(["shell", "pm install /data/local/tmp/a.apk"], json({})), undefined);
@@ -114,4 +115,34 @@ test("/adb nc or cmd connectivity gets the links hint", async () => {
   assert.equal(await hintOf(["shell", "echo hi | toybox nc 10.0.2.2 3000"]), "use_links");
   assert.equal(await hintOf(["shell", "cmd", "connectivity", "airplane-mode"]), "use_links");
   assert.equal(await hintOf(["shell", "ls /sdcard/sync"]), undefined);
+});
+
+test("a large JSON reply with no content-length is not read in full, and the hint waits for the next reply", async () => {
+  const box = createHintBox();
+  await box.begin(req("POST", "/v1/phones/p1/adb"))(png());
+  const chunk = new TextEncoder().encode(`{"stdout":"${"x".repeat(32 * 1024)}`);
+  let pulled = 0;
+  const stream = new ReadableStream<Uint8Array>({
+    pull(controller) { pulled += 1; if (pulled > 160) controller.close(); else controller.enqueue(pulled === 1 ? chunk : new TextEncoder().encode("x".repeat(32 * 1024))); },
+  });
+  const big = new Response(stream, { headers: { "content-type": "application/json" } });
+  const out = await box.begin(req("POST", "/v1/phones/p1/adb"))(big);
+  assert.ok(pulled < 20, `read stopped early (${pulled} chunks)`);
+  assert.equal(out.headers.get("content-type"), "application/json");
+  const next = await box.begin(req("GET", "/v1/phones/p1"))(json({}));
+  assert.ok(((await next.json()) as { hints?: unknown[] }).hints?.length, "the owed hint goes out on the next small reply");
+});
+
+test("shellCommands splits outside quotes and opens sh -c", async () => {
+  const { shellCommands } = await import("./agent-hints.ts");
+  assert.deepEqual(shellCommands(["shell", "echo 'x;am start' && ls | wc"]), ["echo 'x;am start'", "ls", "wc"]);
+  assert.deepEqual(shellCommands(["shell", "sh -c \"sleep 1; am start -n a/.B\""]), ["sleep 1", "am start -n a/.B"]);
+  assert.deepEqual(shellCommands(["shell", "echo a\\;b"]), ["echo a\\;b"]);
+});
+
+test("a 401 gets no hint and adds no caller", async () => {
+  const box = createHintBox();
+  const denied = await box.begin(req("POST", "/v1/phones/p1/adb"))(new Response(new Uint8Array([1]), { status: 401, headers: { "content-type": "image/png" } }));
+  assert.equal(denied.headers.get("x-emuly-hint"), null);
+  assert.deepEqual(await (await box.begin(req("GET", "/v1/phones/p1"))(json({}))).json(), {});
 });
