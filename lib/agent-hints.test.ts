@@ -94,3 +94,14 @@ test("an /adb am start or monkey launch gets the apps/open hint, failed or not",
   const other = await createHintBox().begin(tapReq(["shell", "am force-stop com.app"]))(json({}));
   assert.deepEqual(await other.json(), {});
 });
+
+test("/adb install gets the app-installs hint; base64 always and binary or oversized cat get the pull hint", async () => {
+  const hintOf = async (args: string[], response: Response) =>
+    ((await (await createHintBox().begin(tapReq(args))(response)).json()) as { hints?: { code: string }[] }).hints?.[0]?.code;
+  assert.equal(await hintOf(["install", "@file0"], json({ exit_code: 0 })), "use_app_installs");
+  assert.equal(await hintOf(["shell", "base64 /sdcard/a.png"], json({ stdout: "iVBO" })), "use_pull");
+  assert.equal(await hintOf(["shell", "cat", "/sdcard/a.png"], json({ stdout: "\u0000PNG" })), "use_pull");
+  assert.equal(await hintOf(["shell", "cat /sdcard/big"], Response.json({ error: "x" }, { status: 413 })), "use_pull");
+  assert.equal(await hintOf(["shell", "cat /sdcard/a.txt"], json({ stdout: "hello" })), undefined);
+  assert.equal(await hintOf(["shell", "pm install /data/local/tmp/a.apk"], json({})), undefined);
+});

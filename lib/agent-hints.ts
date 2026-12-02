@@ -33,6 +33,10 @@ export const HINTS = {
   use_apps_open: "Opening apps: POST /v1/phones/<id>/apps/open {\"packageId\":\"com.app\"} finds the launcher activity for you; "
     + "add \"restart\":true to force-stop first or \"clear_data\":true to reset the app. The reply names the app in front. "
     + "GET /v1/phones/<id>/apps lists the packages.",
+  use_app_installs: "For an APK, POST /v1/phones/<id>/app-installs takes the file or a URL and reports progress. "
+    + "A URL skips the upload. emuly-playbook references/tasks/apps.md.",
+  use_pull: "Reading files: POST /v1/phones/<id>/adb {\"args\":[\"pull\",\"/path/on/phone\"]} returns the file itself (up to 100 MB), "
+    + "with no base64 and no 5 MB text limit. Save it with curl -o.",
 } as const;
 export type HintCode = keyof typeof HINTS;
 export type Hint = { code: HintCode; message: string };
@@ -76,7 +80,7 @@ export function createHintBox(now: () => number = Date.now): HintBox {
   }
 
   async function finish(caller: string, request: Request, response: Response, sent?: AdbBody): Promise<Response> {
-    const trigger = triggerOf(request, response, sent);
+    const trigger = await triggerOf(request, response, sent);
     if (trigger && !isJson(response)) {
       owe(caller, trigger);
       return withHeaders(response, { code: trigger, message: HINTS[trigger] });
@@ -103,10 +107,14 @@ type AdbBody = { args?: unknown };
 const isAdb = (request: Request) => request.method === "POST" && /^\/v1\/phones\/[^/]+\/adb\/?$/.test(new URL(request.url).pathname);
 
 /** The slow call this reply answers, if any. */
-function triggerOf(request: Request, response: Response, sent?: AdbBody): HintCode | undefined {
+async function triggerOf(request: Request, response: Response, sent?: AdbBody): Promise<HintCode | undefined> {
   if (!isAdb(request)) return undefined;
-  // A failed launch is when the agent reads the reply most closely, so this one also goes on errors.
+  // These go on errors too: a failed call is when the agent reads the reply most closely.
   if (isLaunch(sent?.args)) return "use_apps_open";
+  if (isInstall(sent?.args)) return "use_app_installs";
+  const read = fileRead(sent?.args);
+  // base64 is always a binary read. cat is only when the output was too big or not text.
+  if (read === "base64" || (read === "cat" && (response.status === 413 || await notText(response)))) return "use_pull";
   if (!response.ok) return undefined;
   // `/adb` answers screencap with image/png; pull and bugreport answer octet-stream.
   if ((response.headers.get("content-type") ?? "").startsWith("image/png")) return "use_screenshot_route";
@@ -118,6 +126,22 @@ function triggerOf(request: Request, response: Response, sent?: AdbBody): HintCo
 function isLaunch(args: unknown): boolean {
   if (!Array.isArray(args) || args[0] !== "shell" || !args.every(arg => typeof arg === "string")) return false;
   return /^(?:am\s+start(?:-activity)?\b|monkey\s+.*-p\s)/.test(args.slice(1).join(" ").trim());
+}
+
+/** `adb install` or `install-multiple` (not `shell pm install`, which reads a file already on the phone). */
+const isInstall = (args: unknown) => Array.isArray(args) && (args[0] === "install" || args[0] === "install-multiple");
+
+/** `shell cat <file>` or `shell base64 <file>`. */
+function fileRead(args: unknown): "cat" | "base64" | undefined {
+  if (!Array.isArray(args) || args[0] !== "shell" || !args.every(arg => typeof arg === "string")) return undefined;
+  return /^(cat|base64)\s+\S/.exec(args.slice(1).join(" ").trim())?.[1] as "cat" | "base64" | undefined;
+}
+
+/** A JSON reply whose stdout has bytes that are not text (a NUL or a replacement character). */
+async function notText(response: Response): Promise<boolean> {
+  if (!response.ok || !isJson(response)) return false;
+  const stdout = (await readObject(response))?.stdout;
+  return typeof stdout === "string" && /[\u0000\uFFFD]/.test(stdout);
 }
 
 /** `input tap X Y`, sent as one shell string or as separate args. */
