@@ -105,3 +105,12 @@ test("/adb install gets the app-installs hint; base64 always and binary or overs
   assert.equal(await hintOf(["shell", "cat /sdcard/a.txt"], json({ stdout: "hello" })), undefined);
   assert.equal(await hintOf(["shell", "pm install /data/local/tmp/a.apk"], json({})), undefined);
 });
+
+test("/adb nc or cmd connectivity gets the links hint", async () => {
+  const hintOf = async (args: string[]) =>
+    ((await (await createHintBox().begin(tapReq(args))(json({ exit_code: 1 }))).json()) as { hints?: { code: string }[] }).hints?.[0]?.code;
+  assert.equal(await hintOf(["shell", "nc -z 10.0.2.2 3000"]), "use_links");
+  assert.equal(await hintOf(["shell", "echo hi | toybox nc 10.0.2.2 3000"]), "use_links");
+  assert.equal(await hintOf(["shell", "cmd", "connectivity", "airplane-mode"]), "use_links");
+  assert.equal(await hintOf(["shell", "ls /sdcard/sync"]), undefined);
+});

@@ -37,6 +37,8 @@ export const HINTS = {
     + "A URL skips the upload. emuly-playbook references/tasks/apps.md.",
   use_pull: "Reading files: POST /v1/phones/<id>/adb {\"args\":[\"pull\",\"/path/on/phone\"]} returns the file itself (up to 100 MB), "
     + "with no base64 and no 5 MB text limit. Save it with curl -o.",
+  use_links: "To reach a server on your machine from the phone, use POST /v1/phones/<id>/links. "
+    + "GET /v1/phones/<id>/net-check tests the route. emuly-playbook references/tasks/local-servers.md.",
 } as const;
 export type HintCode = keyof typeof HINTS;
 export type Hint = { code: HintCode; message: string };
@@ -112,6 +114,7 @@ async function triggerOf(request: Request, response: Response, sent?: AdbBody): 
   // These go on errors too: a failed call is when the agent reads the reply most closely.
   if (isLaunch(sent?.args)) return "use_apps_open";
   if (isInstall(sent?.args)) return "use_app_installs";
+  if (isNetProbe(sent?.args)) return "use_links";
   const read = fileRead(sent?.args);
   // base64 is always a binary read. cat is only when the output was too big or not text.
   if (read === "base64" || (read === "cat" && (response.status === 413 || await notText(response)))) return "use_pull";
@@ -130,6 +133,12 @@ function isLaunch(args: unknown): boolean {
 
 /** `adb install` or `install-multiple` (not `shell pm install`, which reads a file already on the phone). */
 const isInstall = (args: unknown) => Array.isArray(args) && (args[0] === "install" || args[0] === "install-multiple");
+
+/** `shell nc ...`, `toybox nc ...` or `cmd connectivity ...`: the agent is testing whether the phone reaches a host. */
+function isNetProbe(args: unknown): boolean {
+  if (!Array.isArray(args) || args[0] !== "shell" || !args.every(arg => typeof arg === "string")) return false;
+  return /(?:^|[;&|]\s*)(?:toybox\s+)?(?:nc|netcat)\s|(?:^|[;&|]\s*)cmd\s+connectivity\b/.test(args.slice(1).join(" ").trim());
+}
 
 /** `shell cat <file>` or `shell base64 <file>`. */
 function fileRead(args: unknown): "cat" | "base64" | undefined {
