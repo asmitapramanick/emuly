@@ -2,6 +2,7 @@ import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 import { createPhoneVideoConnection, type VideoConnectionState } from "../../components/phone/phone-video-connection.ts";
+import { flushPhoneTiming } from "../../components/phone/phone-timing.ts";
 
 function browser(t: TestContext, supported = true) {
   const cleanups: (() => void)[] = [], sessions: ReturnType<typeof createPhoneVideoConnection>[] = [];
@@ -14,7 +15,7 @@ function browser(t: TestContext, supported = true) {
   // Frames copied with clone() and not closed yet: proves the hidden tab holds at most one.
   const clones = { open: 0 };
   const drawn: number[] = [];
-  const requests: { url: string; signal?: AbortSignal | null }[] = [];
+  const requests: { url: string; signal?: AbortSignal | null; body?: string }[] = [];
   const animations = new Map<number, FrameRequestCallback>();
   let animation = 0;
   class Socket {
@@ -77,7 +78,7 @@ function browser(t: TestContext, supported = true) {
   // What POST /direct-result answers; undefined keeps the old reply (no status, so not "reopened").
   let directResult: unknown;
   replace("fetch", async (url: string, init: RequestInit) => {
-    requests.push({ url, signal: init.signal });
+    requests.push({ url, signal: init.signal, body: typeof init.body === "string" ? init.body : undefined });
     if (directResult !== undefined && url.endsWith("/direct-result")) return { ok: true, status: 200, json: async () => directResult };
     if (failure) {
       const current = failure;
@@ -107,7 +108,11 @@ function browser(t: TestContext, supported = true) {
     new Uint8Array(bytes, 17).set([0, 0, 0, 1, 0x67, 0x42, 0x80, 0x1f, 0, 0, 1, 0x68]);
     socket.onmessage?.({ data: bytes });
   }
-  return { start, clones, drawn, direct, states, sockets, decoders, requests, beacons, document, window, animations, packet,
+  // Timing reports wait in a batch: send them now, then read every record sent so far.
+  const timings = () => { flushPhoneTiming(); return requests.filter(r => r.url.endsWith("/timing") && r.body)
+    .flatMap(r => (JSON.parse(r.body!) as { records: Record<string, unknown>[] }).records); };
+  const beaconRecord = (i: number) => (beacons[i]!.body.records as Record<string, unknown>[]).at(-1)!;
+  return { start, clones, drawn, direct, states, sockets, decoders, requests, beacons, timings, beaconRecord, document, window, animations, packet,
     frames: () => frames, saver: () => saver, ticket: (next: typeof ticket) => { ticket = next; },
     fail: (status: number, body: unknown) => { failure = { status, body }; },
     drawMode: (mode: typeof draw) => { draw = mode; }, directResult: (value: unknown) => { directResult = value; } };
@@ -286,14 +291,14 @@ test("screenshot fallback reports presence without sockets and stops after dispo
   assert.equal(b.sockets.length, 0); assert.equal(b.states.at(-1), "fallback");
   session.reportFallback();
   const before = b.requests.length;
-  const timing = () => b.requests.filter(request => request.url.endsWith("/timing")).length;
+  const timing = () => b.timings().length;
   const reports = timing();
   t.mock.timers.tick(239_999); await setImmediate(); assert.equal(timing(), reports, "no presence before 4 minutes");
   t.mock.timers.tick(1); await setImmediate(); assert.equal(timing(), reports + 1, "presence every 4 minutes");
   assert.ok(b.requests.length > before);
   b.window.dispatchEvent(new Event("pagehide")); await setImmediate();
   assert.equal(b.beacons.length, 1); assert.equal(b.beacons[0].type, "application/json");
-  await b.beacons[0].parsed; assert.equal(b.beacons[0].body.reason, "hidden");
+  await b.beacons[0].parsed; assert.equal(b.beaconRecord(0).reason, "hidden");
   session.dispose(); const after = b.requests.length;
   b.window.dispatchEvent(new Event("pagehide")); assert.equal(b.beacons.length, 1, "dispose removes the pagehide listener");
   session.reportFallback(); b.document.dispatchEvent(new Event("visibilitychange"));
@@ -304,7 +309,7 @@ test("screenshot fallback reports presence without sockets and stops after dispo
 test("a live stream sends presence every 5 minutes, renews its ticket at 15 minutes, and beacons once on page close", async t => {
   const b = browser(t), session = b.start(); await setImmediate();
   const ws = b.sockets[0]; ws.onopen?.(); b.packet(ws, 2); b.packet(ws, 1);
-  const presence = () => b.requests.filter(request => request.url.endsWith("/timing")).length;
+  const presence = () => b.timings().filter(r => r.code === "presence").length;
   const tickets = () => b.requests.filter(request => request.url.includes("/stream-ticket")).length;
   const start = presence(); assert.ok(start >= 1, "presence on start"); assert.equal(tickets(), 1);
   // The server answers each heartbeat, so the watchdog keeps the socket open.
@@ -325,8 +330,8 @@ test("a live stream sends presence every 5 minutes, renews its ticket at 15 minu
   b.window.dispatchEvent(new Event("pagehide")); await setImmediate();
   assert.equal(b.beacons.length, 1); assert.equal(b.beacons[0].type, "application/json");
   await b.beacons[0].parsed;
-  assert.match(b.beacons[0].url, /\/timing$/); assert.equal(b.beacons[0].body.reason, "hidden");
-  assert.equal(b.beacons[0].body.code, "presence");
+  assert.match(b.beacons[0].url, /\/timing$/); assert.equal(b.beaconRecord(0).reason, "hidden");
+  assert.equal(b.beaconRecord(0).code, "presence");
   session.dispose(); const after = b.requests.length;
   b.window.dispatchEvent(new Event("pagehide")); assert.equal(b.beacons.length, 1, "dispose removes the pagehide listener");
   t.mock.timers.tick(30 * 60_000); await setImmediate(); assert.equal(b.requests.length, after, "dispose clears both timers");

@@ -131,6 +131,26 @@ test("browser ingestion binds milestones to an owned server attempt and exposes 
   } finally { f.close(); }
 });
 
+test("a batch of browser reports is stored in one request, each step at the time it happened", async () => {
+  const f = await fixture();
+  try {
+    const observations = phoneObservations(f.database), attemptId = await observations.issue({ userId: 1, id: "phone-aaaa" });
+    const api = createDiagnosticBrowserApi({ user: async () => ({ id: 1 }), phone: async () => ({ state: "running" }), observations });
+    const record = (patch = {}) => ({ attemptId, code: "presence", durationMs: 5, visible: true, reason: "none", ageMs: 0, ...patch });
+    const post = (records: unknown[]) => api(new Request("https://app.invalid/app/phones/phone-aaaa/timing", {
+      method: "POST", headers: { origin: "https://app.invalid", "Content-Type": "application/json" }, body: JSON.stringify({ records }) }), "phone-aaaa");
+    // Two presences 50 s apart in one batch are both kept: the 10 s presence limit uses the time each one happened.
+    assert.equal((await post([record({ ageMs: 55_000 }), record({ code: "first_painted", ageMs: 54_000 }), record({ ageMs: 5_000 })])).status, 204);
+    const rows = (await f.database.execute({ sql: "SELECT code, json_extract(record, '$.startedAt') AS at FROM diagnostic_steps WHERE producer = 'browser' ORDER BY sequence", args: [] })).rows;
+    assert.deepEqual(rows.map(row => row.code), ["presence", "first_painted", "presence"]);
+    const age = Date.now() - Date.parse(String(rows[0]!.at));
+    assert.ok(age >= 55_000 && age < 65_000, "the first step keeps its real time");
+    assert.equal((await post([record({ ageMs: 700_000 })])).status, 400, "too old");
+    assert.equal((await post([])).status, 400);
+    assert.equal((await post(Array.from({ length: 25 }, () => record()))).status, 400, "too many");
+  } finally { f.close(); }
+});
+
 test("a browser attempt issued on one server instance is accepted on another, and a changed id is refused", async () => {
   const f = await fixture();
   try {

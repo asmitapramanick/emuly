@@ -1,6 +1,6 @@
 import { avcCodec, retryDelays, videoPacket } from "../../lib/phone/phone-video.ts";
 import { parseStreamTicket, readPhoneResponse } from "../../lib/phone/phone-response.ts";
-import { phoneTiming } from "./phone-timing.ts";
+import { flushPhoneTiming, phoneTiming } from "./phone-timing.ts";
 
 const HIDDEN_DISCONNECT_MS = 60_000;
 // Presence every 4 minutes. The server lease (PRESENCE_LEASE_MS, 330 s) then has a 90 s margin:
@@ -179,7 +179,7 @@ export function createPhoneVideoConnection(options: VideoConnectionOptions) {
   function dispose() {
     if (state === "disposed") return;
     transition("disposed"); clearTimeout(hiddenTimer); stop();
-    report = undefined;
+    report = undefined; flushPhoneTiming();
     document.removeEventListener("visibilitychange", visibility);
     window.removeEventListener("focus", resume);
     window.removeEventListener("pagehide", pagehide);
@@ -537,7 +537,7 @@ function createFallback({ id, onState }: VideoConnectionOptions) {
     dispose() {
       if (request.signal.aborted) return;
       request.abort(); clearInterval(presence); clearInterval(renewal);
-      report = undefined; onState("disposed");
+      report = undefined; flushPhoneTiming(); onState("disposed");
       document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("pagehide", pagehide);
     },

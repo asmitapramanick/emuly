@@ -97,7 +97,10 @@ export function createPhoneObservations(database: Client) {
     async ingest(phone: Owner, value: unknown): Promise<boolean> {
       if (!enabled(phone) || !value || typeof value !== "object" || Array.isArray(value)) return false;
       const r = value as Record<string, unknown>;
-      if (Object.keys(r).some(k => !["attemptId", "code", "durationMs", "visible", "reason"].includes(k))) return false;
+      if (Object.keys(r).some(k => !["attemptId", "code", "durationMs", "visible", "reason", "ageMs"].includes(k))) return false;
+      // A batched report says how long ago it happened, so the step keeps its real time.
+      if (r.ageMs !== undefined && (!Number.isSafeInteger(r.ageMs) || Number(r.ageMs) < 0 || Number(r.ageMs) > 600000)) return false;
+      const at = Date.now() - Number(r.ageMs ?? 0);
       const a = attempt(phone, r.attemptId);
       if (!a || a.reports >= 180) return false;
       if (!await store.sameRun(a.operationId)) return false;
@@ -110,10 +113,10 @@ export function createPhoneObservations(database: Client) {
       if (["first_decoded", "first_painted", "screenshot_fallback", "direct_path"].includes(String(r.code))) {
         if (a.milestones.has(String(r.code))) return true;
         a.milestones.add(String(r.code));
-      } else if (Date.now() - a.lastPresence < 10000) return false;
-      else a.lastPresence = Date.now();
+      } else if (Math.abs(at - a.lastPresence) < 10000) return false;
+      else a.lastPresence = at;
       a.reports++;
-      const ts = new Date().toISOString();
+      const ts = new Date(at).toISOString();
       return store.write(a.operationId, { stepId: newDiagnosticId(), producer: "browser", producerRunId: a.runId, sequence: ++a.sequence,
         attempt: 1, startedAt: ts, finishedAt: ts, durationMs: r.durationMs, code: r.code, visible: r.visible,
         outcome: r.code === "direct_path" && r.reason !== "none" ? "failed" : "succeeded", errorCode: r.reason, quality: "observed_interval", ...(r.code === "presence" ? { presenceLeaseMs: PRESENCE_LEASE_MS } : {}) });

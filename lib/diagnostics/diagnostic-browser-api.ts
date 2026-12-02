@@ -39,11 +39,16 @@ export function createDiagnosticBrowserApi({ user, phone, observations }: {
       for (;;) {
         const { done, value } = await reader.read(); if (done) break;
         size += value.length;
-        if (size > 1024) { await reader.cancel(); return response(413); }
+        if (size > 8192) { await reader.cancel(); return response(413); }
         chunks.push(value);
       }
       const value = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-      return response(await observations.ingest({ userId: owner.id, id }, value) ? 204 : 400);
+      // {records: [...]}: the page sends its reports in one batch. A single record is the old form.
+      const records: unknown[] = value && typeof value === "object" && Array.isArray(value.records) ? value.records : [value];
+      if (records.length < 1 || records.length > 24) return response(400);
+      let ok = true;
+      for (const record of records) ok = await observations.ingest({ userId: owner.id, id }, record) && ok;
+      return response(ok ? 204 : 400);
     } catch { diagnosticHealth.invalidRecords++; return response(400); }
     finally { reader.releaseLock(); }
   };
