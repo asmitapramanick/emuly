@@ -13,7 +13,7 @@ import { liveQualities, qualities } from "./scrcpy-protocol.mjs";
 import { createApps, CHUNK_SIZE } from "./apps.mjs";
 import { startAgentDeviceProxy } from "./agent-device-proxy.mjs";
 import { pullSize, ADB_DOWNLOAD_MAX_BYTES, ADB_FILES_MAX, ADB_OUTPUT_MAX_BYTES, ADB_UPLOAD_MAX_BYTES,
-  adbArguments, adbTimeout, isDownload, isScreencap } from "./adb-protocol.mjs";
+  adbArguments, adbTimeout, isDownload, isScreencap, planInputText } from "./adb-protocol.mjs";
 import { AppError } from "./apk-download.mjs";
 import { createAdbReplay } from "./adb-replay.mjs";
 import { HttpError, createKeyedAdb, createTextRoute, idempotencyKey } from "./routes.mjs";
@@ -239,13 +239,24 @@ async function adbRoute(req, ticket, key) {
 }
 
 /** Runs one parsed adb request. Errors before adb starts (bad input, a file over the limit) did not run the command. */
+/** Types any text through scrcpy's clipboard paste (paste-text.mjs). */
+async function paste(text, seconds) {
+  try { await pasteText({ adb, ADB, SERIAL, ROOT, text, timeoutMs: seconds * 1000 }); }
+  catch (error) { return { exit_code: 1, stdout: "", stderr: String(error?.message ?? error).slice(0, 300) }; }
+  return { exit_code: 0, stdout: "", stderr: "" };
+}
+
 async function runAdb(request, directory) {
   try {
     if (!(await booted())) throw new HttpError(409, "Android is not ready. Start the phone first.", false);
-    if (request.args[0] === "text") {
-      try { await pasteText({ adb, ADB, SERIAL, ROOT, text: request.args[1], timeoutMs: request.seconds * 1000 }); }
-      catch (error) { return { exit_code: 1, stdout: "", stderr: String(error?.message ?? error).slice(0, 300) }; }
-      return { exit_code: 0, stdout: "", stderr: "" };
+    if (request.args[0] === "text") return paste(request.args[1], request.seconds);
+    // `input text` breaks on spaces, shell characters and non-ASCII; type it right and say how.
+    const text = planInputText(request.args);
+    if (text) {
+      const result = "paste" in text.run ? await paste(text.run.paste, request.seconds)
+        : await adbCapture(text.run.shell, { timeout: request.seconds * 1000 + 2000, binary: false })
+          .then(({ exitCode, stdout, stderr }) => ({ exit_code: exitCode, stdout, stderr }));
+      return { ...result, input_text: text.report };
     }
     // Same capture as GET /screenshot, so calls within 1 s of each other share one screencap.
     if (isScreencap(request.args)) {

@@ -276,6 +276,62 @@ export function inputTextArg(text) {
   return text.replace(/[\\'"`$&|;<>()*?!#~{}[\]]/g, c => "\\" + c).replace(/ /g, "%s");
 }
 
+/**
+ * Auto-fix for `["shell","input","text",…]` sent through /adb. Tested on Android 16 (2026-12-02):
+ * raw `input text` loses everything after a space, runs `& ; |` and backticks as commands, expands
+ * `$`, drops `\`, fails on quotes, `( )` and `< >`, and throws on any non-ASCII letter. Often the
+ * exit code is still 0, so a password is typed wrong with no error.
+ *
+ * Returns how to type the text, or null to run the command as sent:
+ * - `shell`: escaped args (inputTextArg). `paste`: non-ASCII or long text through pasteText.
+ * - Text the agent already escaped (`%s`, a backslash escape, or wrapped in quotes) runs as sent,
+ *   so nothing is escaped twice. `%s` keeps meaning a space, as the skill teaches.
+ * - A one-string shell form (`["shell","input text a b"]`) with `; | &` may chain commands on
+ *   purpose, so it runs as sent.
+ * `report` goes into the reply as `input_text`: what was typed and what was changed.
+ * @param {string[]} args
+ * @returns {{ run: { shell: string[] } | { paste: string }, report: InputTextReport } | null}
+ */
+export function planInputText(args) {
+  const raw = inputTextOf(args);
+  if (raw === null || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(raw)) return null;
+  if (/%s|\\[^A-Za-z0-9]/.test(raw) || /^(['"]).*\1$/.test(raw)) {
+    return { run: { shell: args }, report: { typed: unescapeTyped(raw), typed_with: "input_text", fixed: [], note: "Already escaped, sent as is." } };
+  }
+  const fixed = args.length > 4 && args[1] === "input" ? [`Joined ${args.length - 3} parts into one text, as adb would have typed only the first.`] : [];
+  if (/[^\x20-\x7e]/.test(raw) || raw.length > 500) {
+    fixed.push(raw.length > 500 ? "Long text: pasted in one step instead of one key per letter."
+      : "Non-ASCII text: pasted, because input text types ASCII only.");
+    return { run: { paste: raw }, report: { typed: raw, typed_with: "paste", fixed, tip: INPUT_TEXT_TIP } };
+  }
+  if (raw.includes(" ")) fixed.push("Spaces sent as %s.");
+  const special = [...new Set(raw.match(/[\\'"`$&|;<>()*?!#~{}[\]]/g) ?? [])];
+  if (special.length) fixed.push(`Escaped shell characters ${special.join(" ")}.`);
+  /** @type {InputTextReport} */
+  const report = { typed: raw, typed_with: "input_text", fixed, ...(fixed.length ? { tip: INPUT_TEXT_TIP } : {}) };
+  return { run: { shell: ["shell", "input", "text", inputTextArg(raw)] }, report };
+}
+
+/** @typedef {{ typed: string, typed_with: "input_text" | "paste", fixed: string[], note?: string, tip?: string }} InputTextReport */
+
+const INPUT_TEXT_TIP = 'Send the plain text as one argument, ["shell","input","text","your text"]: Emuly escapes it. ["text","…"] types any language.';
+
+/** The text of an input text call, or null when the args are not one. @param {string[]} args */
+function inputTextOf(args) {
+  if (args[0] !== "shell") return null;
+  if (args[1] === "input" && args[2] === "text" && args.length >= 4) return args.slice(3).join(" ");
+  const one = args.length === 2 ? /^input\s+text\s+(.+)$/.exec(args[1]) : null;
+  return one && !/[;|&]/.test(one[1]) ? one[1] : null;
+}
+
+/** What hand-escaped text types: outer quotes off, %s as a space, backslash escapes undone. @param {string} raw */
+function unescapeTyped(raw) {
+  const quoted = /^(['"])(.*)\1$/.exec(raw);
+  // Inside single quotes a backslash is literal; '\'' is how a quote is written.
+  const text = quoted?.[1] === "'" ? quoted[2].replace(/'\\''/g, "'") : (quoted ? quoted[2] : raw).replace(/\\(.)/g, "$1");
+  return text.replace(/%s/g, " ");
+}
+
 /** A screenshot is binary instead of JSON encoded.
  * @param {string[]} args @returns {boolean} */
 export function isScreencap(args) {
@@ -308,5 +364,13 @@ export function adbResult(value) {
   if (!Number.isInteger(result.exit_code) || typeof result.stdout !== "string" || typeof result.stderr !== "string") {
     fail("Invalid adb response.");
   }
-  return { exit_code: /** @type {number} */ (result.exit_code), stdout: /** @type {string} */ (result.stdout), stderr: /** @type {string} */ (result.stderr) };
+  const out = { exit_code: /** @type {number} */ (result.exit_code), stdout: /** @type {string} */ (result.stdout), stderr: /** @type {string} */ (result.stderr) };
+  // The runner's input text report (planInputText). Only known fields pass.
+  const report = /** @type {Record<string, unknown> | undefined} */ (result.input_text);
+  if (report && typeof report === "object" && typeof report.typed === "string" && Array.isArray(report.fixed)) {
+    return { ...out, input_text: { typed: report.typed, typed_with: report.typed_with === "paste" ? "paste" : "input_text",
+      fixed: report.fixed.filter(item => typeof item === "string").slice(0, 5),
+      ...(typeof report.note === "string" ? { note: report.note } : {}), ...(typeof report.tip === "string" ? { tip: report.tip } : {}) } };
+  }
+  return out;
 }

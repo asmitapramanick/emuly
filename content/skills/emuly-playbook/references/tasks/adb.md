@@ -46,7 +46,7 @@ Example argument arrays:
 ["shell","input","tap","540","1200"]
 ["shell","input","swipe","900","1800","120","600","300"]
 ["text","hello world"]
-["shell","input","text","hello%sworld"]
+["shell","input","text","hello world"]
 ["shell","input","keyevent","KEYCODE_HOME"]
 ["shell","dumpsys","battery"]
 ["logcat","-d","-t","200"]
@@ -68,8 +68,10 @@ Tap the field first. The text replaces the phone's clipboard. Line breaks are re
 line, then send `["shell","input","keyevent","KEYCODE_ENTER"]`. The limit is 8192 UTF-8 bytes.
 A runner older than this feature rejects `text`; then update the runner.
 
-`["shell","input","text",...]` still works, but it types ASCII only. In it, use `%s` for spaces,
-and escape shell metacharacters or avoid them. `shell` commands run inside the user's emulator sandbox, so normal app and system
+`["shell","input","text","<text>"]` also works: send the plain text as one argument, with no
+escaping. Emuly escapes spaces and shell characters, pastes non-ASCII text, and says what it typed
+in `input_text` in the reply (`typed`, `typed_with`, `fixed`). Text already escaped by hand (`%s`,
+`\&`, or wrapped in quotes) is sent as is. `shell` commands run inside the user's emulator sandbox, so normal app and system
 inspection commands work.
 
 Read logs with `["logcat","-d","-t","200"]`. The `-f`, `--file`, `-r`, `-n` and
