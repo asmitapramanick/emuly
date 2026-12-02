@@ -100,7 +100,8 @@ test("/adb install gets the app-installs hint; base64 always and binary or overs
     ((await (await createHintBox().begin(tapReq(args))(response)).json()) as { hints?: { code: string }[] }).hints?.[0]?.code;
   assert.equal(await hintOf(["install", "@file0"], json({ exit_code: 0 })), "use_app_installs");
   assert.equal(await hintOf(["shell", "base64 /sdcard/a.png"], json({ stdout: "iVBO" })), "use_pull");
-  assert.equal(await hintOf(["shell", "cat", "/sdcard/a.png"], json({ stdout: "\u0000PNG" })), "use_pull");
+  assert.equal(await hintOf(["shell", "cat", "/sdcard/a.png"], Response.json({ stdout: "x" }, { headers: { "x-emuly-output": "binary" } })), "use_pull");
+  assert.equal(await hintOf(["shell", "sleep 1; am start -n com.app/.Main"], json({})), "use_apps_open");
   assert.equal(await hintOf(["shell", "cat /sdcard/big"], Response.json({ error: "x" }, { status: 413 })), "use_pull");
   assert.equal(await hintOf(["shell", "cat /sdcard/a.txt"], json({ stdout: "hello" })), undefined);
   assert.equal(await hintOf(["shell", "pm install /data/local/tmp/a.apk"], json({})), undefined);

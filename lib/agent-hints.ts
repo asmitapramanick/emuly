@@ -18,7 +18,7 @@ import { createHash } from "node:crypto";
  * Owed hints live in memory, in this function instance. That adds no network trip. When the next
  * call lands on another instance the hint is missed, which costs nothing; the next slow call owes it again.
  *
- * To add a hint: add a row to HINTS and a rule to `triggerOf`.
+ * To add a hint: add its message to HINTS and its rule to RULES.
  *
  * Use: `const finish = hints.begin(request)` before the route runs (it may read a small JSON body
  * from a copy of the request), then `response = await finish(response)`.
@@ -82,7 +82,7 @@ export function createHintBox(now: () => number = Date.now): HintBox {
   }
 
   async function finish(caller: string, request: Request, response: Response, sent?: AdbBody): Promise<Response> {
-    const trigger = await triggerOf(request, response, sent);
+    const trigger = triggerOf(request, response, sent);
     if (trigger && !isJson(response)) {
       owe(caller, trigger);
       return withHeaders(response, { code: trigger, message: HINTS[trigger] });
@@ -108,55 +108,41 @@ type AdbBody = { args?: unknown };
 
 const isAdb = (request: Request) => request.method === "POST" && /^\/v1\/phones\/[^/]+\/adb\/?$/.test(new URL(request.url).pathname);
 
-/** The slow call this reply answers, if any. */
-async function triggerOf(request: Request, response: Response, sent?: AdbBody): Promise<HintCode | undefined> {
-  if (!isAdb(request)) return undefined;
-  // These go on errors too: a failed call is when the agent reads the reply most closely.
-  if (isLaunch(sent?.args)) return "use_apps_open";
-  if (isInstall(sent?.args)) return "use_app_installs";
-  if (isNetProbe(sent?.args)) return "use_links";
-  const read = fileRead(sent?.args);
-  // base64 is always a binary read. cat is only when the output was too big or not text.
-  if (read === "base64" || (read === "cat" && (response.status === 413 || await notText(response)))) return "use_pull";
-  if (!response.ok) return undefined;
+/** What a hint rule sees: the /adb args, the shell commands in them, and the reply. */
+type Call = { args: unknown[]; commands: string[]; response: Response };
+
+/**
+ * One row per hint, checked in order; the first match wins. `onErrors` rules also fire on a failed
+ * reply, because a failed call is when the agent reads the reply most closely.
+ */
+const RULES: { code: HintCode; onErrors: boolean; match(call: Call): boolean }[] = [
+  { code: "use_apps_open", onErrors: true, match: ({ commands }) => commands.some(c => /^(?:am\s+start(?:-activity)?\b|monkey\s+.*-p\s)/.test(c)) },
+  // `adb install`, not `shell pm install`, which reads a file already on the phone.
+  { code: "use_app_installs", onErrors: true, match: ({ args }) => args[0] === "install" || args[0] === "install-multiple" },
+  { code: "use_links", onErrors: true, match: ({ commands }) => commands.some(c => /^(?:(?:toybox\s+)?(?:nc|netcat)\s|cmd\s+connectivity\b)/.test(c)) },
+  // base64 is always a binary read. cat only when the output was over 5 MB or not text (the runner says so).
+  { code: "use_pull", onErrors: true, match: ({ commands, response }) => commands.some(c => /^base64\s+\S/.test(c))
+    || (commands.some(c => /^cat\s+\S/.test(c)) && (response.status === 413 || response.headers.get("x-emuly-output") === "binary")) },
   // `/adb` answers screencap with image/png; pull and bugreport answer octet-stream.
-  if ((response.headers.get("content-type") ?? "").startsWith("image/png")) return "use_screenshot_route";
-  if (isTap(sent?.args)) return "tap_by_element";
-  return undefined;
+  { code: "use_screenshot_route", onErrors: false, match: ({ response }) => (response.headers.get("content-type") ?? "").startsWith("image/png") },
+  { code: "tap_by_element", onErrors: false, match: ({ commands }) => commands.some(c => /^input\s+(?:touchscreen\s+)?tap\s+\d/.test(c)) },
+];
+
+/** The slow call this reply answers, if any. */
+function triggerOf(request: Request, response: Response, sent?: AdbBody): HintCode | undefined {
+  if (!isAdb(request)) return undefined;
+  const args = Array.isArray(sent?.args) ? sent.args : [];
+  const call = { args, commands: shellCommands(args), response };
+  return RULES.find(rule => (rule.onErrors || response.ok) && rule.match(call))?.code;
 }
 
-/** `am start ...` or `monkey -p <package> ...`, sent as one shell string or as separate args. */
-function isLaunch(args: unknown): boolean {
-  if (!Array.isArray(args) || args[0] !== "shell" || !args.every(arg => typeof arg === "string")) return false;
-  return /^(?:am\s+start(?:-activity)?\b|monkey\s+.*-p\s)/.test(args.slice(1).join(" ").trim());
-}
-
-/** `adb install` or `install-multiple` (not `shell pm install`, which reads a file already on the phone). */
-const isInstall = (args: unknown) => Array.isArray(args) && (args[0] === "install" || args[0] === "install-multiple");
-
-/** `shell nc ...`, `toybox nc ...` or `cmd connectivity ...`: the agent is testing whether the phone reaches a host. */
-function isNetProbe(args: unknown): boolean {
-  if (!Array.isArray(args) || args[0] !== "shell" || !args.every(arg => typeof arg === "string")) return false;
-  return /(?:^|[;&|]\s*)(?:toybox\s+)?(?:nc|netcat)\s|(?:^|[;&|]\s*)cmd\s+connectivity\b/.test(args.slice(1).join(" ").trim());
-}
-
-/** `shell cat <file>` or `shell base64 <file>`. */
-function fileRead(args: unknown): "cat" | "base64" | undefined {
-  if (!Array.isArray(args) || args[0] !== "shell" || !args.every(arg => typeof arg === "string")) return undefined;
-  return /^(cat|base64)\s+\S/.exec(args.slice(1).join(" ").trim())?.[1] as "cat" | "base64" | undefined;
-}
-
-/** A JSON reply whose stdout has bytes that are not text (a NUL or a replacement character). */
-async function notText(response: Response): Promise<boolean> {
-  if (!response.ok || !isJson(response)) return false;
-  const stdout = (await readObject(response))?.stdout;
-  return typeof stdout === "string" && /[\u0000\uFFFD]/.test(stdout);
-}
-
-/** `input tap X Y`, sent as one shell string or as separate args. */
-function isTap(args: unknown): boolean {
-  if (!Array.isArray(args) || args[0] !== "shell" || !args.every(arg => typeof arg === "string")) return false;
-  return /^input\s+(?:touchscreen\s+)?tap\s+\d/.test(args.slice(1).join(" ").trim());
+/**
+ * The commands in a `shell` call, split at `;`, `&&`, `||` and `|`, so `sleep 1; am start ...` counts.
+ * Works for one shell string and for separate args. Empty for anything else.
+ */
+export function shellCommands(args: unknown[]): string[] {
+  if (args[0] !== "shell" || !args.every(arg => typeof arg === "string")) return [];
+  return (args.slice(1) as string[]).join(" ").split(/;|&&|\|\||\|/).map(part => part.trim()).filter(Boolean);
 }
 
 /** The JSON body of an /adb call, read from a copy before the route reads it. Multipart uploads are skipped. */

@@ -238,7 +238,6 @@ async function adbRoute(req, ticket, key) {
   }
 }
 
-/** Runs one parsed adb request. Errors before adb starts (bad input, a file over the limit) did not run the command. */
 /** Types any text through scrcpy's clipboard paste (paste-text.mjs). */
 async function paste(text, seconds) {
   try { await pasteText({ adb, ADB, SERIAL, ROOT, text, timeoutMs: seconds * 1000 }); }
@@ -246,6 +245,7 @@ async function paste(text, seconds) {
   return { exit_code: 0, stdout: "", stderr: "" };
 }
 
+/** Runs one parsed adb request. Errors before adb starts (bad input, a file over the limit) did not run the command. */
 async function runAdb(request, directory) {
   try {
     if (!(await booted())) throw new HttpError(409, "Android is not ready. Start the phone first.", false);
@@ -298,7 +298,9 @@ async function runAdb(request, directory) {
     }
     return request.binary || isScreencap(args)
       ? { png: result.stdout }
-      : { exit_code: result.exitCode, stdout: result.stdout, stderr: result.stderr };
+      : { exit_code: result.exitCode, stdout: result.stdout, stderr: result.stderr,
+        // A NUL or a replacement character: the file was binary, so `pull` is the right route (agent hint).
+        ...(/[\u0000\uFFFD]/.test(result.stdout) ? { binary_output: true } : {}) };
   } catch (error) {
     // Errors before adb starts (bad input, a file over the limit) did not run the command.
     if (error instanceof HttpError) { error.ran ??= false; throw error; }
