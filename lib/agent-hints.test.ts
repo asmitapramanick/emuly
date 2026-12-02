@@ -83,3 +83,14 @@ test("no tap hint for other adb input, failed taps or hints off", async () => {
   const off = await box.begin(tapReq(["shell", "input tap 1 2"], { ...key, "x-emuly-hints": "off" }))(json({}));
   assert.deepEqual(await off.json(), {});
 });
+
+test("an /adb am start or monkey launch gets the apps/open hint, failed or not", async () => {
+  const box = createHintBox();
+  const start = await box.begin(tapReq(["shell", "am start -n com.app/.Main"]))(json({ exit_code: 1 }));
+  assert.deepEqual((await start.json() as { hints?: unknown }).hints, [{ code: "use_apps_open", message: HINTS.use_apps_open }]);
+  const box2 = createHintBox();
+  const monkey = await box2.begin(tapReq(["shell", "monkey", "-p", "com.app", "1"]))(Response.json({ error: "x" }, { status: 502 }));
+  assert.deepEqual(await monkey.json(), { error: "x", hints: [{ code: "use_apps_open", message: HINTS.use_apps_open }] });
+  const other = await createHintBox().begin(tapReq(["shell", "am force-stop com.app"]))(json({}));
+  assert.deepEqual(await other.json(), {});
+});

@@ -30,6 +30,9 @@ export const HINTS = {
   tap_by_element: "Taps at guessed points miss when the layout moves. agent-device clicks real buttons by text and waits for them. "
     + "Setup: emuly-playbook references/tasks/agent-device.md (ask the user first). "
     + "Without it: GET /v1/phones/<id>/ui gives each element's tap point.",
+  use_apps_open: "Opening apps: POST /v1/phones/<id>/apps/open {\"packageId\":\"com.app\"} finds the launcher activity for you; "
+    + "add \"restart\":true to force-stop first or \"clear_data\":true to reset the app. The reply names the app in front. "
+    + "GET /v1/phones/<id>/apps lists the packages.",
 } as const;
 export type HintCode = keyof typeof HINTS;
 export type Hint = { code: HintCode; message: string };
@@ -101,11 +104,20 @@ const isAdb = (request: Request) => request.method === "POST" && /^\/v1\/phones\
 
 /** The slow call this reply answers, if any. */
 function triggerOf(request: Request, response: Response, sent?: AdbBody): HintCode | undefined {
-  if (!isAdb(request) || !response.ok) return undefined;
+  if (!isAdb(request)) return undefined;
+  // A failed launch is when the agent reads the reply most closely, so this one also goes on errors.
+  if (isLaunch(sent?.args)) return "use_apps_open";
+  if (!response.ok) return undefined;
   // `/adb` answers screencap with image/png; pull and bugreport answer octet-stream.
   if ((response.headers.get("content-type") ?? "").startsWith("image/png")) return "use_screenshot_route";
   if (isTap(sent?.args)) return "tap_by_element";
   return undefined;
+}
+
+/** `am start ...` or `monkey -p <package> ...`, sent as one shell string or as separate args. */
+function isLaunch(args: unknown): boolean {
+  if (!Array.isArray(args) || args[0] !== "shell" || !args.every(arg => typeof arg === "string")) return false;
+  return /^(?:am\s+start(?:-activity)?\b|monkey\s+.*-p\s)/.test(args.slice(1).join(" ").trim());
 }
 
 /** `input tap X Y`, sent as one shell string or as separate args. */

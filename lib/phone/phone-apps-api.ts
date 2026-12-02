@@ -138,7 +138,8 @@ export function createPhoneAppsApi({ user, phone, runner, upgrade, sharedAdmissi
         if (!input || typeof input !== "object" || Array.isArray(input)) bad(400, "Invalid request.");
         if (route === "apps/open") {
           if (typeof input.packageId !== "string" || !/^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/.test(input.packageId) || input.packageId.length > 255) bad(400, "packageId must be an Android package name such as com.example.app.", { field: "packageId" });
-          options.json = { packageId: input.packageId };
+          for (const field of ["restart", "clear_data"]) if (field in input && typeof input[field] !== "boolean") bad(400, `${field} must be true or false.`, { field });
+          options.json = { packageId: input.packageId, ...(input.restart ? { restart: true } : {}), ...(input.clear_data ? { clear_data: true } : {}) };
         } else {
           if (!["url", "upload"].includes(input.source)) bad(400, "source must be url or upload.", { field: "source", allowed: ["url", "upload"] });
           if (typeof input.key !== "string" || !/^[0-9a-f-]{36}$/.test(input.key)) bad(400, "key must be a UUID.", { field: "key" });

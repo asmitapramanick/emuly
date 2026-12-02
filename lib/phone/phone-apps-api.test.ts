@@ -193,6 +193,7 @@ test("Apps input errors name the field the agent must fix", async () => {
     phone: () => ({ state: "running", android_state: "ready" }), runner: async () => Response.json({ ok: true }) });
   const cases: [string[], unknown, string][] = [
     [["apps", "open"], { packageId: "nope" }, "packageId"],
+    [["apps", "open"], { packageId: "com.example.app", restart: "yes" }, "restart"],
     [["app-installs"], { source: "disk", key: "00000000-0000-0000-0000-000000000000" }, "source"],
     [["app-installs"], { source: "url", key: "x" }, "key"],
     [["app-installs"], { source: "url", key: "00000000-0000-0000-0000-000000000000", url: "http://example.com/a.apk" }, "url"],

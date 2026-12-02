@@ -511,7 +511,7 @@ const routes = {
   "POST /text": createTextRoute({ adb }),
 
   "GET /apps": () => apps.inventory(),
-  "POST /apps/open": ({ packageId }) => apps.open(packageId),
+  "POST /apps/open": ({ packageId, restart, clear_data }) => apps.open(packageId, { restart: restart === true, clearData: clear_data === true }),
   "GET /app-installs": () => apps.list(),
   "POST /app-installs": body => apps.create(body),
   "GET /file-fetches": () => fetches.list(),
