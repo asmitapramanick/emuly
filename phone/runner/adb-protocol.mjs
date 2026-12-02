@@ -296,8 +296,10 @@ export function inputTextArg(text) {
 export function planInputText(args) {
   const raw = inputTextOf(args);
   if (raw === null || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(raw)) return null;
-  if (handEscaped(raw)) {
-    const typed = unescapeTyped(raw);
+  const typed = escapedTyped(raw);
+  // `''` types nothing, and input text fails on it: run it as sent, with no report.
+  if (typed === "") return null;
+  if (typed !== null) {
     // input text cannot type non-ASCII, and long text is slow: paste what the escapes mean.
     if (/[^\x20-\x7e]/.test(typed) || typed.length > 500)
       return { run: { paste: typed }, report: { typed, typed_with: "paste", fixed: [pasteReason(typed)], tip: INPUT_TEXT_TIP } };
@@ -333,32 +335,33 @@ function inputTextOf(args) {
   return one && !/[;|&]/.test(one[1]) ? one[1] : null;
 }
 
-const SHELL_CHARS = /[\\'"`$&|;<>()*?!#~{}[\]]/;
 
 /**
- * True when the agent escaped the text in full, so the device shell gives `input text` one word:
- * - one single-quoted word, where `'\''` writes a quote: `'it'\''s'`
- * - one double-quoted word with no bare `$`, backtick or `"` inside
- * - `%s` or backslash escapes, and no bare space or shell character left: `a\&b`, `hello%sworld`
- * `'a' and 'b'` or `hello world\!` are not: the shell would split them or lose a part.
- * @param {string} raw
+ * One part of a shell word: a single-quoted part (backslash literal), a double-quoted part with no
+ * bare `$`, backtick or `"`, a backslash escape, or one plain character that the shell keeps as is.
  */
-function handEscaped(raw) {
-  if (/^'(?:[^']|'\\'')*'$/.test(raw)) return true;
-  if (/^"(?:[^"\\$`]|\\.)*"$/.test(raw)) return true;
-  if (!/%s|\\[^A-Za-z0-9]/.test(raw)) return false;
-  const rest = raw.replace(/\\./g, "");
-  return !rest.includes(" ") && !SHELL_CHARS.test(rest);
-}
+const WORD_PART = /'([^']*)'|"((?:[^"\\$`]|\\.)*)"|\\(.)|([^\s\\'"`$&|;<>()*?!#~{}[\]])/gy;
 
-/** What hand-escaped text types: outer quotes off, %s as a space, backslash escapes undone. @param {string} raw */
-function unescapeTyped(raw) {
-  const quoted = /^(['"])(.*)\1$/.exec(raw);
-  // Inside single quotes a backslash is literal; '\'' is how a quote is written.
-  // Inside double quotes sh removes a backslash only before $ ` " \; before anything else it stays.
-  const text = quoted?.[1] === "'" ? quoted[2].replace(/'\\''/g, "'")
-    : quoted ? quoted[2].replace(/\\([$`"\\])/g, "$1") : raw.replace(/\\(.)/g, "$1");
-  return text.replace(/%s/g, " ");
+/**
+ * What the device types when the agent escaped the text in full, or null when it did not.
+ * Full means the device shell reads the text as one word, so `input text` gets all of it:
+ * `'it'\''s'`, `'it'"'"'s'`, `"a b"`, `a\&b`, `hello%sworld`. A word that holds no quote,
+ * `%s` or escape is plain text. `'a' and 'b'` and `hello world\!` are not one word: the shell
+ * would split them or lose a part, so they are escaped here.
+ * @param {string} raw
+ * @returns {string | null}
+ */
+function escapedTyped(raw) {
+  if (!/['"]|%s|\\[^A-Za-z0-9]/.test(raw)) return null;
+  let typed = "";
+  WORD_PART.lastIndex = 0;
+  while (WORD_PART.lastIndex < raw.length) {
+    const part = WORD_PART.exec(raw);
+    if (!part) return null;
+    // Inside double quotes sh removes a backslash only before $ ` " \; before anything else it stays.
+    typed += part[1] ?? part[2]?.replace(/\\([$`"\\])/g, "$1") ?? part[3] ?? part[4];
+  }
+  return typed.replace(/%s/g, " ");
 }
 
 /** A screenshot is binary instead of JSON encoded.

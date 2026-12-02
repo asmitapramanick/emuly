@@ -358,8 +358,8 @@ export async function createApps({ root, sdk, run, adb, exclusive, booted, onCha
       if (!component || !/^[A-Za-z0-9_.$]+\/[A-Za-z0-9_.$]+$/.test(component) || component.split("/")[0] !== packageId)
         fail(409, "no_launcher", "This app has no launcher activity.");
       if (clearData) {
-        // pm clear also stops the app.
-        if (!/Success/.test(await adb(["shell", "pm", "clear", "--user", "0", packageId]))) fail(409, "launch_failed", "Android could not clear this app's data. Refresh apps and try again.");
+        // pm clear also stops the app. A non-zero exit rejects; treat it like a "Failed" output.
+        if (!/Success/.test(await adb(["shell", "pm", "clear", "--user", "0", packageId]).catch(() => ""))) fail(409, "launch_failed", "Android could not clear this app's data. Refresh apps and try again.");
       } else if (restart) await adb(["shell", "am", "force-stop", "--user", "0", packageId]);
       // adb joins shell arguments; preserve a valid inner-class '$' literally. -W waits until the app is in front.
       // A cold start after pm clear can be slow. Wait 30 s, then answer with a clear error and not a raw 500.

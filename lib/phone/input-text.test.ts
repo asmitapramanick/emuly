@@ -41,12 +41,20 @@ test("/adb input text: non-ASCII and long text are pasted", () => {
 });
 
 test("/adb input text: hand-escaped text is sent as is, never escaped twice", () => {
-  for (const [text, typed] of [["hello%sworld", "hello world"], ["'it'\\''s'", "it's"], ["a\\&b", "a&b"]]) {
+  for (const [text, typed] of [["hello%sworld", "hello world"], ["'it'\\''s'", "it's"], ["'it'\"'\"'s'", "it's"], ["'a'\"b\"", "ab"], ["\"a b\"", "a b"], ["a\\&b", "a&b"]]) {
     const plan = planInputText(shell(text))!;
     assert.deepEqual(plan.run, { shell: shell(text) }, text);
     assert.equal(plan.report.typed, typed, text);
     assert.deepEqual(plan.report.fixed, []);
   }
+});
+
+test("/adb input text: empty quotes run as sent with no report, and half-quoted text is escaped", () => {
+  assert.equal(planInputText(shell("''")), null);
+  assert.equal(planInputText(shell('""')), null);
+  const plan = planInputText(shell("'a' and 'b'"))!;
+  assert.deepEqual(plan.run, { shell: ["shell", "input", "text", inputTextArg("'a' and 'b'")] });
+  assert.equal(plan.report.typed, "'a' and 'b'");
 });
 
 test("/adb input text: partly escaped text is escaped in full, so no part is lost", () => {
