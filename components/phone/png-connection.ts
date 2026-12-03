@@ -1,4 +1,10 @@
-/** A single connection supplies fallback images. Consumers discard superseded frames. */
+import { directFailed, streamTicketUrl } from "./phone-video-connection.ts";
+
+/**
+ * A single connection supplies fallback images. Consumers discard superseded frames.
+ * Its socket goes through Vercel and needs a relay ticket (two Turso writes). While the video tries the
+ * direct port, it opens nothing and throws, so the page shows screen.png. After a direct failure it opens.
+ */
 export function pngConnection(id: string, signal: AbortSignal) {
   let socket: WebSocket | undefined;
   let opening: Promise<void> | undefined;
@@ -7,7 +13,8 @@ export function pngConnection(id: string, signal: AbortSignal) {
   const close = () => { socket?.close(); socket = undefined; latest = undefined; wake?.(); };
   signal.addEventListener("abort", close, { once: true });
   async function connect() {
-    const response = await fetch(`/app/phones/${encodeURIComponent(id)}/stream-ticket`, {
+    if (!directFailed(id)) throw new Error("No relay while the direct port works");
+    const response = await fetch(streamTicketUrl(id, { relay: true }), {
       method: "POST", signal, cache: "no-store",
     });
     if (!response.ok) throw new Error("Stream unavailable");

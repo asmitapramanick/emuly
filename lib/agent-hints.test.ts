@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createHintBox, HINTS } from "./agent-hints.ts";
+import { createHintBox, HINTS, noteAdbArgs } from "./agent-hints.ts";
 
 const base = "https://emuly.test";
 const key = { authorization: "Bearer emk_test" };
@@ -145,4 +145,15 @@ test("a 401 gets no hint and adds no caller", async () => {
   const denied = await box.begin(req("POST", "/v1/phones/p1/adb"))(new Response(new Uint8Array([1]), { status: 401, headers: { "content-type": "image/png" } }));
   assert.equal(denied.headers.get("x-emuly-hint"), null);
   assert.deepEqual(await (await box.begin(req("GET", "/v1/phones/p1"))(json({}))).json(), {});
+});
+
+test("a multipart /adb install gets the app-installs hint once the route notes its args", async () => {
+  const form = new FormData();
+  form.set("args", JSON.stringify(["install", "@file0"]));
+  form.set("file0", new Blob([new Uint8Array(8)]), "a.apk");
+  const request = new Request(base + "/v1/phones/p1/adb", { method: "POST", headers: key, body: form });
+  const finish = createHintBox().begin(request);
+  noteAdbArgs(request, ["install", "@file0"]); // what the adb route does after it reads the form
+  const reply = await finish(json({ exit_code: 0 }));
+  assert.deepEqual((await reply.json() as { hints?: { code: string }[] }).hints?.map(h => h.code), ["use_app_installs"]);
 });

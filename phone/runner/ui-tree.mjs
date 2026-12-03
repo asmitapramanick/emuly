@@ -27,7 +27,8 @@ const decode = value => value.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (whole, name
 
 function attributes(tag) {
   const result = {};
-  for (const [, name, value] of tag.matchAll(/([\w-]+)="([^"]*)"/g)) result[name] = decode(value);
+  // XML allows both quote styles. Android writes text='a"b' when the value has a double quote.
+  for (const [, name, double, single] of tag.matchAll(/([\w-]+)=(?:"([^"]*)"|'([^']*)')/g)) result[name] = decode(double ?? single);
   return result;
 }
 

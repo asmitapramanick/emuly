@@ -139,3 +139,32 @@ test("seq is stored, so a restart that expires an upload raises it past the old 
     assert.equal(recovered.status(operation.id).seq, operation.seq + 1);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("apps/open finds the launcher activity, also for an app with two launcher activities", async () => {
+  const google = "com.google.android.googlequicksearchbox";
+  const launchers: Record<string, string> = {
+    "com.one": "com.one/.Main\n",
+    // Real output shape for the Google app: two launcher activities. resolve-activity returned the chooser here.
+    [google]: `${google}/com.google.android.apps.gsa.searchnow.VoiceSearchActivity\n${google}/com.google.android.apps.gsa.searchnow.SearchActivity\n`,
+    "com.none": "No activities found\n",
+    "com.other": "com.elsewhere/.Main\n",
+  };
+  const started: string[] = [];
+  const adb = async (args: string[]) => {
+    const line = args.join(" ");
+    if (line.includes("list packages")) return `package:${args.at(-1)} versionCode:1\n`;
+    if (line.includes("query-activities")) return launchers[args.at(-1)!] ?? "";
+    if (line.includes("am start")) { started.push(args.at(-1)!); return "Status: ok\n"; }
+    return "";
+  };
+  const root = await mkdtemp(join(tmpdir(), "apps-open-"));
+  try {
+    const apps = await createApps({ root, sdk: "/unavailable-sdk", run: async () => "", adb, booted: async () => true,
+      exclusive: async (work: () => Promise<unknown>) => work() });
+    assert.equal((await apps.open("com.one")).component, "com.one/.Main");
+    assert.equal((await apps.open(google)).component, `${google}/com.google.android.apps.gsa.searchnow.VoiceSearchActivity`);
+    assert.deepEqual(started, ["'com.one/.Main'", `'${google}/com.google.android.apps.gsa.searchnow.VoiceSearchActivity'`]);
+    await assert.rejects(apps.open("com.none"), (error: { status?: number; code?: string }) => error.status === 409);
+    await assert.rejects(apps.open("com.other"), (error: { status?: number }) => error.status === 409);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

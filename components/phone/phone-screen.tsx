@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { downloadRecording, usePhoneVideo } from "@/components/phone/use-phone-video";
 import { AgentOverlay } from "@/components/phone/agent-overlay";
 import { pngConnection } from "@/components/phone/png-connection";
+import { MAX_TEXT, textToSend } from "@/components/phone/phone-text-input";
 import { screenPoint, phoneKeys } from "@/lib/phone/phone-video";
 import { copyText, useToast } from "@/components/ui/ui-provider";
 import { Button } from "@/components/ui/button";
@@ -215,6 +216,22 @@ export function PhoneScreen({ id, live, resting, quality = "auto", aspect = 0.5 
     element?.addEventListener("wheel", handler, { passive: false });
     return () => element?.removeEventListener("wheel", handler);
   }, []);
+  // Browsers send typed text (beforeinput, composition) only to an editable element, never to the stage div.
+  // So a mouse or pen click focuses this hidden textarea. A touch focuses the stage, so the phone's own
+  // keyboard does not cover the screen on each tap. React's onBeforeInput is not the native event, so listen directly.
+  const textInput = useRef<HTMLTextAreaElement>(null);
+  const sendText = useRef<(event: InputEvent) => void>(() => {});
+  sendText.current = event => {
+    const text = textToSend(event);
+    if (!video.active || text === undefined) return;
+    event.preventDefault(); video.send({ type: "paste", text });
+  };
+  useEffect(() => {
+    const element = textInput.current;
+    const handler = (event: InputEvent) => sendText.current(event);
+    element?.addEventListener("beforeinput", handler);
+    return () => element?.removeEventListener("beforeinput", handler);
+  }, []);
   const showCanvas = video.painted && (video.active || !frame || video.lastFrameAt.current >= screenshotAt);
   const fresh = live && !video.stopped && (video.active || screenshotFresh);
   const reconnecting = live && !video.stopped && !fresh;
@@ -288,7 +305,8 @@ export function PhoneScreen({ id, live, resting, quality = "auto", aspect = 0.5 
     <div ref={stage} className={`${s.screenTouch} ${!live || video.stopped ? s.screenDim : ""}`}
       role="application" tabIndex={fresh ? 0 : -1} aria-label="Phone screen. Focus to use keyboard and paste."
       onPointerDown={event => {
-        event.currentTarget.focus();
+        if (event.pointerType === "touch") event.currentTarget.focus();
+        else textInput.current?.focus({ preventScroll: true });
         const point = position(event);
         if (!point || !fresh) return;
         if (!video.active) { void input({ type: "tap", x: point.x, y: point.y }); return; }
@@ -327,14 +345,22 @@ export function PhoneScreen({ id, live, resting, quality = "auto", aspect = 0.5 
         if (!video.active) return;
         event.preventDefault(); const text = event.clipboardData.getData("text/plain");
         if (text) video.send({ type: "paste", text: text.slice(0, 2000) });
-      }} onCompositionEnd={event => { if (event.data) video.send({ type: "paste", text: event.data }); }}
-      onBlur={() => {
+      }} onCompositionEnd={event => {
+        if (event.data && video.active) video.send({ type: "paste", text: event.data.slice(0, MAX_TEXT) });
+        // The composed word stays in the hidden textarea; clear it so the next word starts empty.
+        if (textInput.current) textInput.current.value = "";
+      }}
+      onBlur={event => {
+        // Focus that moves between the stage and its textarea stays on the screen.
+        if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
         for (const key of pressed.current) video.send({ type: "key", key, action: "up" });
         pressed.current.clear();
         for (const pointer of pointers.current.values()) video.send({ type: "touch", action: "cancel", pointer, x: 0, y: 0,
           width: canvas.current?.width ?? 1, height: canvas.current?.height ?? 1 });
         pointers.current.clear();
       }}>
+      <textarea ref={textInput} className={s.textInput} aria-hidden="true" tabIndex={-1} autoComplete="off"
+        autoCorrect="off" autoCapitalize="off" spellCheck={false} />
       <canvas ref={canvas} className={s.screenImage} style={{ display: showCanvas ? "block" : "none" }} aria-label="Live Android screen" />
       {frame && <img ref={image} src={frame} alt="Android screen" className={s.screenImage} style={{ display: showCanvas ? "none" : "block" }} />}
       {!frame && !video.painted && <div className={s.screenPlaceholder} style={{ aspectRatio: aspect, width: `calc(var(--screen-height) * ${aspect})` }}>{video.stopped ? "Phone stopped" : live ? (video.starting ? "Starting video..." : "Connecting to the screen...") : resting ? "Resting" : "Waiting for Android..."}</div>}

@@ -37,3 +37,13 @@ test("the reader retries null root node, then fails with a hint", async () => {
   await assert.rejects(failing.read(), (error: Error & { status: number; code: string }) =>
     error.status === 503 && error.code === "ui_unavailable" && /null root node\) after 4 tries/.test(error.message) && /screenshot/.test(error.message));
 });
+
+test("parseUi reads single-quoted attributes, as Android writes text that has a double quote", () => {
+  // Captured from a real dump on 3 Dec 2026 after typing a"b c into Settings search.
+  const xml = `<hierarchy rotation="0"><node index="0" text='a"b c' resource-id="android:id/search_src_text" class="android.widget.EditText" package="com.android.settings" content-desc="" clickable="true" enabled="true" bounds="[0,0][100,100]" />`
+    + `<node index="1" text="it&apos;s &quot;x&quot;" resource-id="" class="android.widget.TextView" package="com.android.settings" content-desc='say "hi"' clickable="false" enabled="true" bounds="[0,100][100,200]" /></hierarchy>`;
+  const nodes = parseUi(xml)!.nodes as { text?: string; desc?: string }[];
+  assert.equal(nodes[0]!.text, 'a"b c');
+  assert.equal(nodes[1]!.text, `it's "x"`);
+  assert.equal(nodes[1]!.desc, 'say "hi"');
+});

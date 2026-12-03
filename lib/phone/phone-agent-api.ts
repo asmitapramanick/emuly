@@ -20,6 +20,7 @@ import { runnerUpdateMessage } from "./phone-response.ts";
 import { bootProgress } from "./boot-progress.ts";
 import { browserUrl, openPhone, tellUser } from "./open-phone.ts";
 import { checkScreenFirst } from "../agent-help.ts";
+import { noteAdbArgs } from "../agent-hints.ts";
 import { phoneNotReady } from "./phone-not-ready.ts";
 import { NOT_HEADING_TO_READY, phoneStage, type PhoneFacts, type PhoneStage } from "./phone-stage.ts";
 
@@ -480,6 +481,7 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
         }
         const input = adbInput(argsValue, timeoutValue, uploaded.length);
         args = input.args;
+        noteAdbArgs(request, args);
         const timeout_s = input.timeout_s;
         loggable = true;
         const download = isDownload(args);

@@ -97,8 +97,7 @@ export async function createApps({ root, sdk, run, adb, exclusive, booted, onCha
   async function inventory() {
     await guardReady();
     const output = await adb(["shell", "pm", "list", "packages", "-3", "--show-versioncode"]);
-    const launchers = await adb(["shell", "cmd", "package", "query-activities", "--components", "--user", "0", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER"]);
-    const launchable = new Set(launchers.split("\n").map(line => line.trim()).filter(line => /^[A-Za-z0-9_.$]+\/[A-Za-z0-9_.$]+$/.test(line)).map(line => line.split("/")[0]));
+    const launchable = new Set((await launcherComponents()).map(component => component.split("/")[0]));
     const apps = [];
     for (const line of output.split("\n")) {
       const match = line.trim().match(/^package:(\S+)(?:\s+versionCode:(\d+))?$/);
@@ -106,6 +105,16 @@ export async function createApps({ root, sdk, run, adb, exclusive, booted, onCha
       apps.push({ packageId: match[1], versionCode: match[2] ?? null, launchable: launchable.has(match[1]) });
     }
     return { apps: apps.sort((a, b) => a.packageId.localeCompare(b.packageId)), fetchedAt: new Date().toISOString() };
+  }
+  /**
+   * Launcher activities as package/activity, in Android's order. inventory and open both use it, so an app
+   * that the list shows as launchable can be opened. Not resolve-activity: for an app with two launcher
+   * activities it returns Android's chooser (ResolverActivity), not one of the app's activities.
+   */
+  async function launcherComponents(packageId) {
+    const output = await adb(["shell", "cmd", "package", "query-activities", "--components", "--user", "0",
+      "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", ...(packageId ? [packageId] : [])]);
+    return output.split("\n").map(line => line.trim()).filter(line => /^[A-Za-z0-9_.$]+\/[A-Za-z0-9_.$]+$/.test(line));
   }
   async function installedVersion(packageId) {
     const output = await adb(["shell", "pm", "list", "packages", "--show-versioncode", packageId]);
@@ -353,10 +362,9 @@ export async function createApps({ root, sdk, run, adb, exclusive, booted, onCha
       await guardReady();
       if (!validPackage(packageId)) fail(400, "invalid_package", "Invalid package ID.");
       if (!await installedVersion(packageId)) fail(404, "not_installed", "This app is no longer installed.");
-      const output = await adb(["shell", "cmd", "package", "resolve-activity", "--brief", "--user", "0", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", packageId]);
-      const component = output.trim().split("\n").at(-1);
-      if (!component || !/^[A-Za-z0-9_.$]+\/[A-Za-z0-9_.$]+$/.test(component) || component.split("/")[0] !== packageId)
-        fail(409, "no_launcher", "This app has no launcher activity.");
+      // The first launcher activity of the package, in the order Android lists them.
+      const component = (await launcherComponents(packageId)).find(line => line.split("/")[0] === packageId);
+      if (!component) fail(409, "no_launcher", "This app has no launcher activity.");
       if (clearData) {
         // pm clear also stops the app. A non-zero exit rejects; treat it like a "Failed" output.
         if (!/Success/.test(await adb(["shell", "pm", "clear", "--user", "0", packageId]).catch(() => ""))) fail(409, "launch_failed", "Android could not clear this app's data. Refresh apps and try again.");

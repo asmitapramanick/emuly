@@ -35,3 +35,19 @@ test("a keep is keeping in every state, because it never starts Android", () => 
     assert.equal(phoneStage({ state, android_state: "idle", keeping: 1 }), "keeping", state);
   }
 });
+
+test("a start never goes back from android_setup to codespace_starting", async () => {
+  // The rows a start writes: phone-mutations.ts start, then phone-lifecycle.ts while GitHub starts it.
+  const { START_PENDING_DETAIL } = await import("./phone-lifecycle.ts");
+  const rows: PhoneFacts[] = [
+    { state: "stopped" },
+    { state: "booting", state_detail: START_PENDING_DETAIL },
+    { state: "booting", state_detail: null },
+    { state: "booting", state_detail: "Installing Android and starting the runner. The first setup takes several minutes." },
+    { state: "running", android_state: "booting" },
+    { state: "running", android_state: "ready" },
+  ];
+  const order = ["stopped", "codespace_starting", "android_setup", "emulator_booting", "ready"];
+  const stages = rows.map(phoneStage);
+  for (let i = 1; i < stages.length; i++) assert.ok(order.indexOf(stages[i]!) >= order.indexOf(stages[i - 1]!), stages.join(" -> "));
+});

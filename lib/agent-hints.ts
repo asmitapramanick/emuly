@@ -108,12 +108,21 @@ export function createHintBox(now: () => number = Date.now): HintBox {
       const caller = callerKey(request);
       if (!caller) return async response => response;
       const sent = readAdbBody(request);
-      return async response => finish(caller, request, response, await sent);
+      return async response => finish(caller, request, response, notedArgs.has(request) ? { args: notedArgs.get(request) } : await sent);
     },
   };
 }
 
 type AdbBody = { args?: unknown };
+
+/** Args the adb route parsed, by request. The route reads JSON and multipart; the hints need not parse again. */
+const notedArgs = new WeakMap<Request, unknown[]>();
+
+/**
+ * The adb route calls this after it reads the body, so a multipart call (`install @file0`) gets its hint.
+ * Without a note, the hints read a small JSON body themselves (readAdbBody).
+ */
+export function noteAdbArgs(request: Request, args: unknown[]) { notedArgs.set(request, args); }
 
 const isAdb = (request: Request) => request.method === "POST" && /^\/v1\/phones\/[^/]+\/adb\/?$/.test(new URL(request.url).pathname);
 

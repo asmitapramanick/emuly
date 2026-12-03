@@ -9,6 +9,7 @@
 .screenTouch { position: relative; width: fit-content; max-width: 100%; margin: auto; background: #0b0e14; border-radius: 14px; overflow: hidden; cursor: url("/cursors/touch.svg") 16 16, pointer; touch-action: none; outline: 1px solid var(--line); box-shadow: 0 4px 16px var(--shadow); }
 .screenTouch:active { cursor: url("/cursors/touch-pressed.svg") 16 16, pointer; }
 .screenTouch.screenDim { cursor: default; }
+.textInput { position: absolute; left: 0; top: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; resize: none; pointer-events: none; caret-color: transparent; }
 .screenTouch:focus-visible { outline: 2px solid #b6caff; outline-offset: 4px; }
 .screenImage { display: block; width: auto; height: auto; max-width: 100%; max-height: var(--screen-height); }
 .screenDim { opacity: .5; }
