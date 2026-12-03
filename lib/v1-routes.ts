@@ -5,7 +5,7 @@
  */
 export const V1_ROUTES: readonly string[] = [
   "POST /v1/agent/device", "POST /v1/agent/device/token", "POST /v1/agent/setup-code", "POST /v1/agent/token",
-  "GET /v1/cli", "GET /v1/me", "GET /v1/usage", "GET /v1/settings", "PATCH /v1/settings", "POST /v1/update/dismiss",
+  "GET /v1/cli", "GET /v1/me", "POST /v1/feedback", "GET /v1/usage", "GET /v1/settings", "PATCH /v1/settings", "POST /v1/update/dismiss",
   "GET /v1/phones", "POST /v1/phones", "GET /v1/phones/{id}", "DELETE /v1/phones/{id}",
   "POST /v1/phones/{id}/start", "POST /v1/phones/{id}/stop", "POST /v1/phones/{id}/keep",
   "POST /v1/phones/{id}/adb", "POST /v1/phones/{id}/adb/upload",

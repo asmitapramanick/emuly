@@ -7,6 +7,8 @@ import { asyncDb } from "../../lib/data/async-db";
 import { unreadAutoStops } from "../../lib/shared/hours";
 import { AutoStopNotice } from "@/components/shell/auto-stop-notice";
 import { webhookControl } from "../../lib/webhooks/webhook-control";
+import { signIdentity, userJotConfig } from "../../lib/feedback/userjot";
+import { UserJotWidget } from "@/components/shell/userjot-widget";
 
 /** Console shell wrapper + mobile tabbar (board 05).
     Topbars are rendered per page (dashboard nav vs phone breadcrumb). */
@@ -17,6 +19,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 async function AuthenticatedShell({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
   const [hooks, autoStops] = await Promise.all([webhookControl().list(user.id), unreadAutoStops(asyncDb(), user.id)]);
+  const userJot = userJotConfig();
   const disabledWebhooks = hooks.filter(hook => !hook.enabled && hook.failing_since);
   return (
     <div className={s.app}>
@@ -26,6 +29,7 @@ async function AuthenticatedShell({ children }: { children: React.ReactNode }) {
         <Link href="/app/settings/webhooks">Review Webhooks</Link>
       </aside>}
       {children}
+      {userJot && <UserJotWidget projectId={userJot.projectId} token={signIdentity(user, userJot)} />}
       <nav className={s.tabbar} aria-label="Console">
         <Link href="/app" className={s.tabOn}>Phones</Link>
         
