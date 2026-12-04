@@ -528,4 +528,10 @@ export const MIGRATIONS = [
   ALTER TABLE phones ADD COLUMN writable_system INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE phones ADD COLUMN writable_system_at TEXT;
   `,
+  // Time to update the skill (lib/diagnostics/api-usage.ts): one row per caller that sent an old skill
+  // version. caller is a hash of a hash of the agent key or session, never the key. Times are rounded
+  // to the minute. Rows live 180 days, like the other API counts.
+  `CREATE TABLE diagnostic_skill_updates (
+    caller TEXT PRIMARY KEY, old_version TEXT NOT NULL, old_at INTEGER NOT NULL, new_at INTEGER
+  );`,
 ];

@@ -1,6 +1,12 @@
 import { assertSelfHostEnvironment } from "./bin/selfhost-guard.mjs";
 assertSelfHostEnvironment();
 import type { NextConfig } from "next";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+
+// The CLI hash for the old_cli count (lib/diagnostics/api-usage.ts). Only /v1/cli ships bin/emuly.mjs,
+// so every other route gets the hash at build time. CR removed, as app/v1/cli/route.ts serves the file.
+const cliSha7 = createHash("sha256").update(readFileSync("bin/emuly.mjs", "utf8").split(String.fromCharCode(13)).join("")).digest("hex").slice(0, 7);
 // Each guide serves HTML or Markdown by Accept. Keep in step with lib/articles/index.ts.
 const GUIDE_PATHS = ["/run-android-emulator-in-the-cloud-free", "/free-cloud-android-emulator-for-ai-agents", "/android-emulator-in-github-codespaces", "/test-apk-online", "/android-emulator-for-low-ram-laptop", "/android-emulator-without-vt-x"];
 
@@ -17,6 +23,7 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  env: { EMULY_CLI_SHA7: cliSha7 },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },

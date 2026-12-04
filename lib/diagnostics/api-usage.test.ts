@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createClient } from "../data/async-database.ts";
 import { migrateHosted } from "../data/hosted-migrations.ts";
-import { apiUsageReport, createApiUsage } from "./api-usage.ts";
+import { apiUsageReport, createApiUsage, serverCliHash } from "./api-usage.ts";
+import { skillVersion } from "../agent-runbook.ts";
 
 const PHONE = "phone-private-otter", KEY = "Bearer emk_private_secret";
 
@@ -75,6 +76,32 @@ test("patterns: retry after failure, poll after a waiting call, screenshot burst
     await usage.settled();
     const found = Object.fromEntries((await database.execute("SELECT pattern, samples FROM diagnostic_api_patterns")).rows.map(r => [r.pattern, r.samples]));
     assert.deepEqual(found, { retry_same_route: 1, poll_after_wait: 1, screenshot_burst: 1, unknown_route: 1 });
+  } finally { database.close(); }
+});
+
+test("time to update: first old call, then first newest call, per caller hash", async () => {
+  const { database, usage } = await fixture();
+  try {
+    const call = (now: number, skill: string) => usage.record({ method: "GET", pathname: "/v1/phones",
+      headers: new Headers({ authorization: KEY, "x-emuly-skill": skill }), status: 200, durationMs: 1, now }, "caller-c");
+    call(60_000, "aaaaaaaaaaaa"); call(120_000, "bbbbbbbbbbbb"); call(180_000, skillVersion()); call(240_000, skillVersion());
+    await usage.settled();
+    const rows = (await database.execute("SELECT * FROM diagnostic_skill_updates")).rows;
+    assert.equal(rows.length, 1);
+    assert.deepEqual([rows[0]!.old_version, rows[0]!.old_at, rows[0]!.new_at], ["aaaaaaaaaaaa", 60_000, 180_000]);
+    assert.ok(!String(rows[0]!.caller).includes("caller-c") && !String(rows[0]!.caller).includes("emk_"));
+  } finally { database.close(); }
+});
+
+test("old_cli: a CLI call with a hash that is not this server's emuly.mjs", async () => {
+  const { database, usage } = await fixture();
+  try {
+    const call = (cli: string) => usage.record({ method: "GET", pathname: "/v1/phones",
+      headers: new Headers({ authorization: KEY, "x-emuly-client": cli }), status: 200, durationMs: 1 });
+    call("cli/0000000"); call(`cli/${serverCliHash()}`);
+    await usage.settled();
+    const found = (await database.execute("SELECT pattern, samples FROM diagnostic_api_patterns")).rows.map(r => [r.pattern, r.samples]);
+    assert.deepEqual(found, [["old_cli", 1]]);
   } finally { database.close(); }
 });
 

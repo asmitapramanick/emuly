@@ -38,16 +38,25 @@ test("any /v1 reply tells an old skill, once per reply, and leaves other callers
   const body = await old.json();
   assert.equal(body.error, "busy");
   assert.equal(body.skill_update.installed, "000000000000");
+  assert.equal(Object.keys(body)[0], "skill_update", "the hint goes first");
+  assert.equal(old.headers.get("x-emuly-skill-update"), latest);
 
   for (const response of [
     await withSkillUpdate(reply({ error: "busy" }), call(latest), latest, base, "emuly-playbook"),
     await withSkillUpdate(reply({ error: "busy" }), call(), latest, base, "emuly-playbook"),
   ]) assert.equal((await response.json()).skill_update, undefined);
 
-  const listed = await withSkillUpdate(reply({ phones: [], skill_update: { latest: "kept" } }), call("000000000000"), latest, base, "emuly-playbook");
-  assert.equal((await listed.json()).skill_update.latest, "kept");
+  // The phone list adds its own hint, also for a caller with no header: it moves first and gets the header.
+  for (const header of ["000000000000", undefined]) {
+    const listed = await withSkillUpdate(reply({ phones: [], skill_update: { latest: "kept" } }), call(header), latest, base, "emuly-playbook");
+    const listBody = await listed.json();
+    assert.deepEqual([Object.keys(listBody)[0], listBody.skill_update.latest], ["skill_update", "kept"]);
+    assert.equal(listed.headers.get("x-emuly-skill-update"), latest);
+  }
   const png = reply("PNG", "image/png");
-  assert.equal(await withSkillUpdate(png, call("000000000000"), latest, base, "emuly-playbook"), png);
+  const image = await withSkillUpdate(png, call("000000000000"), latest, base, "emuly-playbook");
+  assert.equal(image, png, "an image reply never changes");
+  assert.equal(image.headers.get("x-emuly-skill-update"), null);
 });
 
 test("every skill call sends the version header, not only the phone list", () => {

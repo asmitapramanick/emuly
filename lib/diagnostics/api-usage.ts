@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { releaseId } from "./release.ts";
 import type { Client } from "@libsql/client";
 import { V1_ROUTES } from "../v1-routes.ts";
@@ -26,7 +29,7 @@ export const apiClients = ["cli", "skill", "browser", "curl", "other"] as const;
 export const apiAuth = ["agent_key", "session", "none"] as const;
 export const apiPatterns = ["poll_after_wait", "retry_same_route", "screenshot_burst", "unknown_route", "old_client",
   // Update hints sent, and downloads that show an update or install happened.
-  "skill_hint_sent", "cli_hint_sent", "skill_download", "cli_download"] as const;
+  "skill_hint_sent", "cli_hint_sent", "skill_download", "cli_download", "old_cli"] as const;
 export type ApiPattern = typeof apiPatterns[number];
 /** Error codes worth counting. Any other value in a response body becomes "other". */
 const knownErrors = new Set<string>(ERROR_CODES);
@@ -46,6 +49,20 @@ function routeTemplate(method: string, pathname: string): string {
   const upper = method.toUpperCase();
   const match = templates.find(t => (t.method === upper || (upper === "HEAD" && t.method === "GET")) && t.pattern.test(pathname));
   return match ? match.route : `${upper} unknown`;
+}
+
+/**
+ * The first 7 hex of the SHA-256 of this server's bin/emuly.mjs, the same hash the CLI sends in
+ * X-Emuly-Client (CR removed, as app/v1/cli/route.ts serves it). Null when the file is not there.
+ */
+let cliHashCache: string | null | undefined;
+export function serverCliHash(read = () => readFileSync(join(process.cwd(), "bin", "emuly.mjs"), "utf8")): string | null {
+  // next.config.ts sets this at build time: on Vercel only /v1/cli ships bin/emuly.mjs.
+  if (process.env.EMULY_CLI_SHA7) return process.env.EMULY_CLI_SHA7;
+  if (cliHashCache !== undefined && process.env.NODE_ENV === "production") return cliHashCache;
+  try { cliHashCache = createHash("sha256").update(read().split(String.fromCharCode(13)).join("")).digest("hex").slice(0, 7); }
+  catch { cliHashCache = null; }
+  return cliHashCache;
 }
 
 /** The kind of client, from headers only. The CLI sends X-Emuly-Client, the skill sends X-Emuly-Skill. */
@@ -83,6 +100,25 @@ export function createApiUsage(database: () => Client, schedule: (task: Promise<
   const sums = new Map<string, [number, number]>();
   const windows = new Map<string, Window>();
   let flushing: Promise<void> | undefined;
+  /** Time to update: the last skill state per stored caller hash, so a write happens only on a change. */
+  const skillState = new Map<string, "old" | "new">();
+  const updates: { sql: string; args: (string | number)[] }[] = [];
+
+  /**
+   * Records when a caller first sent an old skill version, and when it first sent the newest one
+   * after that. The stored id is a hash of the in-memory caller hash, never the key itself.
+   */
+  function trackSkill(caller: string, version: string, old: boolean, now: number) {
+    const id = createHash("sha256").update(`skill-update:${caller}`).digest("base64url").slice(0, 16);
+    const state = old ? "old" : "new";
+    if (skillState.get(id) === state) return;
+    skillState.set(id, state);
+    if (skillState.size > 5_000) skillState.delete(skillState.keys().next().value!);
+    const minute = Math.floor(now / 60_000) * 60_000;
+    updates.push(old
+      ? { sql: "INSERT INTO diagnostic_skill_updates (caller, old_version, old_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING", args: [id, version, minute] }
+      : { sql: "UPDATE diagnostic_skill_updates SET new_at = ? WHERE caller = ? AND new_at IS NULL", args: [minute, id] });
+  }
 
   function add(key: unknown[]) {
     const text = JSON.stringify(key);
@@ -92,8 +128,15 @@ export function createApiUsage(database: () => Client, schedule: (task: Promise<
   function patterns(call: ApiCall, route: string, now: number, caller: string, client: string, version: string): ApiPattern[] {
     const found: ApiPattern[] = [];
     if (route.endsWith(" unknown")) found.push("unknown_route");
-    if (client === "skill" && version !== "unknown"
-      && (/^[0-9a-f]{12}$/.test(version) ? version !== skillVersion() : version < AGENT_RUNBOOK_VERSION)) found.push("old_client");
+    if (client === "skill" && version !== "unknown") {
+      const old = /^[0-9a-f]{12}$/.test(version) ? version !== skillVersion() : version < AGENT_RUNBOOK_VERSION;
+      if (old) found.push("old_client");
+      if (caller) trackSkill(caller, version, old, now);
+    }
+    if (client === "cli" && version !== "unknown") {
+      const latest = serverCliHash();
+      if (latest && version !== latest) found.push("old_cli");
+    }
     if (!caller) return found;
     const w: Window = windows.get(caller) ?? { shots: [], waitAt: new Map() };
     windows.set(caller, w);
@@ -118,7 +161,7 @@ export function createApiUsage(database: () => Client, schedule: (task: Promise<
   }
 
   async function flush() {
-    while (counts.size || sums.size) {
+    while (counts.size || sums.size || updates.length) {
       const rows = [...counts].slice(0, ROUTE_LIMIT);
       for (const [key] of rows) counts.delete(key);
       const byteRows = [...sums].slice(0, ROUTE_LIMIT);
@@ -133,6 +176,7 @@ export function createApiUsage(database: () => Client, schedule: (task: Promise<
           ? { sql: `INSERT INTO diagnostic_api_patterns VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET samples = samples + excluded.samples`, args: [value[1]!, value[2]!, n] }
           : { sql: `INSERT INTO diagnostic_api VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET samples = samples + excluded.samples`, args: [...value, n] };
       }));
+      statements.push(...updates.splice(0, ROUTE_LIMIT));
       try { await database().batch(statements, "write"); }
       catch { /* Counts are best effort. A failed batch never reaches a request. */ }
     }
