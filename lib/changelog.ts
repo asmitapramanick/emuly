@@ -23,6 +23,19 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    date: "2026-12-05", version: "1.9",
+    title: "Faster APK installs, writable system and CA certificates",
+    tags: ["Speed", "CLI", "Agents"],
+    summary: "APKs reach the phone faster, and you can now change the system folder and add your own CA certificates.",
+    highlights: [
+      ["Faster repeat APK installs", "use the copy already on the phone, so nothing is uploaded again"],
+      ["Direct APK uploads", "send local APKs from the CLI and agents straight to the phone"],
+      ["Writable system", "with emuly system <phone> writable on|off lets you change Android's /system folder"],
+      ["Custom CA certificates", "with emuly cert <phone> install <ca.pem> add your own CA to Android 14+ with no restart, for HTTPS debugging tools"],
+      ["Faster app loops", "with emuly dev and adb install --incremental give a quicker build-and-install loop"],
+    ],
+  },
+  {
     date: "2026-11-29", version: "1.8",
     video: `${MEDIA}/2026-11-29.mp4`, poster: `${MEDIA}/2026-11-29.jpg`,
     title: "Live pushes from the phone",
