@@ -507,7 +507,7 @@ async function updateCli() {
   const manual = `the server has a newer emuly.mjs. Get it with: curl -fsSL ${url} -o "${self}"`;
   try {
     const mine = sha256(readFileSync(self, "utf8").split(String.fromCharCode(13)).join(""));
-    const response = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(5_000) });
+    const response = await fetch(url, { method: "HEAD", headers: { "x-emuly-client": cliClient() }, signal: AbortSignal.timeout(5_000) });
     const theirs = response.headers.get("x-emuly-cli-sha256");
     if (!response.ok || !theirs || theirs === mine) return;
   } catch { return; }

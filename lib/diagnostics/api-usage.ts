@@ -24,7 +24,9 @@ export const MIN_GROUP = 10;
 const ROUTE_LIMIT = 64;
 export const apiClients = ["cli", "skill", "browser", "curl", "other"] as const;
 export const apiAuth = ["agent_key", "session", "none"] as const;
-export const apiPatterns = ["poll_after_wait", "retry_same_route", "screenshot_burst", "unknown_route", "old_client"] as const;
+export const apiPatterns = ["poll_after_wait", "retry_same_route", "screenshot_burst", "unknown_route", "old_client",
+  // Update hints sent, and downloads that show an update or install happened.
+  "skill_hint_sent", "cli_hint_sent", "skill_download", "cli_download"] as const;
 export type ApiPattern = typeof apiPatterns[number];
 /** Error codes worth counting. Any other value in a response body becomes "other". */
 const knownErrors = new Set<string>(ERROR_CODES);
@@ -147,6 +149,11 @@ export function createApiUsage(database: () => Client, schedule: (task: Promise<
           call.status >= 400 ? errorOf(call.error) : "none", bucketOf(call.durationMs)]);
         for (const pattern of patterns(call, route, now, caller, client, version)) add(["pattern", day(now), pattern]);
       } catch { return; }
+      start();
+    },
+    /** Counts one pattern that the caller found itself, such as a hint that a reply carried. */
+    pattern(name: ApiPattern, now = Date.now()) {
+      try { add(["pattern", day(now), name]); } catch { return; }
       start();
     },
     /**

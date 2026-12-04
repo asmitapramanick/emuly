@@ -6,7 +6,7 @@ import { meterBytes } from "./meter-bytes";
 import { withAgentHelp } from "../agent-help";
 import { createHintBox } from "../agent-hints";
 import { env } from "../env";
-import { withSkillUpdate } from "../skill-update";
+import { skillUpdate, withSkillUpdate } from "../skill-update";
 import { SKILL_NAME, skillVersion } from "../agent-runbook";
 
 // One recorder per function instance. On Vercel, waitUntil keeps the instance alive for the flush
@@ -30,7 +30,10 @@ export function withApiUsage<C>(route: (request: Request, context: C) => Respons
     // Advice when the agent works the slow way (lib/agent-hints.ts).
     try { helped = await finishHints(helped); } catch { /* keep the reply */ }
     // An old skill that sends its version hears about the update on any /v1 call (lib/skill-update.ts).
-    try { return await withSkillUpdate(helped, request, skillVersion(), env.baseUrl, SKILL_NAME); } catch { return helped; }
+    let final = helped;
+    try { final = await withSkillUpdate(helped, request, skillVersion(), env.baseUrl, SKILL_NAME); } catch { /* keep the reply */ }
+    try { countHints(request, helped, final); } catch { /* counting never changes the reply */ }
+    return final;
   };
   return async (request: Request, context: C): Promise<Response> => {
     if (process.env.EMULY_DIAGNOSTICS !== "1") return handler(request, context);
@@ -54,6 +57,33 @@ export function withApiUsage<C>(route: (request: Request, context: C) => Respons
     } catch { /* Counting never changes the response. */ }
     return meterBytes(request, response, (bytesIn, bytesOut) => usage.bytes(request.method, pathname, bytesIn, bytesOut));
   };
+}
+
+/**
+ * Counts the update hints that a reply carries, and CLI downloads. Counts only, no ids.
+ * - skill_hint_sent: the reply got `skill_update`, from withSkillUpdate or from the phone list.
+ * - cli_hint_sent: on the CLI's HEAD /v1/cli check, its hash differs from the server copy.
+ * - cli_download: a GET /v1/cli, a fresh install or an update.
+ */
+function countHints(request: Request, before: Response, after: Response) {
+  if (process.env.EMULY_DIAGNOSTICS !== "1") return;
+  const { pathname } = new URL(request.url);
+  const method = request.method.toUpperCase();
+  const ok = after.status < 300;
+  const list = method === "GET" && /^\/v1\/phones\/?$/.test(pathname) && ok
+    && skillUpdate(request, skillVersion(), env.baseUrl, SKILL_NAME) !== null;
+  if (after !== before || list) usage.pattern("skill_hint_sent");
+  if (/^\/v1\/cli\/?$/.test(pathname) && ok) {
+    if (method === "GET") usage.pattern("cli_download");
+    const mine = /^cli\/([a-f0-9]{7})$/.exec(request.headers.get("x-emuly-client") ?? "")?.[1];
+    const theirs = after.headers.get("x-emuly-cli-sha256")?.slice(0, 7);
+    if (method === "HEAD" && mine && theirs && mine !== theirs) usage.pattern("cli_hint_sent");
+  }
+}
+
+/** Counts one skill install or update: a fetch of /.well-known/skills/index.json. */
+export function countSkillDownload() {
+  if (process.env.EMULY_DIAGNOSTICS === "1") usage.pattern("skill_download");
 }
 
 /**
