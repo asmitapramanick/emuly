@@ -81,6 +81,11 @@ function countHints(request: Request, before: Response, after: Response) {
   }
 }
 
+/** Counts one event of the GitHub star toast. No user id is stored. */
+export function countStarPrompt(event: "shown" | "closed" | "starred") {
+  if (process.env.EMULY_DIAGNOSTICS === "1") usage.pattern(`star_prompt_${event}`);
+}
+
 /** Counts one skill install or update: a fetch of /.well-known/skills/index.json. */
 export function countSkillDownload() {
   if (process.env.EMULY_DIAGNOSTICS === "1") usage.pattern("skill_download");

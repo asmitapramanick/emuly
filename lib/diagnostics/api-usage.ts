@@ -29,7 +29,9 @@ export const apiClients = ["cli", "skill", "browser", "curl", "other"] as const;
 export const apiAuth = ["agent_key", "session", "none"] as const;
 export const apiPatterns = ["poll_after_wait", "retry_same_route", "screenshot_burst", "unknown_route", "old_client",
   // Update hints sent, and downloads that show an update or install happened.
-  "skill_hint_sent", "cli_hint_sent", "skill_download", "cli_download", "old_cli"] as const;
+  "skill_hint_sent", "cli_hint_sent", "skill_download", "cli_download", "old_cli",
+  // The GitHub star toast on the phone page (lib/shared/star-prompt.ts).
+  "star_prompt_shown", "star_prompt_closed", "star_prompt_starred"] as const;
 export type ApiPattern = typeof apiPatterns[number];
 /** Error codes worth counting. Any other value in a response body becomes "other". */
 const knownErrors = new Set<string>(ERROR_CODES);

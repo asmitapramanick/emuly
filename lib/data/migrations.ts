@@ -534,4 +534,11 @@ export const MIGRATIONS = [
   `CREATE TABLE diagnostic_skill_updates (
     caller TEXT PRIMARY KEY, old_version TEXT NOT NULL, old_at INTEGER NOT NULL, new_at INTEGER
   );`,
+  // The GitHub star toast on the phone page (lib/shared/star-prompt.ts): how many times it showed,
+  // when it may show next, and 1 after a click on Star, so it never shows again.
+  `
+  ALTER TABLE display_settings ADD COLUMN star_prompt_shown INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE display_settings ADD COLUMN star_prompt_next_at TEXT;
+  ALTER TABLE display_settings ADD COLUMN star_prompt_done INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
