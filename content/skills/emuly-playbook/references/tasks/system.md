@@ -32,6 +32,10 @@ node emuly.mjs system <phone> writable off
 Or `POST` / `DELETE /v1/phones/<id>/system/writable`. The reply is 202 with `restarting: true`.
 Then wait: `GET /v1/phones/<id>?wait_for=ready&timeout_s=120`.
 
+When the phone is ready, `/system` is already mounted read-write. Write as root, for example
+`adb shell su 0 cp /data/local/tmp/my.xml /system/etc/`. The first time, the restart takes
+longer: Emuly turns off verity and reboots Android once.
+
 `adb root`, `adb remount` and `adb reboot` stay blocked. Use `adb shell su 0 ...` for root commands.
 
 ## When a phone read has `writable_system`

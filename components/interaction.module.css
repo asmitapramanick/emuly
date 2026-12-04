@@ -20,6 +20,8 @@
 .toastSlot { display: block; position: relative; }
 .toast { pointer-events: auto; display: flex; align-items: center; gap: 16px; justify-content: space-between; background: var(--panel); border: 1px solid var(--control-line); border-radius: 12px; padding: 16px; font-size: 14px; box-shadow: 0 8px 32px var(--shadow); will-change: transform, opacity; }
 .starToast { justify-content: flex-start; }
+/* The feedback button sits in the same corner; keep the star toast and its close button above it. */
+.toasts:has(.starToast) { bottom: 84px; }
 .starToast span { flex: 1; }
 .starButton { flex: none; color: var(--bg); background: var(--text); border-radius: 6px; font-size: 13px; padding: 6px 10px; text-decoration: none; white-space: nowrap; }
 @media(max-width: 680px) { .dialogBody { padding: 20px; } .dialog h2 { font-size: 20px; } .command { padding: 12px 8px; } .toasts { bottom: 20px; right: 20px; } }

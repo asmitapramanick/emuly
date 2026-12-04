@@ -97,7 +97,9 @@ export function createHintBox(now: () => number = Date.now): HintBox {
     // A 401 means the Bearer value is not a real key. Keep it out of the Map, so random values
     // cannot push real callers out (MAX_CALLERS) and reset their limit.
     if (response.status === 401) return response;
-    const trigger = triggerOf(request, response, sent) ?? loopOf(caller, request, response);
+    let trigger = triggerOf(request, response, sent) ?? loopOf(caller, request, response);
+    // `emuly install` sends a small APK through /adb itself. Telling it to use `emuly install` is noise.
+    if (trigger === "use_app_installs" && request.headers.get("x-emuly-client")?.startsWith("cli/")) trigger = undefined;
     if (trigger) owe(caller, trigger);
     // A binary reply cannot carry a hints field: send the hint in headers now. It stays owed for the next JSON reply.
     if (!isJson(response)) return trigger ? withHeaders(response, { code: trigger, message: HINTS[trigger] }) : response;

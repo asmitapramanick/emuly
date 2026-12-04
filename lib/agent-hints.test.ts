@@ -158,6 +158,11 @@ test("a multipart /adb install gets the app-installs hint once the route notes i
   assert.deepEqual((await reply.json() as { hints?: { code: string }[] }).hints?.map(h => h.code), ["use_app_installs"]);
 });
 
+test("emuly install itself gets no app-installs hint", async () => {
+  const reply = await createHintBox().begin(tapReq(["install", "@file0"], { ...key, "x-emuly-client": "cli/abcdef0" }))(json({ exit_code: 0 }));
+  assert.equal((await reply.json() as { hints?: unknown[] }).hints, undefined);
+});
+
 test("a second chunked APK upload within 10 minutes gets the build-loop hint; later chunks and failures do not count", async () => {
   let now = 0;
   const box = createHintBox(() => now);
