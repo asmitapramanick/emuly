@@ -69,6 +69,9 @@ test("tokens refresh once for concurrent callers, persist encrypted, keep sessio
     refuse = true;
     await assert.rejects(getAccessToken(userId, options), /^Error: Sign in again$/);
     assert.equal(database.prepare("SELECT count(*) AS n FROM sessions").get()?.n, 0);
+    // The dead grant is cleared, so background work can skip this user with no GitHub call.
+    assert.deepEqual({ ...database.prepare("SELECT refresh_cipher, refresh_expires_at FROM users WHERE id = ?").get(userId) },
+      { refresh_cipher: null, refresh_expires_at: null });
     // A rejected refresh must leave no stale promise in the map.
     await insertSession(client, userId);
     await assert.rejects(getAccessToken(userId, options), /^Error: Sign in again$/);
