@@ -74,8 +74,10 @@ Error codes in `error_code`: `invalid_url`, `private_url`, `redirect_limit`, `do
 
 ## Install an APK with the Apps endpoint (alternative)
 
-`POST /v1/phones/<id>/app-installs` is better for large files, direct URLs and install
-progress. Every operation needs a fresh UUID in `key`.
+Use this endpoint for an APK at a public HTTPS URL: the codespace downloads it. For a local APK,
+use the CLI or `/adb/upload` (above). They send the bytes straight to the phone and are faster.
+Send a local APK here only when `/adb/upload` returns `503 direct_upload_unavailable` or the PUT
+cannot reach `app.github.dev`. Every operation needs a fresh UUID in `key`.
 
 - **Direct HTTPS URL:** body `{"source":"url","key":"<uuid>","url":"https://..."}`. Then poll
   `GET /v1/phones/<id>/app-installs/<operation-id>`.
@@ -103,7 +105,8 @@ the app first, or `"clear_data": true` to wipe its data first (like `pm clear`).
 
 ## Chunked APK upload (no CLI)
 
-Prefer `node emuly.mjs install`. Use these calls only when the CLI cannot run.
+Prefer `node emuly.mjs install`, then `/adb/upload`. Use these calls only when both fail: each
+chunk passes through Emuly's server, so this route is the slowest.
 
 Create an `upload` operation, then send 4 MiB chunks with
 `PUT /v1/phones/<id>/app-installs/<operation-id>/content`. Each chunk needs
