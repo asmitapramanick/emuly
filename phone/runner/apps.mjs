@@ -27,7 +27,7 @@ const validSha = value => typeof value === "string" && /^[0-9a-f]{64}$/.test(val
  * Only one APK is kept, so the cache never holds more than MAX_APK. stagingSpace counts it and drops
  * it first when a new install needs the room.
  */
-const CACHE_HINT = "This APK is already on the phone. Call complete now to install it without sending chunks. You may still send the chunks.";
+const CACHE_HINT = "This APK is already on the phone. Call complete now to install it without sending chunks. Send the chunks only if you need a fresh upload of the file.";
 
 const errors = [
   [/UPDATE_INCOMPATIBLE|INCONSISTENT_CERTIFICATES/, "signature_mismatch", "The installed app uses a different signing certificate. Its data was kept."],

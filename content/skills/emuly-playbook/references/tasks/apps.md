@@ -84,7 +84,8 @@ cannot reach `app.github.dev`. Every operation needs a fresh UUID in `key`.
 - **Older version:** add `"allowDowngrade":true` to either body. It installs an older build and keeps the app data.
 - **Local file:** body `{"source":"upload","key":"<uuid>","filename":"app.apk","totalBytes":N,"sha256":"<hex>"}`.
   `sha256` (lowercase SHA-256 of the APK) is optional. If the phone already has that APK, the answer
-  has `"cached": true` and a `hint`: skip the chunks and call `complete` at once. You may still send them.
+  has `"cached": true` and a `hint`: skip the chunks and call `complete` at once.
+  Send the chunks only if you need a fresh upload of the file.
   Send 4 MiB chunks with `PUT /v1/phones/<id>/app-installs/<operation-id>/content`. Each chunk
   needs `content-type: application/octet-stream`, `x-upload-offset` and `x-chunk-sha256`
   (lowercase SHA-256 of that chunk). Finish with
