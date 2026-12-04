@@ -186,17 +186,23 @@ export function PhoneRefresh({ phoneId, version, active = true, refresh: refresh
     // The last change or agent action the stream carried.
     let lastActivity = performance.now();
     let idleClosed = false;
-    // The key of the last check while closed. Undefined: the first check after a close.
-    let checkKey: string | undefined;
-    let checking = false;
+    // Compare even the first idle check with the last key the stream delivered. Taking a new baseline
+    // on that check would swallow changes made between closing the stream and the first poll.
+    let streamKey: string | undefined;
+    // Keep the phone's last delivered action cursor when we replace the EventSource after idle.
+    let actionCursor: number | undefined;
+    let firstIdleCheck = false;
+    let idleRequest: AbortController | undefined;
     const connect = () => {
+      idleRequest?.abort();
       stream?.close();
       stream = undefined;
       // A hidden tab opens no stream, so it keeps idleClosed: the visible connect then knows to refresh.
       if (document.hidden) return;
       idleClosed = false;
-      checkKey = undefined;
-      stream = new EventSource(phoneId ? `/app/events?phone=${encodeURIComponent(phoneId)}` : "/app/events");
+      streamKey = undefined;
+      const after = actionCursor === undefined ? "" : `&after=${actionCursor}`;
+      stream = new EventSource(phoneId ? `/app/events?phone=${encodeURIComponent(phoneId)}${after}` : "/app/events");
       stream.onmessage = event => {
         brokenSince = null;
         let message: ReturnType<typeof parseDashboardMessage>;
@@ -206,13 +212,17 @@ export function PhoneRefresh({ phoneId, version, active = true, refresh: refresh
           changed();
           return;
         }
+        streamKey = message.changeKey;
+        const actions = message.actions.filter(item => actionCursor === undefined || item.id > actionCursor);
         if (phoneId) {
-          window.dispatchEvent(new CustomEvent("emuly:actions", { detail: { phoneId, actions: message.actions, display: message.display } }));
+          const cursor = Number(event.lastEventId);
+          if (event.lastEventId && Number.isSafeInteger(cursor)) actionCursor = Math.max(actionCursor ?? 0, cursor);
+          window.dispatchEvent(new CustomEvent("emuly:actions", { detail: { phoneId, actions, display: message.display } }));
           if (message.log.length) window.dispatchEvent(new CustomEvent("emuly:log", { detail: { phoneId, rows: message.log } }));
         }
         const isChange = dashboardChanged(last, message.version);
         last = message.version;
-        if (isChange || (phoneId && message.actions.length)) lastActivity = performance.now();
+        if (isChange || (phoneId && actions.length)) lastActivity = performance.now();
         if (isChange) changed();
         window.dispatchEvent(new CustomEvent("emuly:installs", { detail: message.installs }));
         window.dispatchEvent(new CustomEvent("emuly:links", { detail: message.links }));
@@ -243,29 +253,31 @@ export function PhoneRefresh({ phoneId, version, active = true, refresh: refresh
     }, BROKEN_STREAM_MS);
     const idleTimer = setInterval(() => {
       const now = performance.now();
-      if (!stream || now - lastInput < IDLE_CLOSE_MS) return;
+      if (!stream || streamKey === undefined || now - lastInput < IDLE_CLOSE_MS) return;
       if (activeRef.current && (document.hasFocus() || now - lastActivity < IDLE_CLOSE_MS)) return;
       stream.close();
       stream = undefined;
       brokenSince = null;
       idleClosed = true;
+      firstIdleCheck = true;
     }, 30_000);
     const checkTimer = setInterval(() => {
-      if (!idleClosed || stream || checking || document.hidden) return;
-      checking = true;
-      const since = checkKey === undefined ? "" : `&since=${encodeURIComponent(checkKey)}`;
-      fetch(`/app/events?check=1${since}`, { cache: "no-store" })
+      if (!idleClosed || streamKey === undefined || idleRequest || document.hidden) return;
+      const since = streamKey;
+      idleRequest = new AbortController();
+      const { signal } = idleRequest;
+      const idle = firstIdleCheck ? "&idle=1" : "";
+      fetch(`/app/events?check=1&since=${encodeURIComponent(since)}${idle}`, { cache: "no-store", signal })
         .then(async response => {
           if (!response.ok) return;
           const { key } = await response.json() as { key?: unknown };
-          if (typeof key !== "string") return;
-          const isChange = checkKey !== undefined && key !== checkKey;
-          checkKey = key;
+          if (signal.aborted || typeof key !== "string") return;
+          firstIdleCheck = false;
           // Still closed and visible: a change opens the stream, and the page renders once, like onInput.
-          if (isChange && idleClosed && !stream && !document.hidden) { lastActivity = performance.now(); connect(); refresh(); }
+          if (key !== since && !document.hidden) { lastActivity = performance.now(); connect(); refresh(); }
         })
         .catch(() => { /* The next check tries again. */ })
-        .finally(() => { checking = false; });
+        .finally(() => { idleRequest = undefined; });
     }, CHECK_MS);
     document.addEventListener("visibilitychange", onVisibility);
     for (const name of INPUT_EVENTS) window.addEventListener(name, onInput, { passive: true, capture: true });
@@ -273,6 +285,7 @@ export function PhoneRefresh({ phoneId, version, active = true, refresh: refresh
       clearInterval(timer);
       clearInterval(idleTimer);
       clearInterval(checkTimer);
+      idleRequest?.abort();
       stream?.close();
       document.removeEventListener("visibilitychange", onVisibility);
       for (const name of INPUT_EVENTS) window.removeEventListener(name, onInput, { capture: true });

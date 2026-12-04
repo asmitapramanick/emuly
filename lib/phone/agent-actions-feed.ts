@@ -75,16 +75,19 @@ export function asAgentActionEvent(value: unknown): AgentActionEvent | null {
  * The phone's agent actions after `afterId`, and its stored display size. The caller has checked
  * the session; the user id still scopes every row. `full` means more actions may wait.
  */
-export async function readPhoneActions(database: DatabaseQueries, userId: number, phoneId: string, afterId: number) {
+export async function readPhoneActions(database: DatabaseQueries, userId: number, phoneId: string, afterId: number, replaySince?: string) {
+  // Reconnects get only the newest recent batch. Live reads still deliver every action in order.
+  const replay = replaySince !== undefined;
   const rows = (await database.execute({
     sql: `SELECT p.display_size, e.id, e.ts, e.meta FROM phones p
       LEFT JOIN events e ON e.user_id = p.user_id AND e.phone_id = p.id AND e.kind = 'adb'
-        AND e.id > ? AND json_extract(e.meta, '$.action') IS NOT NULL
+        AND e.id > ? AND json_extract(e.meta, '$.action') IS NOT NULL${replay ? " AND e.ts >= ?" : ""}
       WHERE p.id = ? AND p.user_id = ?
-      ORDER BY e.id LIMIT ${ACTION_BATCH}`,
-    args: [afterId, phoneId, userId],
+      ORDER BY e.id ${replay ? "DESC" : "ASC"} LIMIT ${ACTION_BATCH}`,
+    args: replay ? [afterId, replaySince, phoneId, userId] : [afterId, phoneId, userId],
   })).rows;
   const found = rows.filter(row => row.id !== null);
+  if (replay) found.reverse();
   const actions = found.flatMap(row => {
     const value = stored(row.meta);
     return value ? [{ id: Number(row.id), at: String(row.ts), ...value }] : [];

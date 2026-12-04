@@ -88,13 +88,16 @@ test("dashboard sends changes and skips payload reads for irrelevant writes", as
   assert.equal(await frame(), ": heartbeat\n\n");
   assert.equal(calls - before, 1);
   await database.execute("UPDATE user_syncs SET error = NULL WHERE user_id = 1");
-  assert.equal((await snapshot()).syncError, null);
+  const cleared = await snapshot();
+  assert.equal(cleared.syncError, null);
 
   before = calls;
   await database.execute("INSERT INTO events (id, phone_id, user_id, ts, kind, message) VALUES (10, 'phone-aaaa', 1, '2026-11-08', 'step', 'event')");
-  // An event raises the counter but leaves the payload identical, so the page gets a heartbeat and no render.
-  assert.equal(await frame(), ": heartbeat\n\n");
-  assert.equal(calls - before, 5, "a counter bump can leave the payload identical");
+  // The idle baseline advances even when the page version is unchanged and no render is needed.
+  const event = await snapshot();
+  assert.notEqual(event.changeKey, cleared.changeKey);
+  assert.equal(event.version, cleared.version);
+  assert.equal(calls - before, 5, "a counter bump can leave the page unchanged");
   await database.execute("DELETE FROM phones WHERE id = 'phone-aaaa'");
   const deleted = await snapshot();
   assert.deepEqual(deleted.phones, []);
@@ -135,9 +138,9 @@ test("dashboard rereads after a committed write during the snapshot and ignores 
   assert.equal((await database.execute("SELECT user_id FROM user_changes WHERE user_id = 1")).rows.length, 0);
 });
 
-const adb = (id: number, action: object, phone = "phone-aaaa", user = 1) => ({
-  sql: "INSERT INTO events (id, phone_id, user_id, ts, kind, message, meta) VALUES (?, ?, ?, '2026-11-08', 'adb', 'adb', ?)",
-  args: [id, phone, user, JSON.stringify({ action })],
+const adb = (id: number, action: object, phone = "phone-aaaa", user = 1, at = "2026-11-08") => ({
+  sql: "INSERT INTO events (id, phone_id, user_id, ts, kind, message, meta) VALUES (?, ?, ?, ?, 'adb', 'adb', ?)",
+  args: [id, phone, user, at, JSON.stringify({ action })],
 });
 const tap = { type: "tap", x: 1, y: 2 };
 
@@ -193,6 +196,33 @@ test("another user's phone id gives no actions", async t => {
   await database.execute(adb(7, tap, "phone-aaaa", 2));
   await database.execute("INSERT INTO events (user_id, ts, kind, message) VALUES (1, 'x', 'step', 'bump')");
   assert.deepEqual((await next()).actions, []);
+});
+
+test("a resumed phone stream sends only the newest recent batch after its cursor", async t => {
+  const database = await fixture(t);
+  await database.execute(createPhone.replace("'stopped'", "'running'"));
+  await database.execute("UPDATE phones SET display_size = '1080x2400' WHERE id = 'phone-aaaa'");
+  await database.execute(adb(1, tap));
+  const now = Date.parse("2026-11-09T00:00:00.000Z");
+  const phone = { phoneId: "phone-aaaa", now: () => now, readDisplay: async () => null };
+  const initial = await dashboardEventReader(database, session, phone)();
+  assert.ok(initial && initial !== HEARTBEAT && "actions" in initial);
+  assert.deepEqual(initial.actions, []);
+
+  const recent = (id: number) => adb(id, tap, "phone-aaaa", 1, "2026-11-08T23:59:55.000Z");
+  await database.batch(Array.from({ length: 60 }, (_, index) => recent(2 + index)), "write");
+  await database.execute(adb(62, tap));
+  const resumed = dashboardEventReader(database, session, { ...phone, afterActionId: initial.actionCursor });
+  const replay = await resumed();
+  assert.ok(replay && replay !== HEARTBEAT && "actions" in replay);
+  assert.deepEqual(replay.actions.map(action => action.id), Array.from({ length: 50 }, (_, index) => 12 + index));
+  assert.equal(replay.actionCursor, 62);
+  assert.equal(await resumed(), HEARTBEAT);
+
+  await database.execute(recent(63));
+  const live = await resumed();
+  assert.ok(live && live !== HEARTBEAT && "actions" in live);
+  assert.deepEqual(live.actions.map(action => action.id), [63]);
 });
 
 test("a burst over the batch limit is read again on the next tick, in order", async t => {

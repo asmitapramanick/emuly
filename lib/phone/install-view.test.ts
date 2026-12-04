@@ -15,8 +15,8 @@ test("install push needs runner 42 and an events URL", () => {
 });
 
 test("dashboard message drops a bad install and keeps a good one", () => {
-  const result = parseDashboardMessage({ version: 3, phones: [], installs: { p1: install(idA), p2: { id: "bad" } } });
-  assert.deepEqual(result, { version: 3, installs: { p1: install(idA) }, links: {}, actions: [], display: null, log: [] });
+  const result = parseDashboardMessage({ version: 3, changeKey: "4.1", phones: [], installs: { p1: install(idA), p2: { id: "bad" } } });
+  assert.deepEqual(result, { version: 3, changeKey: "4.1", installs: { p1: install(idA) }, links: {}, actions: [], display: null, log: [] });
   assert.deepEqual(parseDashboardMessage({ version: 1 }).installs, {});
   assert.throws(() => parseDashboardMessage({ installs: {} }));
 });
