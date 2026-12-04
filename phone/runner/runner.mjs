@@ -23,6 +23,7 @@ import { createEgress } from "./egress.mjs";
 import { pasteText } from "./paste-text.mjs";
 import { createDirectServer } from "./direct-server.mjs";
 import { createRunnerKey } from "./runner-key.mjs";
+import { createSystemWrite } from "./system-write.mjs";
 import { RELAY_MAX_PAYLOAD } from "./links-protocol.mjs";
 import { EMULATOR_SERIAL, PORTS, RUNNER_VERSION } from "./contracts.mjs";
 import { createServer } from "node:http";
@@ -353,6 +354,7 @@ const fetches = await createFileFetches({ root: join(ROOT, "data", "file-fetches
 const agentDevice = startAgentDeviceProxy({ sdk: SDK, signals: false });
 // Set after egress is ready (below). A link change before that is caught by the first check.
 let linksNotifier;
+const system = createSystemWrite({ adb, run });
 const links = createLinks({ adb, booted, onChange: () => { void linksNotifier?.check(); } });
 
 // Egress gateway (egress.mjs): the emulator sends all TCP here. The mode survives a stop in
@@ -413,6 +415,8 @@ void linksNotifier.check();
 void links.sweep().catch(() => {});
 
 let bootAttempt;
+// The background stop and boot of POST /system/writable.
+let systemRestart;
 function pushBoot(ok) {
   if (bootAttempt) void events.send(ok ? "boot.ready" : "boot.failed", { attempt: bootAttempt });
 }
@@ -439,7 +443,7 @@ function screenshot() {
 const ui = createUiReader({ adb });
 
 const routes = {
-  "GET /health": async () => ({ ok: true, version: RUNNER_VERSION, key: await runnerKey.fingerprint(), scripts: SCRIPTS_VERSION, capabilities: ["appsInventory", "apkUpload", "urlInstall", "appLaunch", "clipboard", "adbPassthrough", "adbFiles", "unicodeText", "links", "netCheck", "sharedStream", "directStream", "directUpload", "directChunk", "pushEvents", "frameGrid", "screenshotScale", "fileFetch", "uiTree", "egress", "appReset"], avd: "t", api_level: 36, booted: await booted(),
+  "GET /health": async () => ({ ok: true, version: RUNNER_VERSION, key: await runnerKey.fingerprint(), scripts: SCRIPTS_VERSION, capabilities: ["appsInventory", "apkUpload", "urlInstall", "appLaunch", "clipboard", "adbPassthrough", "adbFiles", "unicodeText", "links", "netCheck", "sharedStream", "directStream", "directUpload", "directChunk", "pushEvents", "frameGrid", "screenshotScale", "fileFetch", "uiTree", "egress", "appReset", "systemWrite"], avd: "t", api_level: 36, booted: await booted(),
     busy: { viewers: scrcpy.viewers(), links: links.count(), work: requestsInFlight + lifecycleWork + fetches.active() + (adbBusy ? 1 : 0) + (boot || stopping ? 1 : 0),
       idle_ms: Date.now() - lastRequestAt } }),
 
@@ -458,6 +462,8 @@ const routes = {
       // A new emulator has no adb reverse rules. Put back the links of this runner.
       await links.reapply();
       await applyUdpRules().catch(() => {});
+      // Saved CA certs live in a tmpfs on the phone, so each boot puts them back (system-write.mjs).
+      await system.apply().catch(error => console.log(`system: CA certs not applied: ${error.status ? error.message : "error"}`));
       return { booted: await booted(), seconds: Math.round((Date.now() - start) / 1000) };
     }).then(result => { pushBoot(result.booted); return result; }, error => { pushBoot(false); throw error; })
       .finally(() => { boot = undefined; });
@@ -539,6 +545,35 @@ const routes = {
   "GET /recording": () => recorder.status(),
   "POST /recording/mark": body => recorder.mark(body),
   "GET /recording/notes": () => recorder.notes(),
+
+  // Writable system and CA certs (system-write.mjs, docs/writable-system-plan.md).
+  "GET /system": async () => ({ writable_system: await system.writable(), certs: await system.certNames(), restarting: Boolean(systemRestart) }),
+  // { on, attempt }: write the flag, then restart Android in the background with the new flag.
+  // The answer comes at once; the restart ends with the usual boot.ready or boot.failed push event.
+  "POST /system/writable": async ({ on, attempt }) => {
+    if (typeof on !== "boolean") throw new HttpError(400, "on must be true or false.");
+    if (systemRestart) throw new HttpError(409, "Android is already restarting for a system change. Wait for it to be ready.");
+    if (await system.writable() === on) return { writable_system: on, changed: false, restarting: false };
+    await system.setWritable(on);
+    if (!await booted() && !boot) return { writable_system: on, changed: true, restarting: false };
+    systemRestart = (async () => {
+      const stopped = await routes["POST /stop"]();
+      if (stopped.pending) await stopping;
+      await routes["POST /boot"]({ attempt });
+    })().catch(error => console.log(`system: restart failed: ${error?.name ?? "error"}`)).finally(() => { systemRestart = undefined; });
+    return { writable_system: on, changed: true, restarting: true };
+  },
+  // { pem }: save a CA cert and put it into the running Android now. No restart.
+  "POST /system/cert": async ({ pem }) => {
+    const name = await system.saveCert(pem);
+    const applied = await booted() ? (await system.apply()).applied > 0 : false;
+    return { installed: name, applied, certs: await system.certNames() };
+  },
+  // { name }: forget a CA cert. Android keeps it until the next boot.
+  "POST /system/cert/remove": async ({ name }) => {
+    await system.removeCert(name);
+    return { removed: name, certs: await system.certNames(), takes_effect: "next_boot" };
+  },
 
   // Private: closes direct (port 8791) sockets. Emuly calls it on logout, stop, and delete.
   "POST /direct/revoke": ({ userId }) => {

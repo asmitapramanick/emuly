@@ -125,6 +125,16 @@ flags=(-no-window -no-boot-anim -gpu swiftshader -no-metrics
        -no-snapshot)
 # -no-snapshot skips the load AND stops the save on exit. The save is the 2.5 GB
 # ram.bin write that made every stop take ~20 s and every wake load it again.
+# Writable system (docs/writable-system-plan.md): off unless the runner wrote system.env
+# (POST /system/writable). Separate from device.env, so setup never turns it off.
+SYSTEM_ENV="$HOME/emuly/system.env"
+EMULY_WRITABLE_SYSTEM=0
+# shellcheck disable=SC1090
+[ ! -f "$SYSTEM_ENV" ] || source "$SYSTEM_ENV"
+if [ "$EMULY_WRITABLE_SYSTEM" = "1" ]; then
+  flags+=(-writable-system)
+  echo "system: writable"
+fi
 if [ "$MODE" = "resume" ]; then
   echo "note: resume requested; every boot is cold (issue #15)"
 fi

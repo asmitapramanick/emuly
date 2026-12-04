@@ -522,4 +522,10 @@ export const MIGRATIONS = [
   `CREATE TABLE diagnostic_api_bytes (
     day TEXT NOT NULL, route TEXT NOT NULL, bytes_in INTEGER NOT NULL, bytes_out INTEGER NOT NULL, PRIMARY KEY(day, route)
   );`,
+  // Writable system (docs/writable-system-plan.md): 1 when the emulator boots with -writable-system.
+  // The runner keeps the real flag in $HOME/emuly/system.env; this copy serves reads and the dashboard.
+  `
+  ALTER TABLE phones ADD COLUMN writable_system INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE phones ADD COLUMN writable_system_at TEXT;
+  `,
 ];

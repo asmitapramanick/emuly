@@ -59,6 +59,7 @@ Only when the task needs it:
 | The user asks for native adb or scrcpy, or hot reload with flutter, expo or Android Studio | `references/tasks/native-adb.md` |
 | The app calls a server (always check before a test) | `references/tasks/local-servers.md` |
 | Phone traffic must leave from the user's computer, network or a proxy they name | `references/tasks/proxy.md` |
+| Inspect HTTPS traffic (install a CA cert), change `/system`, or a phone read has `writable_system` | `references/tasks/system.md` |
 | See or tap the screen for the first time | `references/tasks/agent-device.md` |
 | Set up T3 Code (see "T3 Code") | `references/t3code/<your OS>.md`, one file only |
 | The `GET /v1/phones` reply has `skill_update`, `update` or `network_hint` | `references/notices.md` |

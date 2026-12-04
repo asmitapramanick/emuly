@@ -41,10 +41,13 @@ export type Phone = {
   location?: string | null;
   /** Runner version the codespace reported; decides install push (lib/phone/install-view.ts). */
   runner_version?: number | null;
+  /** 1 when the emulator boots with -writable-system (docs/writable-system-plan.md). */
+  writable_system?: number;
+  writable_system_at?: string | null;
 };
 
 const columns = `id, codespace_name, machine, state, state_detail, created_at, retention_at, idle_timeout_min,
-  last_started_at, last_stopped_at, cores, retention_min, android_state, android_started_at, android_error, android_ready_at, device_preset, last_activity_at, location, runner_version,
+  last_started_at, last_stopped_at, cores, retention_min, android_state, android_started_at, android_error, android_ready_at, device_preset, last_activity_at, location, runner_version, writable_system, writable_system_at,
   EXISTS(SELECT 1 FROM phone_keeps WHERE phone_id = phones.id) AS keeping,
   EXISTS(SELECT 1 FROM phone_setup_attempts WHERE phone_id = phones.id AND failed = 1) AS setup_failed`;
 
@@ -76,6 +79,8 @@ export function phoneCard(phone: Phone): PhoneRow {
       ["Status", status.title],
       ["Machine", "4-core · 16 GB"],
       ...(region ? [["Region", region] as [string, string]] : []),
+      // Only while -writable-system is on (docs/writable-system-plan.md).
+      ...(phone.writable_system ? [["System", "Writable"] as [string, string]] : []),
     ],
     foot: { ghost: "Stop", primary: "Open phone" },
   };

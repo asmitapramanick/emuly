@@ -1081,6 +1081,27 @@ async function install(args) {
   done({ route: "adb/upload", ...result, ok: result.exit_code === 0 });
 }
 
+/** emuly system <phone> [status] | writable on|off. Writable system: docs/writable-system-plan.md. */
+async function system(args) {
+  const [phone, action = "status", value] = args;
+  const usageLine = "Usage: emuly system <phone> [status] | emuly system <phone> writable on|off";
+  if (!phone) throw new Error(usageLine);
+  const path = `/v1/phones/${encodeURIComponent(phone)}/system`;
+  if (action === "status") { emit(await api("GET", path)); return; }
+  if (action !== "writable" || !["on", "off"].includes(value)) throw new Error(usageLine);
+  emit(await api(value === "on" ? "POST" : "DELETE", `${path}/writable`));
+}
+
+/** emuly cert <phone> install <ca.pem> | remove <hash>.0. A CA cert for HTTPS inspection; no writable system needed. */
+async function cert(args) {
+  const [phone, action, value] = args;
+  const usageLine = "Usage: emuly cert <phone> install <ca.pem> | emuly cert <phone> remove <hash>.0";
+  if (!phone || !value || !["install", "remove"].includes(action)) throw new Error(usageLine);
+  const path = `/v1/phones/${encodeURIComponent(phone)}/system/cert`;
+  if (action === "remove") { emit(await api("DELETE", `${path}?name=${encodeURIComponent(value)}`)); return; }
+  emit(await api("POST", path, { pem: readFileSync(value, "utf8") }));
+}
+
 async function unlink(args) {
   const [phone, port] = args;
   if (!phone) throw new Error("Usage: emuly unlink <phone> [port]");
@@ -1383,13 +1404,19 @@ const usage = `Usage: emuly <command>
           the phone stays offline until: emuly proxy <phone> off
           emuly proxy <phone> status | off
   unlink  emuly unlink <phone> [port]   Remove one link, or all links of the phone
-  links   emuly links <phone>           List the links of the phone as JSON`;
-const commands = { up, login, doctor, install, link, dev, proxy, unlink, links: listLinks };
+  links   emuly links <phone>           List the links of the phone as JSON
+  system  emuly system <phone> [status] | writable on|off
+          Boot Android with a writable /system, or back to read-only. Each change
+          restarts Android. While on, every phone read shows warnings.
+  cert    emuly cert <phone> install <ca.pem> | remove <hash>.0
+          Trust a CA certificate on the phone (HTTPS inspection, for example mitmproxy).
+          Needs no writable system and no restart. It comes back after each boot.`;
+const commands = { up, login, doctor, install, link, dev, proxy, unlink, links: listLinks, system, cert };
 const [command, ...args] = process.argv.slice(2);
 // Help is checked over command and args together, so `emuly --help` exits 0 too.
 const wantHelp = [command, ...args].some(a => a === "--help" || a === "-h");
 // The agent commands talk to the Emuly server, so each one also checks for a newer CLI in parallel.
-const AGENT_COMMANDS = new Set(["install", "link", "dev", "proxy", "unlink", "links"]);
+const AGENT_COMMANDS = new Set(["install", "link", "dev", "proxy", "unlink", "links", "system", "cert"]);
 if (!command || !Object.hasOwn(commands, command) || wantHelp) {
   console.log(usage);
   // An unknown command can mean this copy is old. The update makes new commands appear on the next run.

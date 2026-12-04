@@ -13,7 +13,8 @@ Only these first arguments are accepted: `shell`, `exec-out`, `logcat`, `get-sta
 message that names a replacement. The blocked list includes `sideload`, `backup`,
 `restore`, `sync`, `keygen`, `ppp`, `forward`, `reverse`, `root`, `unroot`, `reboot`,
 `connect`, `disconnect`, `kill-server`, `start-server`, `tcpip`, `usb`, and global
-options such as `-s`, `-H`, `-P`, `-L`. Never send a runner-side path: file commands
+options such as `-s`, `-H`, `-P`, `-L`. For a CA certificate or a writable `/system`, use
+`references/tasks/system.md`, not `root` or `remount`. Never send a runner-side path: file commands
 upload bytes through the API, and the runner chooses its own temporary path.
 
 **Files.** Read a file from the phone with `["pull","/path/on/phone"]`: the reply is the file itself
