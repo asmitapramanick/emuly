@@ -157,3 +157,18 @@ test("a multipart /adb install gets the app-installs hint once the route notes i
   const reply = await finish(json({ exit_code: 0 }));
   assert.deepEqual((await reply.json() as { hints?: { code: string }[] }).hints?.map(h => h.code), ["use_app_installs"]);
 });
+
+test("a second chunked APK upload within 10 minutes gets the build-loop hint; later chunks and failures do not count", async () => {
+  let now = 0;
+  const box = createHintBox(() => now);
+  const chunk = (op: string, offset: number, response = json({ stage: "uploading" })) => box.begin(new Request(`${base}/v1/phones/p1/app-installs/${op}/content`,
+    { method: "PUT", headers: { ...key, "x-upload-offset": String(offset) } }))(response);
+  const hintOf = async (response: Response) => ((await response.json()) as { hints?: { code: string }[] }).hints?.[0]?.code;
+  assert.equal(await hintOf(await chunk("a", 0)), undefined);
+  assert.equal(await hintOf(await chunk("a", 4_194_304)), undefined, "a later chunk of the same upload does not count");
+  assert.equal(await hintOf(await chunk("b", 0, Response.json({ error: "x" }, { status: 409 }))), undefined, "a refused chunk does not count");
+  now += 60_000;
+  assert.equal(await hintOf(await chunk("c", 0)), "use_dev_loop");
+  now += 11 * 60_000;
+  assert.equal(await hintOf(await chunk("d", 0)), undefined, "the first upload is too old, so this is not a loop yet");
+});

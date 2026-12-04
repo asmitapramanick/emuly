@@ -36,8 +36,12 @@ export const HINTS = {
   use_apps_open: "Opening apps: POST /v1/phones/<id>/apps/open {\"packageId\":\"com.app\"} finds the launcher activity for you; "
     + "add \"restart\":true to force-stop first or \"clear_data\":true to reset the app. The reply names the app in front. "
     + "GET /v1/phones/<id>/apps lists the packages.",
-  use_app_installs: "For an APK, POST /v1/phones/<id>/app-installs takes the file or a URL and reports progress. "
-    + "A URL skips the upload. emuly-playbook references/tasks/apps.md.",
+  use_app_installs: "For an APK: emuly install <phone> app.apk sends it straight to the phone. In a build-and-install loop, "
+    + "run emuly dev <phone> once, then use local adb install (add --incremental on Android 11+): no upload through Emuly. "
+    + "A public URL: POST /v1/phones/<id>/app-installs with source url. emuly-playbook references/tasks/apps.md.",
+  use_dev_loop: "You upload APKs again and again through Emuly, which is the slowest route. Run emuly dev <phone> once, "
+    + "then use local adb install (add --incremental on Android 11+): the APK goes to the phone with no upload through Emuly. "
+    + "Or use emuly install <phone> app.apk. emuly-playbook references/tasks/apps.md.",
   use_pull: "Reading files: POST /v1/phones/<id>/adb {\"args\":[\"pull\",\"/path/on/phone\"]} returns the file itself (up to 100 MB), "
     + "with no base64 and no 5 MB text limit. Save it with curl -o.",
   use_links: "To reach a server on your machine from the phone, use POST /v1/phones/<id>/links. "
@@ -47,6 +51,11 @@ export type HintCode = keyof typeof HINTS;
 export type Hint = { code: HintCode; message: string };
 
 const RESEND_MS = 10 * 60_000;
+/** Two chunked APK uploads within this time mean a build loop: use_dev_loop. */
+const LOOP_MS = 10 * 60_000;
+/** The first chunk of a chunked APK upload, which sends the whole APK through Vercel. */
+const isUploadStart = (request: Request) => request.method === "PUT" && request.headers.get("x-upload-offset") === "0"
+  && /^\/v1\/phones\/[^/]+\/app-installs\/[^/]+\/content\/?$/.test(new URL(request.url).pathname);
 const MAX_CALLERS = 5_000;
 const BODY_LIMIT = 64 * 1024;
 
@@ -58,12 +67,12 @@ export type HintBox = { begin(request: Request): (response: Response) => Promise
 
 export function createHintBox(now: () => number = Date.now): HintBox {
   // caller -> owed codes and when each code last went out in JSON.
-  const callers = new Map<string, { owed: Set<HintCode>; sentAt: Map<HintCode, number> }>();
+  const callers = new Map<string, { owed: Set<HintCode>; sentAt: Map<HintCode, number>; uploads: number[] }>();
 
   function stateOf(caller: string) {
     let state = callers.get(caller);
     if (!state) {
-      state = { owed: new Set(), sentAt: new Map() };
+      state = { owed: new Set(), sentAt: new Map(), uploads: [] };
       callers.set(caller, state);
       if (callers.size > MAX_CALLERS) callers.delete(callers.keys().next().value!);
     }
@@ -88,11 +97,24 @@ export function createHintBox(now: () => number = Date.now): HintBox {
     // A 401 means the Bearer value is not a real key. Keep it out of the Map, so random values
     // cannot push real callers out (MAX_CALLERS) and reset their limit.
     if (response.status === 401) return response;
-    const trigger = triggerOf(request, response, sent);
+    const trigger = triggerOf(request, response, sent) ?? loopOf(caller, request, response);
     if (trigger) owe(caller, trigger);
     // A binary reply cannot carry a hints field: send the hint in headers now. It stays owed for the next JSON reply.
     if (!isJson(response)) return trigger ? withHeaders(response, { code: trigger, message: HINTS[trigger] }) : response;
     return flushOwed(caller, response);
+  }
+
+  /**
+   * A build loop: the second chunked APK upload by one caller within LOOP_MS. Each such upload sends the
+   * whole APK through Vercel (Fast Origin Transfer); emuly dev with local adb sends none. Counts only the
+   * first chunk (offset 0) of an accepted upload, so a retried chunk or a large APK counts once.
+   */
+  function loopOf(caller: string, request: Request, response: Response): HintCode | undefined {
+    if (!response.ok || !isUploadStart(request)) return undefined;
+    const state = stateOf(caller);
+    const at = now();
+    state.uploads = [...state.uploads.filter(time => at - time < LOOP_MS), at];
+    return state.uploads.length >= 2 ? "use_dev_loop" : undefined;
   }
 
   /** Adds the caller's owed hints to a JSON object reply. */

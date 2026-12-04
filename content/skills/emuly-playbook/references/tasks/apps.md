@@ -9,6 +9,12 @@ same key and base URL as the API. It checks the size and picks `/adb`, `/adb/upl
 endpoint. It prints one line of JSON with `ok`, `route` and the adb output. Use the routes below
 only when the CLI cannot run.
 
+**Build and install again and again?** Run `node emuly.mjs dev <phone>` once
+(`references/tasks/native-adb.md`). Your local `adb` then sees the phone, so `adb install -r app.apk`,
+Gradle `installDebug` and Android Studio work with no upload through Emuly. On Android 11+, add
+`--incremental`: the app opens before the last bytes arrive. adb falls back to a normal install when
+the APK has no v4 signature.
+
 A failed Apps or file-fetch request answers `{"error": "<code>", "message": "<text>"}`, the same
 shape as every other `/v1` route. Show `message` to the user. Act on `error`.
 
