@@ -9,7 +9,7 @@ type ScreenPhone = { state: string; android_state: string };
 export function createPhoneScreenApi({ user, phone, runner }: {
   user: () => Promise<{ id: number; authKind?: "session" | "agent" } | null>;
   phone: (userId: number, id: string) => ScreenPhone | undefined | Promise<ScreenPhone | undefined>;
-  runner: (userId: number, id: string, path: RunnerPath, body?: Record<string, unknown>) => Promise<Response>;
+  runner: (userId: number, id: string, path: RunnerPath, body?: Record<string, unknown>, query?: Record<string, string>) => Promise<Response>;
 }) {
   const CODES: Record<number, string> = { 400: "invalid_input", 401: "unauthorized", 403: "forbidden", 404: "not_found", 405: "method_not_allowed",
     409: "phone_not_ready", 413: "upload_too_large", 415: "invalid_input", 502: "request_failed" };
@@ -53,7 +53,12 @@ export function createPhoneScreenApi({ user, phone, runner }: {
     }
     if (request.method !== "GET") return json("Method not allowed.", 405);
     try {
-      const response = await runner(identity.id, id, "/screenshot");
+      // ?size=thumb is for the small preview card on the phones list. The card shows about 200 px, so a
+      // quarter-scale PNG looks the same and moves about 1/16 of the bytes through Vercel (Fast Origin
+      // Transfer). Only this fixed value is passed on; the runner scales with ffmpeg. A runner without
+      // scale support ignores the query and sends the full PNG, which still works.
+      const thumb = new URL(request.url).searchParams.get("size") === "thumb";
+      const response = await runner(identity.id, id, "/screenshot", undefined, thumb ? { scale: "0.25" } : undefined);
       const bytes = await response.arrayBuffer();
       if (!response.ok || !response.headers.get("content-type")?.startsWith("image/png") ||
         Buffer.from(bytes).subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") throw new Error("Invalid screenshot");
