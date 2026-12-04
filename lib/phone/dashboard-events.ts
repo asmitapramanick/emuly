@@ -51,12 +51,7 @@ export function dashboardEventReader(database: DatabaseQueries, session: Session
   let logCursor: number | undefined;
   let moreLog = false;
   const read = async () => {
-    const authorized = (await database.execute({
-      sql: `SELECT COALESCE(c.version, 0) AS version, COALESCE(c.install_version, 0) AS install_version FROM sessions s
-        JOIN users u ON u.id = s.user_id LEFT JOIN user_changes c ON c.user_id = s.user_id
-        WHERE s.id = ? AND s.user_id = ? AND u.blocked = 0 AND s.expires_at > ?`,
-      args: [session.id, session.userId, new Date().toISOString()],
-    })).rows[0];
+    const authorized = await readChangeVersions(database, session);
     if (!authorized) return undefined;
     const plan = planReads({ version: previousVersion, installVersion: previousInstallVersion, hasSnapshot: snapshot !== undefined,
       seeded: cursor !== undefined, moreActions, moreLog }, { version: authorized.version, installVersion: authorized.install_version }, phone !== undefined);
@@ -125,6 +120,25 @@ export function dashboardEventReader(database: DatabaseQueries, session: Session
     return phoneReadDelay(defaultMs, now() - lastActionAt, running);
   };
   return Object.assign(read, { nextDelay });
+}
+
+/**
+ * The user's change counters, or undefined when the session is no longer valid. Every phone change,
+ * agent action (adb row), install and links push raises one of them. One small read.
+ */
+export async function readChangeVersions(database: DatabaseQueries, session: Session) {
+  return (await database.execute({
+    sql: `SELECT COALESCE(c.version, 0) AS version, COALESCE(c.install_version, 0) AS install_version FROM sessions s
+      JOIN users u ON u.id = s.user_id LEFT JOIN user_changes c ON c.user_id = s.user_id
+      WHERE s.id = ? AND s.user_id = ? AND u.blocked = 0 AND s.expires_at > ?`,
+    args: [session.id, session.userId, new Date().toISOString()],
+  })).rows[0];
+}
+
+/** The 30 s check of a tab whose stream is closed: one key that changes when anything changes. */
+export async function changeKey(database: DatabaseQueries, session: Session): Promise<string | undefined> {
+  const row = await readChangeVersions(database, session);
+  return row ? `${String(row.version)}.${String(row.install_version)}` : undefined;
 }
 
 export type ReadState = { version: unknown; installVersion: unknown; hasSnapshot: boolean; seeded: boolean; moreActions: boolean; moreLog: boolean };

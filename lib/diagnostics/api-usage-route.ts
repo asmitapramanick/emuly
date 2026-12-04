@@ -86,6 +86,11 @@ export function countStarPrompt(event: "shown" | "closed" | "starred") {
   if (process.env.EMULY_DIAGNOSTICS === "1") usage.pattern(`star_prompt_${event}`);
 }
 
+/** Counts the dashboard events stream (`events_*` in api-usage.ts). `amount` is seconds for events_seconds. */
+export function countEvents(name: "open" | "seconds" | "idle_close" | "check" | "check_changed", amount = 1) {
+  if (process.env.EMULY_DIAGNOSTICS === "1") usage.pattern(`events_${name}`, Date.now(), amount);
+}
+
 /** Counts one skill install or update: a fetch of /.well-known/skills/index.json. */
 export function countSkillDownload() {
   if (process.env.EMULY_DIAGNOSTICS === "1") usage.pattern("skill_download");

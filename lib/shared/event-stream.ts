@@ -9,6 +9,8 @@ export type EventStreamOptions = {
   quietAfterMs?: number;
   /** Changes the wait the rules above chose, for example to read faster while an agent acts. */
   delay?: (defaultMs: number) => number;
+  /** Called once when the connection ends, with how long it was open. For diagnostics. */
+  onClose?: (openMs: number) => void;
 };
 
 /**
@@ -29,6 +31,7 @@ export function eventStream(request: Request, read: () => Promise<unknown | unde
   const encoder = new TextEncoder();
   let previous = "";
   let lastChangeAt = -Infinity;
+  const openedAt = Date.now();
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       try {
@@ -52,7 +55,10 @@ export function eventStream(request: Request, read: () => Promise<unknown | unde
           });
         }
       } catch { /* Closing prompts the browser to reconnect and authorize again. */ }
-      finally { try { controller.close(); } catch { /* Reader cancelled. */ } }
+      finally {
+        try { controller.close(); } catch { /* Reader cancelled. */ }
+        try { options.onClose?.(Date.now() - openedAt); } catch { /* Diagnostics never break the stream. */ }
+      }
     },
     cancel() { abort.abort(); },
   }, { highWaterMark: 1 });

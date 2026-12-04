@@ -31,7 +31,10 @@ export const apiPatterns = ["poll_after_wait", "retry_same_route", "screenshot_b
   // Update hints sent, and downloads that show an update or install happened.
   "skill_hint_sent", "cli_hint_sent", "skill_download", "cli_download", "old_cli",
   // The GitHub star toast on the phone page (lib/shared/star-prompt.ts).
-  "star_prompt_shown", "star_prompt_closed", "star_prompt_starred"] as const;
+  "star_prompt_shown", "star_prompt_closed", "star_prompt_starred",
+  // The dashboard events stream (/app/events): opens, seconds open, idle closes, and the 30 s checks
+  // a closed tab sends (`_changed`: the check found a change and the tab opened its stream again).
+  "events_open", "events_seconds", "events_idle_close", "events_check", "events_check_changed"] as const;
 export type ApiPattern = typeof apiPatterns[number];
 /** Error codes worth counting. Any other value in a response body becomes "other". */
 const knownErrors = new Set<string>(ERROR_CODES);
@@ -122,9 +125,9 @@ export function createApiUsage(database: () => Client, schedule: (task: Promise<
       : { sql: "UPDATE diagnostic_skill_updates SET new_at = ? WHERE caller = ? AND new_at IS NULL", args: [minute, id] });
   }
 
-  function add(key: unknown[]) {
+  function add(key: unknown[], amount = 1) {
     const text = JSON.stringify(key);
-    counts.set(text, (counts.get(text) ?? 0) + 1);
+    counts.set(text, (counts.get(text) ?? 0) + amount);
   }
 
   function patterns(call: ApiCall, route: string, now: number, caller: string, client: string, version: string): ApiPattern[] {
@@ -197,9 +200,9 @@ export function createApiUsage(database: () => Client, schedule: (task: Promise<
       } catch { return; }
       start();
     },
-    /** Counts one pattern that the caller found itself, such as a hint that a reply carried. */
-    pattern(name: ApiPattern, now = Date.now()) {
-      try { add(["pattern", day(now), name]); } catch { return; }
+    /** Counts one pattern that the caller found itself, such as a hint that a reply carried. `amount` adds more than 1. */
+    pattern(name: ApiPattern, now = Date.now(), amount = 1) {
+      try { add(["pattern", day(now), name], Math.max(0, Math.round(amount))); } catch { return; }
       start();
     },
     /**
