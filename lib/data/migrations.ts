@@ -517,4 +517,9 @@ export const MIGRATIONS = [
   // and approved codes, so it cannot use the partial agent_device_codes_pending_code index and scanned
   // the table. created_at serves its ORDER BY created_at DESC LIMIT 1.
   `CREATE INDEX agent_device_codes_user_code ON agent_device_codes(user_code, created_at);`,
+  // Bytes per day and route, in and out of Vercel functions: Fast Origin Transfer (lib/diagnostics/meter-bytes.ts).
+  // Anonymous like diagnostic_api: a route template or fixed label, no user, phone, key or IP.
+  `CREATE TABLE diagnostic_api_bytes (
+    day TEXT NOT NULL, route TEXT NOT NULL, bytes_in INTEGER NOT NULL, bytes_out INTEGER NOT NULL, PRIMARY KEY(day, route)
+  );`,
 ];

@@ -77,6 +77,8 @@ type Window = { last?: { route: string; at: number; failed: boolean; phone?: str
 
 export function createApiUsage(database: () => Client, schedule: (task: Promise<unknown>) => void = () => {}) {
   const counts = new Map<string, number>();
+  /** Bytes per day and route: [in, out]. These bytes are Vercel Fast Origin Transfer. */
+  const sums = new Map<string, [number, number]>();
   const windows = new Map<string, Window>();
   let flushing: Promise<void> | undefined;
 
@@ -107,16 +109,28 @@ export function createApiUsage(database: () => Client, schedule: (task: Promise<
     return found;
   }
 
+  function start() {
+    if (flushing) return;
+    flushing = flush().finally(() => { flushing = undefined; });
+    schedule(flushing);
+  }
+
   async function flush() {
-    while (counts.size) {
+    while (counts.size || sums.size) {
       const rows = [...counts].slice(0, ROUTE_LIMIT);
       for (const [key] of rows) counts.delete(key);
-      const statements = rows.map(([key, n]) => {
+      const byteRows = [...sums].slice(0, ROUTE_LIMIT);
+      for (const [key] of byteRows) sums.delete(key);
+      const statements = byteRows.map(([key, [bytesIn, bytesOut]]) => ({
+        sql: `INSERT INTO diagnostic_api_bytes VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE
+          SET bytes_in = bytes_in + excluded.bytes_in, bytes_out = bytes_out + excluded.bytes_out`,
+        args: [...JSON.parse(key) as string[], bytesIn, bytesOut] }));
+      statements.push(...rows.map(([key, n]) => {
         const value = JSON.parse(key) as (string | number)[];
         return value[0] === "pattern"
           ? { sql: `INSERT INTO diagnostic_api_patterns VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET samples = samples + excluded.samples`, args: [value[1]!, value[2]!, n] }
           : { sql: `INSERT INTO diagnostic_api VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET samples = samples + excluded.samples`, args: [...value, n] };
-      });
+      }));
       try { await database().batch(statements, "write"); }
       catch { /* Counts are best effort. A failed batch never reaches a request. */ }
     }
@@ -133,10 +147,20 @@ export function createApiUsage(database: () => Client, schedule: (task: Promise<
           call.status >= 400 ? errorOf(call.error) : "none", bucketOf(call.durationMs)]);
         for (const pattern of patterns(call, route, now, caller, client, version)) add(["pattern", day(now), pattern]);
       } catch { return; }
-      if (!flushing) {
-        flushing = flush().finally(() => { flushing = undefined; });
-        schedule(flushing);
-      }
+      start();
+    },
+    /**
+     * Adds the bytes of one call. `route` is a /v1 path (made a template here) or a fixed label
+     * such as "GET /app/events". Returns at once; the write joins the same background batch.
+     */
+    bytes(method: string, pathname: string, bytesIn: number, bytesOut: number, now = Date.now()) {
+      try {
+        const route = pathname.startsWith("/v1/") ? routeTemplate(method, pathname) : `${method.toUpperCase()} ${pathname}`;
+        const key = JSON.stringify([day(now), route]), sum = sums.get(key) ?? [0, 0];
+        sum[0] += bytesIn; sum[1] += bytesOut;
+        sums.set(key, sum);
+      } catch { return; }
+      start();
     },
     /** Resolves when the counts in memory are written. For tests. */
     async settled() { while (flushing) await flushing; },

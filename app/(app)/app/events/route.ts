@@ -7,6 +7,7 @@ import { findPhone } from "../../../../lib/phone/phones";
 import { parseWmSize } from "../../../../lib/phone/agent-action";
 import { runnerAdb } from "../../../../lib/phone/phone-runner";
 import { adbResult } from "../../../../lib/phone/phone-adb-contract";
+import { withBytes } from "../../../../lib/diagnostics/api-usage-route";
 
 export const maxDuration = 300;
 
@@ -24,7 +25,7 @@ async function readDisplay(userId: number, id: string): Promise<{ width: number;
   }
 }
 
-export async function GET(request: Request) {
+async function handleGET(request: Request) {
   const session = await getSession();
   if (!session) return new Response(null, { status: 401 });
   // ?phone=<id>: the phone page also gets that phone's agent actions.
@@ -35,3 +36,6 @@ export async function GET(request: Request) {
   // With a phone: 400 ms while an agent acts, 1.5 s while it runs (docs/actions-into-events-plan.md).
   return eventStream(request, read, { intervalMs: 1500, quietIntervalMs: 4000, quietAfterMs: 60_000, delay: read.nextDelay });
 }
+
+// Bytes are counted for Fast Origin Transfer (lib/diagnostics/meter-bytes.ts).
+export const GET = withBytes("GET /app/events", handleGET);

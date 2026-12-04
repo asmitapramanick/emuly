@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { waitUntil } from "@vercel/functions";
 import { asyncDb } from "../data/async-db";
 import { createApiUsage, errorOf } from "./api-usage";
+import { meterBytes } from "./meter-bytes";
 import { withAgentHelp } from "../agent-help";
 import { createHintBox } from "../agent-hints";
 import { env } from "../env";
@@ -51,6 +52,19 @@ export function withApiUsage<C>(route: (request: Request, context: C) => Respons
         if (process.env.VERCEL) waitUntil(read);
       } else count(response.status);
     } catch { /* Counting never changes the response. */ }
-    return response;
+    return meterBytes(request, response, (bytesIn, bytesOut) => usage.bytes(request.method, pathname, bytesIn, bytesOut));
+  };
+}
+
+/**
+ * Counts the bytes of a route outside /v1, such as the dashboard's screen.png. `label` is a fixed
+ * name with no ids, for example "GET /app/phones/{id}/screen.png".
+ */
+export function withBytes<A extends unknown[]>(label: string, route: (request: Request, ...rest: A) => Response | Promise<Response>) {
+  return async (request: Request, ...rest: A): Promise<Response> => {
+    const response = await route(request, ...rest);
+    if (process.env.EMULY_DIAGNOSTICS !== "1") return response;
+    const [method, path] = label.split(" ") as [string, string];
+    return meterBytes(request, response, (bytesIn, bytesOut) => usage.bytes(method, path, bytesIn, bytesOut));
   };
 }

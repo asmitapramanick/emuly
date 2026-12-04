@@ -97,3 +97,16 @@ test("a slow or broken database never slows or breaks a request", async () => {
   assert.ok(performance.now() - started < 50);
   await usage.settled();
 });
+
+test("bytes per day and route are summed and written with the call counts", async () => {
+  const { database, usage } = await fixture();
+  usage.bytes("PUT", "/v1/phones/abc/app-installs/op1/content", 4_000_000, 120, Date.parse("2026-12-04T10:00:00Z"));
+  usage.bytes("PUT", "/v1/phones/xyz/app-installs/op2/content", 1_000_000, 80, Date.parse("2026-12-04T11:00:00Z"));
+  usage.bytes("GET", "/app/events", 0, 5_000, Date.parse("2026-12-04T11:00:00Z"));
+  await usage.settled();
+  const rows = (await database.execute("SELECT route, bytes_in, bytes_out FROM diagnostic_api_bytes ORDER BY route")).rows.map(r => ({ ...r }));
+  assert.deepEqual(rows, [
+    { route: "GET /app/events", bytes_in: 0, bytes_out: 5_000 },
+    { route: "PUT /v1/phones/{id}/app-installs/{operationId}/content", bytes_in: 5_000_000, bytes_out: 200 },
+  ]);
+});
