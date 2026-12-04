@@ -5,7 +5,7 @@
  */
 export const ERROR_CODES = [
   "access_denied", "adb_busy", "adb_failed", "adb_timeout", "adb_unavailable", "authorization_pending", "bad_event",
-  "bad_signature", "busy", "cancelled", "checksum_mismatch", "connection_unavailable", "denied", "dest_exists",
+  "bad_signature", "busy", "cache_missing", "cancelled", "checksum_mismatch", "connection_unavailable", "denied", "dest_exists",
   "digest_mismatch", "direct_upload_unavailable", "download_failed", "empty_apk", "encoded_download", "expired_token",
   "ffmpeg_failed", "ffmpeg_missing", "forbidden", "github_refused", "grid_page_out_of_range", "image_too_large", "incomplete",
   "install_failed", "installing", "invalid_apk", "invalid_chunk", "invalid_code", "invalid_dest", "invalid_grant",

@@ -984,14 +984,26 @@ const APP_CHUNK = APK_CHUNK_BYTES;
 async function installByChunks(id, path, bytes, allowDowngrade) {
   const base = `/v1/phones/${id}/app-installs`;
   const json = body => ({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-  let operation = await emulyFetch(base, json({ source: "upload", key: randomUUID(), filename: basename(path), totalBytes: bytes.length, ...(allowDowngrade ? { allowDowngrade: true } : {}) }));
-  for (let offset = 0; offset < bytes.length; offset += APP_CHUNK) {
-    const chunk = bytes.subarray(offset, offset + APP_CHUNK);
-    await emulyFetch(`${base}/${operation.id}/content`, { method: "PUT", body: chunk, headers: { "content-type": "application/octet-stream",
-      "x-upload-offset": String(offset), "x-chunk-sha256": createHash("sha256").update(chunk).digest("hex") } });
-    console.error(`emuly install: sent ${Math.min(offset + APP_CHUNK, bytes.length)} of ${bytes.length} bytes`);
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  let operation = await emulyFetch(base, json({ source: "upload", key: randomUUID(), filename: basename(path), totalBytes: bytes.length, sha256, ...(allowDowngrade ? { allowDowngrade: true } : {}) }));
+  // The phone already has this APK: send no chunks (see phone/runner/apps.mjs, reuse of the last installed APK).
+  const send = async () => {
+    for (let offset = 0; offset < bytes.length; offset += APP_CHUNK) {
+      const chunk = bytes.subarray(offset, offset + APP_CHUNK);
+      await emulyFetch(`${base}/${operation.id}/content`, { method: "PUT", body: chunk, headers: { "content-type": "application/octet-stream",
+        "x-upload-offset": String(offset), "x-chunk-sha256": createHash("sha256").update(chunk).digest("hex") } });
+      console.error(`emuly install: sent ${Math.min(offset + APP_CHUNK, bytes.length)} of ${bytes.length} bytes`);
+    }
+  };
+  if (!operation.cached) await send();
+  else console.error("emuly install: the phone already has this APK. Sending no chunks.");
+  try { operation = await emulyFetch(`${base}/${operation.id}/complete`, { method: "POST" }); }
+  catch (error) {
+    // The kept copy was removed between create and complete: send the chunks after all.
+    if (!operation.cached || error.body?.error !== "cache_missing") throw error;
+    await send();
+    operation = await emulyFetch(`${base}/${operation.id}/complete`, { method: "POST" });
   }
-  operation = await emulyFetch(`${base}/${operation.id}/complete`, { method: "POST" });
   const deadline = Date.now() + 10 * 60_000;
   while (!["succeeded", "failed", "cancelled", "interrupted", "expired"].includes(operation.stage)) {
     if (Date.now() > deadline) throw new Error(`The install is still ${operation.stage}. Poll GET ${base}/${operation.id}.`);

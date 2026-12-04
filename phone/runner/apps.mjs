@@ -1,5 +1,5 @@
 import { randomUUID, createHash } from "node:crypto";
-import { mkdir, readdir, readFile, writeFile, rename, open, rm, lstat, statfs } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile, rename, open, rm, lstat, statfs, link, copyFile } from "node:fs/promises";
 import { join } from "node:path";
 import { constants, createReadStream } from "node:fs";
 import { AppError, fail, apkUrl, downloadApk } from "./apk-download.mjs";
@@ -14,6 +14,20 @@ const RESERVE = 1024 * 1024 * 1024;
 const STAGING_QUOTA = 2 * MAX_APK;
 const validPackage = value => typeof value === "string" && /^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/.test(value) && value.length <= 255;
 const validId = value => typeof value === "string" && /^[0-9a-f-]{36}$/.test(value);
+const validSha = value => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+/**
+ * Reuse of the last installed APK.
+ *
+ * Agents often install the same build again, for example to test from a fresh start. Each chunked upload
+ * passes through Emuly's server, so a repeat costs the same transfer as the first one. The runner keeps
+ * the last APK that installed, named by its SHA-256, in cache/. A create request may send `sha256`. If it
+ * matches the kept copy, the operation answers `cached: true` and a hint: `complete` with no chunks
+ * installs the kept copy. The agent decides: it may still send every chunk, and then nothing changes.
+ * `complete` hashes the staged file in both cases, and a declared sha256 must match it.
+ * Only one APK is kept, so the cache never holds more than MAX_APK. stagingSpace counts it and drops
+ * it first when a new install needs the room.
+ */
+const CACHE_HINT = "This APK is already on the phone. Call complete now to install it without sending chunks. You may still send the chunks.";
 
 const errors = [
   [/UPDATE_INCOMPATIBLE|INCONSISTENT_CERTIFICATES/, "signature_mismatch", "The installed app uses a different signing certificate. Its data was kept."],
@@ -63,15 +77,41 @@ export async function createApps({ root, sdk, run, adb, exclusive, booted, onCha
   };
   const get = id => { dir(id); const record = records.get(id); if (!record) fail(404, "not_found", "Installation not found."); return record; };
   const view = record => {
-    const { key, fingerprint, chunks, ...result } = record;
+    const { key, fingerprint, chunks, declaredSha, ...result } = record;
     return { ...result, canCancel: ["uploading", "downloading", "validating"].includes(record.stage) };
   };
   const space = async extra => {
     const info = await statfs(root);
     if (info.bavail * info.bsize < RESERVE + extra) fail(507, "storage_full", "The phone needs more free disk space before installation.");
   };
+  const cacheDir = join(root, "cache");
+  const cached = sha => join(cacheDir, `${sha}.apk`);
+  /** The kept APK, or null. */
+  const keptApk = async () => {
+    try {
+      const name = (await readdir(cacheDir)).find(item => /^[0-9a-f]{64}\.apk$/.test(item));
+      if (!name) return null;
+      const info = await lstat(join(cacheDir, name));
+      return info.isFile() ? { sha256: name.slice(0, 64), size: info.size } : null;
+    } catch (error) { if (error.code === "ENOENT") return null; throw error; }
+  };
+  const dropCache = () => rm(cacheDir, { recursive: true, force: true });
+  /** After a success, keep the staged APK as the one cached copy. A failure here never fails the install. */
+  const keep = async record => {
+    if (!validSha(record.sha256)) return;
+    try {
+      await dropCache();
+      await mkdir(cacheDir, { mode: 0o700 });
+      await rename(file(record.id), cached(record.sha256));
+    } catch (error) { console.error(`apk-cache-failed: ${String(error?.message ?? error).slice(0, 200)}`); }
+  };
   const stagingSpace = async extra => {
     let used = 0;
+    const kept = await keptApk();
+    if (kept) {
+      if (kept.size + extra > STAGING_QUOTA) await dropCache();
+      else used += kept.size;
+    }
     for (const item of await readdir(root, { withFileTypes: true })) {
       if (!item.isDirectory() || !validId(item.name)) continue;
       try { used += (await lstat(file(item.name))).size; }
@@ -198,6 +238,7 @@ export async function createApps({ root, sdk, run, adb, exclusive, booted, onCha
         throw error;
       }
       if (await installedVersion(record.packageId) !== record.versionCode) fail(502, "verification_failed", "Android did not confirm the installed version.");
+      await keep(record);
       await finish(record, "succeeded");
     });
   }
@@ -225,7 +266,10 @@ export async function createApps({ root, sdk, run, adb, exclusive, booted, onCha
       if (input.source === "upload" && (!Number.isSafeInteger(input.totalBytes) || input.totalBytes <= 0 || input.totalBytes > MAX_APK))
         fail(413, "too_large", "Choose an APK between 1 byte and 1 GiB.");
       const allowDowngrade = input.allowDowngrade === true;
-      const fingerprint = createHash("sha256").update(JSON.stringify([input.source, input.source === "url" ? input.url : [input.filename, input.totalBytes], allowDowngrade])).digest("hex");
+      if (input.sha256 !== undefined && (input.source !== "upload" || !validSha(input.sha256))) fail(400, "invalid_input", "sha256 must be the lowercase SHA-256 of the APK.");
+      const declaredSha = input.source === "upload" ? input.sha256 : undefined;
+      // Without sha256 the fingerprint stays as it was, so retries from older clients still match.
+      const fingerprint = createHash("sha256").update(JSON.stringify([input.source, input.source === "url" ? input.url : [input.filename, input.totalBytes], allowDowngrade, ...(declaredSha ? [declaredSha] : [])])).digest("hex");
       const previous = [...records.values()].find(item => item.key === input.key);
       if (previous) {
         if (previous.fingerprint !== fingerprint) fail(409, "key_conflict", "This request key belongs to another file.");
@@ -241,6 +285,11 @@ export async function createApps({ root, sdk, run, adb, exclusive, booted, onCha
         filename: input.source === "upload" ? String(input.filename ?? "APK").replace(/[\x00-\x1f\x7f]/g, "").slice(0, 150) : apkUrl(input.url).hostname,
         stage: input.source === "upload" ? "uploading" : "downloading", bytesReceived: 0, allowDowngrade,
         totalBytes: input.source === "upload" ? input.totalBytes : null, chunks: [], createdAt: new Date().toISOString() };
+      if (declaredSha) {
+        record.declaredSha = declaredSha;
+        const kept = await keptApk();
+        if (kept?.sha256 === declaredSha && kept.size === input.totalBytes) Object.assign(record, { cached: true, hint: CACHE_HINT });
+      }
       await mkdir(dir(record.id), { mode: 0o700 });
       await writeFile(file(record.id), "", { mode: 0o600, flag: "wx" });
       await save(record);
@@ -289,12 +338,27 @@ export async function createApps({ root, sdk, run, adb, exclusive, booted, onCha
     return locked(async () => {
       const record = get(id);
       if (record.stage !== "uploading") return view(record);
+      if (record.cached && record.bytesReceived === 0) {
+        // No chunks came, so install the kept copy. The hash check below proves it is the declared APK.
+        const target = file(id);
+        await rm(target, { force: true });
+        try { await link(cached(record.declaredSha), target); }
+        catch (error) {
+          if (error.code === "ENOENT") { delete record.cached; delete record.hint; await save(record); fail(409, "cache_missing", "The kept APK is gone. Send the chunks."); }
+          await copyFile(cached(record.declaredSha), target);
+        }
+        record.bytesReceived = record.totalBytes;
+      }
       if (record.bytesReceived !== record.totalBytes) fail(409, "incomplete", "The upload is incomplete.");
       const hash = createHash("sha256");
       let size = 0;
       for await (const bytes of createReadStream(file(id), { flags: constants.O_RDONLY | constants.O_NOFOLLOW })) { size += bytes.length; hash.update(bytes); }
       if (size !== record.totalBytes) fail(409, "incomplete", "The staged file has an unexpected size. Submit the APK again.");
       record.sha256 = hash.digest("hex");
+      if (record.declaredSha && record.sha256 !== record.declaredSha) {
+        await finish(record, "failed", { errorCode: "digest_mismatch", message: "The APK does not match its sha256. Submit the APK again." });
+        return view(record);
+      }
       record.stage = "validating"; await save(record);
       launchJob(record, signal => validateAndInstall(record, signal));
       return view(record);

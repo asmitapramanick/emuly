@@ -164,9 +164,12 @@ export function createPhoneAppsApi({ user, phone, runner, upgrade, sharedAdmissi
           if ((!previous || previous.key !== input.key) && [...admission.values()].filter(item => item.userId === identity.id).length >= 2) bad(429, "Two installations are already active. Refresh their status first.");
           admission.set(admissionId, { userId: identity.id, key: input.key, expires: Date.now() + 1_800_000 });
           }
+          if (input.sha256 !== undefined && (input.source !== "upload" || typeof input.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(input.sha256))) {
+            bad(400, "sha256 must be the lowercase SHA-256 of the APK, for an upload only.", { field: "sha256" });
+          }
           if (input.allowDowngrade !== undefined && typeof input.allowDowngrade !== "boolean") bad(400, "allowDowngrade must be true or false.", { field: "allowDowngrade" });
           const downgrade = input.allowDowngrade === true ? { allowDowngrade: true } : {};
-          options.json = input.source === "upload" ? { source: "upload", key: input.key, filename: input.filename, totalBytes: input.totalBytes, ...downgrade }
+          options.json = input.source === "upload" ? { source: "upload", key: input.key, filename: input.filename, totalBytes: input.totalBytes, ...(input.sha256 ? { sha256: input.sha256 } : {}), ...downgrade }
             : { source: "url", key: input.key, url: input.url, ...downgrade };
         }
       }

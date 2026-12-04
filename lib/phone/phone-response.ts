@@ -46,6 +46,8 @@ export function parseAppInstall(value: unknown): AppInstall {
   requireField(result.versionCode === undefined || version(result.versionCode));
   requireField(result.errorCode === undefined || code(result.errorCode));
   requireField(result.message === undefined || text(result.message, 2048));
+  requireField(result.cached === undefined || typeof result.cached === "boolean");
+  requireField(result.hint === undefined || text(result.hint, 512));
   if (result.errorCode !== undefined) result.errorCode = canonicalCode(result.errorCode as string);
   return result as AppInstall;
 }

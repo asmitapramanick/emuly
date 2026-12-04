@@ -82,7 +82,9 @@ cannot reach `app.github.dev`. Every operation needs a fresh UUID in `key`.
 - **Direct HTTPS URL:** body `{"source":"url","key":"<uuid>","url":"https://..."}`. Then poll
   `GET /v1/phones/<id>/app-installs/<operation-id>`.
 - **Older version:** add `"allowDowngrade":true` to either body. It installs an older build and keeps the app data.
-- **Local file:** body `{"source":"upload","key":"<uuid>","filename":"app.apk","totalBytes":N}`.
+- **Local file:** body `{"source":"upload","key":"<uuid>","filename":"app.apk","totalBytes":N,"sha256":"<hex>"}`.
+  `sha256` (lowercase SHA-256 of the APK) is optional. If the phone already has that APK, the answer
+  has `"cached": true` and a `hint`: skip the chunks and call `complete` at once. You may still send them.
   Send 4 MiB chunks with `PUT /v1/phones/<id>/app-installs/<operation-id>/content`. Each chunk
   needs `content-type: application/octet-stream`, `x-upload-offset` and `x-chunk-sha256`
   (lowercase SHA-256 of that chunk). Finish with
@@ -108,7 +110,9 @@ the app first, or `"clear_data": true` to wipe its data first (like `pm clear`).
 Prefer `node emuly.mjs install`, then `/adb/upload`. Use these calls only when both fail: each
 chunk passes through Emuly's server, so this route is the slowest.
 
-Create an `upload` operation, then send 4 MiB chunks with
+Create an `upload` operation with `sha256`. If the answer has `"cached": true`, skip the chunks and
+call `complete`. If `complete` returns `409 cache_missing`, send the chunks and call `complete` again.
+Otherwise send 4 MiB chunks with
 `PUT /v1/phones/<id>/app-installs/<operation-id>/content`. Each chunk needs
 `content-type: application/octet-stream`, `x-upload-offset` and `x-chunk-sha256`
 (lowercase SHA-256 of that chunk). Finish with
@@ -121,10 +125,13 @@ This script works on Linux and macOS:
 file="$HOME/app.apk"
 opkey=$(cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen | tr '[:upper:]' '[:lower:]')
 total=$(wc -c < "$file" | tr -d ' ')
+apksha=$( (sha256sum "$file" 2>/dev/null || shasum -a 256 "$file") | cut -d' ' -f1)
 op=$(curl -sS -X POST "$base/v1/phones/$id/app-installs" -H "$auth" -H "$skill" -H "content-type: application/json" \
-  --data "{\"source\":\"upload\",\"key\":\"$opkey\",\"filename\":\"$(basename "$file")\",\"totalBytes\":$total}")
+  --data "{\"source\":\"upload\",\"key\":\"$opkey\",\"filename\":\"$(basename "$file")\",\"totalBytes\":$total,\"sha256\":\"$apksha\"}")
 opid=$(printf '%s' "$op" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
 offset=0
+# The phone already has this APK: send no chunks.
+case "$op" in *'"cached":true'*) offset=$total ;; esac
 while [ "$offset" -lt "$total" ]; do
   chunk=$(mktemp)
   dd if="$file" of="$chunk" bs=4194304 skip=$((offset / 4194304)) count=1 2>/dev/null

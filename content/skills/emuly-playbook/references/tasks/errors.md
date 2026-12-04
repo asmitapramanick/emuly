@@ -42,6 +42,10 @@ A signed request did not match. Do not retry with the same body.
 Another request for this phone is still running. Wait `retry_after` seconds and send the same request,
 at most `max_retries` times.
 
+## cache_missing
+The phone no longer has the APK that the install offered to reuse. Send the chunks, then call
+`complete` again.
+
 ## cancelled
 Someone cancelled the install or file fetch. Start it again only if you or the user still want it.
 
