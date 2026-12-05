@@ -115,10 +115,10 @@ The phone must be running with Android ready. Otherwise the route returns **409*
 message telling you to start it. A missing or stopped phone returns **404** or **409**;
 do not create a phone to work around it.
 
-**Screenshots:** the route detects `["exec-out","screencap","-p"]` and returns raw PNG bytes
-instead of JSON. Save them to a file. Sending `Accept: image/png` also asks for raw bytes;
-use it only with screenshot calls. For a smaller image, use `GET /v1/phones/<id>/screenshot?scale=0.5`
-(see `references/tasks/screenshots.md`).
+**Screenshots:** use `GET /v1/phones/<id>/screenshot?scale=0.5`, not this route
+(see `references/tasks/screenshots.md`). It is about a quarter of the bytes and image tokens.
+Only for an older runner without that route: this route detects `["exec-out","screencap","-p"]`
+and returns raw PNG bytes instead of JSON. Save them to a file.
 
 **Read the screen as text:** `GET <base>/v1/phones/<id>/ui` with the same header. It returns
 short JSON, not XML:

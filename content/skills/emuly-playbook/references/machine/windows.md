@@ -91,14 +91,14 @@ EmulyAdb '["shell","input","tap","540","1200"]'
 emulyadb '["shell","input","tap","540","1200"]'
 ~~~
 
-Save a screenshot:
+Save a screenshot. `scale=0.5` is about a quarter of the bytes and image tokens. Drop it for a full-size picture for the user:
 
 ~~~powershell
-Invoke-WebRequest -Method Post -Uri "$base/v1/phones/$id/adb" -Headers $headers -ContentType "application/json" -Body '{"args":["exec-out","screencap","-p"]}' -OutFile screen.png
+Invoke-WebRequest -Uri "$base/v1/phones/$id/screenshot?scale=0.5" -Headers $headers -OutFile screen.png
 ~~~
 
 ~~~bash
-curl.exe -sS -X POST "$base/v1/phones/$id/adb" -H "$auth" -H "$skill" -H "content-type: application/json" --data '{"args":["exec-out","screencap","-p"]}' -o screen.png
+curl.exe -sS "$base/v1/phones/$id/screenshot?scale=0.5" -H "$auth" -H "$skill" -o screen.png
 ~~~
 
 ## Files, installs and downloads

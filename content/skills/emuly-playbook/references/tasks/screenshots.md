@@ -140,7 +140,7 @@ Use the first way that you can.
    agent-device record stop
    ```
 
-3. **The HTTP adb route** (always works, no install). Send
+3. **The HTTP adb route** (only when the screenshot route returns 404 or 503). Send
    `{"args":["exec-out","screencap","-p"]}` to `POST /v1/phones/<id>/adb` and save the raw
    PNG bytes. The commands for your shell are in your machine file,
    `references/machine/<your OS>.md`.
