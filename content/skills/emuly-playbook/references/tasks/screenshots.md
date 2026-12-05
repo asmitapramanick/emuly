@@ -175,7 +175,9 @@ POST /v1/phones/<id>/talkback {"action":"off"}       # always turn it off at the
 ```
 
 - Actions: `next`, `previous`, `activate`, `long_press`, `scroll_forward`, `scroll_back`, `back`,
-  `home`, `focus` with `x` and `y` (a tap point from `GET /ui`), `status`, `on`, `off`.
+  `home`, `focus` with `x` and `y` (a tap point from `GET /ui`), `rate`, `status`, `on`, `off`.
+- Speech speed: `{"action":"rate","rate":1.5}`. `rate` is 0.5 to 4; 1 is normal. It stays until the
+  next `rate` step, and `status` shows it. Set it back to 1 at the end.
 - To read a screen: send `next` until `spoken` repeats. Report items with no label (for example
   "Button" alone) and items TalkBack skips.
 - While TalkBack is on, normal taps need a double tap. Turn it off before other steps.
@@ -183,6 +185,10 @@ POST /v1/phones/<id>/talkback {"action":"off"}       # always turn it off at the
 - The first `on` of a new phone installs the Piper voice and can take 10–30 s. The reply has
   `voice.piper` (`installed`, `installing`, `failed` or `missing`). With `installing`, eSpeak speaks
   until the next `on`; `spoken` is the same with either voice. Read `engine_note` when it is there.
+- Subtitles: record the screen while you step through TalkBack. After the stop,
+  `GET /v1/phones/<id>/recording/notes?format=srt` returns an SRT file of what TalkBack spoke, timed
+  to the MP4. Save it next to the MP4 with the same name (`emuly-<id>-task.srt`). The plain
+  `recording/notes` reply also has `spoken: [{t_s, text}]`.
 
 ## Put a video in a GitHub PR or issue
 

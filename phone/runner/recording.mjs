@@ -22,6 +22,7 @@ import { createMp4Muxer, HEAD_SIZE, readPacket, restoreMp4Muxer } from "./mp4-mu
 // Notes: POST /recording/mark {text} while it records. Each note gets t_s, its time in the MP4.
 // The MP4 starts at the first frame (video_start_at), not at the start request, so a note
 // time is right in the video. An agent's own clock times would be off by first_frame_ms.
+// Spoken: while TalkBack is on, each line it speaks is kept with its time in the MP4 (spoken()).
 // recover() runs when the runner starts: it rebuilds the tables of a recording that has a journal,
 // so GET /recording/file returns the video up to the last frame that reached the disk.
 
@@ -34,6 +35,8 @@ export const MAX_FILE_BYTES = 1024 * 1024 * 1024;
 export const FIRST_FRAME_WAIT_MS = 20_000;
 export const MAX_NOTES = 1000;
 export const MAX_NOTE_CHARS = 500;
+/** TalkBack speech lines kept per recording, for GET /recording/notes (spoken) and its SRT subtitles. */
+export const MAX_SPOKEN = 2000;
 const OPEN = 1;
 const FILE_PATTERN = /^emuly-recording-([0-9a-f-]{36})\.json$/;
 
@@ -69,7 +72,7 @@ export function createRecorder({ attach, dir = tmpdir(), now = Date.now, maxByte
   }
 
   const saveMeta = recording => writeFile(recording.metaPath, JSON.stringify({ ...view(recording), max_s: recording.maxS,
-    video_start_ms: recording.videoStartAt ?? null, note_list: recording.notes ?? [] }));
+    video_start_ms: recording.videoStartAt ?? null, note_list: recording.notes ?? [], spoken_list: recording.spoken ?? [] }));
 
   async function start({ quality = "auto", max_s = DEFAULT_DURATION_S } = {}) {
     if (!Object.hasOwn(qualities, quality)) throw new RecordingError(400, "invalid_input", `quality must be one of: ${Object.keys(qualities).join(", ")}.`);
@@ -91,7 +94,7 @@ export function createRecorder({ attach, dir = tmpdir(), now = Date.now, maxByte
     } catch (error) { starting = false; file?.destroy(); journal?.destroy(); throw error; }
     const recording = current = { id, ...paths(dir, id), file, journal, muxer, quality, maxS: max_s, state: "recording",
       startedAt: now(), endedAt: null, reason: null, result: null, error: null, done: null, timer: null, socket: null,
-      doneSet: null, firstFrameMs: null, videoStartAt: null, notes: [] };
+      doneSet: null, firstFrameMs: null, videoStartAt: null, notes: [], spoken: [] };
     // `current` now holds this recording, so the state check refuses the next start.
     starting = false;
     recording.doneSet = new Promise(resolve => { recording.onDone = resolve; });
@@ -207,7 +210,8 @@ export function createRecorder({ attach, dir = tmpdir(), now = Date.now, maxByte
         state: meta.state, endedAt: Date.parse(meta.started_at) + (meta.duration_ms ?? 0), reason: meta.stop_reason ?? null,
         result: meta.state === "done" ? { durationMs: meta.duration_ms, frames: meta.frames, bytes: meta.bytes } : null,
         error: meta.error ?? null, muxer: null, done: Promise.resolve(), socket: null,
-        videoStartAt: meta.video_start_ms ?? null, notes: Array.isArray(meta.note_list) ? meta.note_list : [] };
+        videoStartAt: meta.video_start_ms ?? null, notes: Array.isArray(meta.note_list) ? meta.note_list : [],
+        spoken: Array.isArray(meta.spoken_list) ? meta.spoken_list : [] };
       current = recording;
       if (meta.state === "done" || meta.state === "failed") return;
       // The runner died while it recorded or wrote the tables.
@@ -279,6 +283,16 @@ export function createRecorder({ attach, dir = tmpdir(), now = Date.now, maxByte
     return note;
   }
 
+  /**
+   * A line TalkBack spoke at `at` (ms since the epoch). Kept only while the recording runs, after the
+   * first frame. It is saved to disk with the next note and at stop, not on each line.
+   */
+  function spoken({ at, text }) {
+    const recording = current;
+    if (recording?.state !== "recording" || !recording.videoStartAt || recording.spoken.length >= MAX_SPOKEN) return;
+    recording.spoken.push({ t_s: Math.max(0, at - recording.videoStartAt) / 1000, text: String(text).slice(0, MAX_NOTE_CHARS) });
+  }
+
   /** The notes of the last recording, with the video's start time. */
   async function notes() {
     await recover();
@@ -286,7 +300,7 @@ export function createRecorder({ attach, dir = tmpdir(), now = Date.now, maxByte
     const duration = current.result?.durationMs;
     return { id: current.id, state: current.state,
       video_start_at: current.videoStartAt ? new Date(current.videoStartAt).toISOString() : null,
-      ...(duration !== undefined ? { duration_ms: duration } : {}), notes: current.notes };
+      ...(duration !== undefined ? { duration_ms: duration } : {}), notes: current.notes, spoken: current.spoken ?? [] };
   }
 
   async function status() {
@@ -300,5 +314,5 @@ export function createRecorder({ attach, dir = tmpdir(), now = Date.now, maxByte
     else await current?.done;
   }
 
-  return { start, stop, file, discard, status, mark, notes, recover, close };
+  return { start, stop, file, discard, status, mark, notes, spoken, recover, close };
 }

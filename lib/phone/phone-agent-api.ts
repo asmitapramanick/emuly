@@ -1,7 +1,7 @@
 import { parsePhoneError } from "./phone-response.ts";
 import "server-only";
 import { NO_STORE, InputError, bad, errorResponse, inputReply, json, withField } from "../http.ts";
-import { INLINE_MAX, TALKBACK_ACTIONS } from "../../phone/runner/contracts.mjs";
+import { INLINE_MAX, TALKBACK_ACTIONS, TALKBACK_RATE, talkbackRatePercent } from "../../phone/runner/contracts.mjs";
 import { idleStopAt } from "./idle-stop.ts";
 import { crossOrigin } from "../auth/origin.ts";
 import { CoordinationBusyError } from "../data/coordination.ts";
@@ -15,7 +15,7 @@ import { RunnerTimeoutError } from "./runner-errors.ts";
 import { agentDeviceBaseUrl, agentDeviceInfo, agentDeviceSession, agentDeviceUnavailable } from "./agent-device.ts";
 import type { Phone } from "./phones.ts";
 import type { RecordingAction } from "./phone-link.ts";
-import { notesVtt, type RecordingNote } from "./recording-notes.ts";
+import { notesVtt, spokenSrt, type RecordingNote } from "./recording-notes.ts";
 import { runnerUpdateMessage } from "./phone-response.ts";
 import { bootProgress } from "./boot-progress.ts";
 import { browserUrl, openPhone, tellUser } from "./open-phone.ts";
@@ -340,7 +340,7 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
     },
     /**
      * Screen recording: POST start ({quality?, max_s?}), POST stop, GET status, GET file (MP4), POST discard,
-     * POST mark ({text}) and GET notes (?format=vtt for WebVTT).
+     * POST mark ({text}) and GET notes (?format=vtt for WebVTT, ?format=srt for TalkBack speech subtitles).
      * The runner muxes the H.264 stream the viewers already get, so a recording starts no second encoder.
      */
     async recording(request: Request, id: string, action: string) {
@@ -407,6 +407,13 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
           const notes = Array.isArray(value.notes) ? value.notes as RecordingNote[] : [];
           return new Response(notesVtt(notes, typeof value.duration_ms === "number" ? value.duration_ms : undefined), {
             headers: { "Content-Type": "text/vtt; charset=utf-8", "Cache-Control": NO_STORE, "X-Content-Type-Options": "nosniff" } });
+        }
+        if (route.action === "notes" && query.get("format") === "srt") {
+          const spoken = Array.isArray(value.spoken) ? value.spoken as RecordingNote[] : [];
+          const id = typeof value.id === "string" ? value.id.slice(0, 8).replace(/[^0-9a-f]/g, "") : "";
+          return new Response(spokenSrt(spoken, typeof value.duration_ms === "number" ? value.duration_ms : undefined), {
+            headers: { "Content-Type": "application/x-subrip; charset=utf-8", "Cache-Control": NO_STORE, "X-Content-Type-Options": "nosniff",
+              "Content-Disposition": `attachment; filename="emuly-recording-${id}.srt"` } });
         }
         return json(value);
       } catch (error) {
@@ -480,7 +487,7 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
         return json(value);
       } catch (error) { return fail(identity, error, "The UI tree could not be read. Retry, or use GET /screenshot."); }
     },
-    /** POST talkback {action, x?, y?}: one TalkBack step. The reply says what TalkBack said. */
+    /** POST talkback {action, x?, y?, rate?}: one TalkBack step. The reply says what TalkBack said. */
     async talkback(request: Request, id: string) {
       const identity = await user();
       if (!identity) return json({ error: "unauthorized" }, 401);
@@ -501,6 +508,12 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
             }
             step[name] = value;
           }
+        }
+        if (action === "rate") {
+          if (talkbackRatePercent(body.rate) === undefined) {
+            return json({ error: "invalid_input", message: `rate needs a number from ${TALKBACK_RATE.min} to ${TALKBACK_RATE.max}. 1 is normal speed.`, field: "rate", allowed: TALKBACK_RATE }, 400);
+          }
+          step.rate = body.rate;
         }
         const stored = await phone(identity.id, id);
         if (!stored) return json({ error: "not_found", message: "Phone not found." }, 404);

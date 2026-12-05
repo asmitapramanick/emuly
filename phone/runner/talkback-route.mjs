@@ -1,7 +1,7 @@
 // POST /talkback: state around talkback.mjs (screen size, console link, log reader, one action at a time).
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { EMULATOR_SERIAL } from "./contracts.mjs";
+import { EMULATOR_SERIAL, TALKBACK_RATE, talkbackRatePercent } from "./contracts.mjs";
 import { ACTIONS, TALKBACK_PACKAGE, createConsole, gesture, onScript, play, spokenText } from "./talkback.mjs";
 import { HttpError } from "./routes.mjs";
 
@@ -16,7 +16,8 @@ export const PIPER_PACKAGE = "com.k2fsa.sherpa.onnx.tts.engine";
 /** How long "on" waits for the Piper install. The server gives /talkback 60 s; the on script needs up to 20 s. */
 const PIPER_WAIT_MS = 30_000;
 
-export function createTalkback({ adb, adbPath, espeakApk, piperApk, screenChanged }) {
+/** onSpoken({at, text}) gets each spoken line as it comes, for the recording's subtitles (recording.mjs). */
+export function createTalkback({ adb, adbPath, espeakApk, piperApk, screenChanged, onSpoken = () => {} }) {
   const consoleLink = createConsole();
   let queue = Promise.resolve(), isOn = false, size, reader, readerPid, idle, lastSpoken = null;
   /** Spoken text with the time it was read. Only TalkBack speech lines are kept. */
@@ -45,7 +46,11 @@ export function createTalkback({ adb, adbPath, espeakApk, piperApk, screenChange
     child.stdout.setEncoding("utf8").on("data", data => {
       const parts = (rest + data).split("\n");
       rest = parts.pop() ?? "";
-      for (const text of parts.map(spokenText).filter(Boolean)) spoken.push({ at: Date.now(), text });
+      for (const text of parts.map(spokenText).filter(Boolean)) {
+        const line = { at: Date.now(), text };
+        spoken.push(line);
+        onSpoken(line);
+      }
       if (spoken.length > 400) spoken = spoken.slice(-200);
     });
     child.on("error", () => {});
@@ -110,7 +115,7 @@ export function createTalkback({ adb, adbPath, espeakApk, piperApk, screenChange
     return { piper: piper.state ?? "unknown", ...install };
   }
 
-  async function act({ action, x, y }) {
+  async function act({ action, x, y, rate }) {
     if (!ACTIONS.includes(action)) throw new HttpError(400, `action must be one of ${ACTIONS.join(", ")}.`, false);
     const start = Date.now();
     if (action === "on") {
@@ -138,10 +143,17 @@ export function createTalkback({ adb, adbPath, espeakApk, piperApk, screenChange
       return { action, on: false, ms: Date.now() - start };
     }
     if (action === "status") {
-      const out = await adb(["shell", "settings get secure enabled_accessibility_services; settings get secure tts_default_synth"], { timeout: 5000 });
-      const [services = "", engine = ""] = out.split("\n").map(s => s.trim());
+      const out = await adb(["shell", "settings get secure enabled_accessibility_services; settings get secure tts_default_synth; settings get secure tts_default_rate"], { timeout: 5000 });
+      const [services = "", engine = "", percent = ""] = out.split("\n").map(s => s.trim());
       isOn = services.includes("talkback");
-      return { action, on: isOn, engine: engine && engine !== "null" ? engine : null, voice: voice(), last_spoken: lastSpoken };
+      return { action, on: isOn, engine: engine && engine !== "null" ? engine : null, voice: voice(), rate: /^\d+$/.test(percent) ? Number(percent) / 100 : 1, last_spoken: lastSpoken };
+    }
+    // The speech rate of every TTS voice. Piper and eSpeak obey it at once: no TalkBack restart.
+    if (action === "rate") {
+      const percent = talkbackRatePercent(rate);
+      if (percent === undefined) throw new HttpError(400, `rate must be a number from ${TALKBACK_RATE.min} to ${TALKBACK_RATE.max}. 1 is normal.`, false);
+      await adb(["shell", `settings put secure tts_default_rate ${percent}`], { timeout: 5000 });
+      return { action, rate: percent / 100, ms: Date.now() - start };
     }
     const [services = "", pid] = (await adb(["shell", `settings get secure enabled_accessibility_services; pidof ${TALKBACK_PACKAGE} || true`], { timeout: 5000 })).split("\n").map(s => s.trim());
     isOn = services.includes("talkback");

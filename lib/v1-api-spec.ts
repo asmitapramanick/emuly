@@ -123,7 +123,8 @@ export const V1_API_SPEC: readonly RouteSpec[] = [
   { method: "POST", path: "/v1/phones/{id}/talkback", auth: "key", summary: "One TalkBack step: on, next, previous, activate and more. The reply gives what TalkBack said.",
     body: [{ name: "action", type: "string", required: true, values: [...TALKBACK_ACTIONS] },
       { name: "x", type: "integer", note: "focus only: screen pixels, for example a tap point from GET /ui." },
-      { name: "y", type: "integer", note: "focus only." }],
+      { name: "y", type: "integer", note: "focus only." },
+      { name: "rate", type: "number", note: "rate only: speech speed from 0.5 to 4. 1 is normal. It stays until the next rate step." }],
     example: { action: "next" },
     reply: { action: "next", spoken: "Sign in. Button", ms: 420 }, errors: ["talkback_off", "talkback_failed", "runner_update_required", "phone_not_ready"], docs: SHOTS },
   { method: "GET", path: "/v1/phones/{id}/agent-device", auth: "key", summary: "How to reach agent-device on this phone (screen, taps, snapshots).", docs: DEVICE },
@@ -170,7 +171,7 @@ export const V1_API_SPEC: readonly RouteSpec[] = [
       { name: "quality", type: "string", values: ["native"], note: "start: record at the real screen size." },
       { name: "text", type: "string", note: "mark: 1 to 500 characters." }],
     example: { max_s: 120 }, errors: ["no_recording"], docs: SHOTS },
-  { method: "GET", path: "/v1/phones/{id}/recording/{status|file|grid|notes}", auth: "key", summary: "Recording state, the MP4 file, a frame grid image, or the notes.", docs: SHOTS },
+  { method: "GET", path: "/v1/phones/{id}/recording/{status|file|grid|notes}", auth: "key", summary: "Recording state, the MP4 file, a frame grid image, or the notes. notes?format=srt gives SRT subtitles of what TalkBack spoke.", docs: SHOTS },
 
   // Apps.
   { method: "GET", path: "/v1/phones/{id}/apps", auth: "key", summary: "Installed apps with packageId and label.", docs: APPS },

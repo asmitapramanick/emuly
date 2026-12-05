@@ -4,7 +4,7 @@ import { createServer } from "node:net";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TALKBACK_ACTIONS } from "../../phone/runner/contracts.mjs";
+import { TALKBACK_ACTIONS, talkbackRatePercent } from "../../phone/runner/contracts.mjs";
 import { TOUCH_MAX, createConsole, frame, gesture, onScript, spokenText, toTouch } from "../../phone/runner/talkback.mjs";
 
 const SCREEN = { width: 720, height: 1440 };
@@ -101,4 +101,12 @@ test("the console client sends auth once, waits for each OK, and fails on KO", a
     await assert.rejects(link.send("event send bad"), /KO: invalid event code/);
     assert.deepEqual(got, ["auth secret", "event send EV_SYN:0:0", "event send EV_SYN:0:0", "event send bad"]);
   } finally { link.close(); server.close(); }
+});
+
+test("rate takes a number from 0.5 to 4 and gives Android's percent", () => {
+  assert.equal(talkbackRatePercent(1), 100);
+  assert.equal(talkbackRatePercent(1.256), 126);
+  assert.equal(talkbackRatePercent(0.5), 50);
+  assert.equal(talkbackRatePercent(4), 400);
+  for (const bad of [0.49, 4.01, "2", null, undefined, Number.NaN, Infinity]) assert.equal(talkbackRatePercent(bad), undefined, String(bad));
 });

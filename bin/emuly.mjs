@@ -1146,8 +1146,8 @@ async function apiIndex(args) {
 /** `emuly talkback`: one TalkBack step. Prints what TalkBack said (docs/talkback-plan.md). */
 async function talkback(args) {
   const [phone, action, x, y] = args;
-  if (!phone || !action) throw new Error("Usage: emuly talkback <phone> on|off|status|next|previous|activate|long_press|scroll_forward|scroll_back|back|home|focus [x y]");
-  const body = action === "focus" ? { action, x: Number(x), y: Number(y) } : { action };
+  if (!phone || !action) throw new Error("Usage: emuly talkback <phone> on|off|status|next|previous|activate|long_press|scroll_forward|scroll_back|back|home|focus|rate [x y | rate]");
+  const body = action === "focus" ? { action, x: Number(x), y: Number(y) } : action === "rate" ? { action, rate: Number(x) } : { action };
   emit(await api("POST", `/v1/phones/${encodeURIComponent(phone)}/talkback`, body));
 }
 
@@ -1448,7 +1448,7 @@ const usage = `Usage: emuly <command>
   unlink  emuly unlink <phone> [port]   Remove one link, or all links of the phone
   links   emuly links <phone>           List the links of the phone as JSON
   api     emuly api ["METHOD /path"]    List every /v1 route, or one route in full
-  talkback emuly talkback <phone> <action> [x y]
+  talkback emuly talkback <phone> <action> [x y | rate]
           One TalkBack step: on, next, previous, activate, scroll_forward, back, focus x y,
           off, status and more. Prints JSON with what TalkBack said.
   system  emuly system <phone> [status] | writable on|off

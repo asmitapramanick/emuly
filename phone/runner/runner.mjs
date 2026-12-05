@@ -451,7 +451,9 @@ function screenshot() {
 // GET /ui (ui-tree.mjs): the UI tree as JSON, with retries for "null root node".
 const ui = createUiReader({ adb, adbDumping: () => adbDumps > 0 });
 // POST /talkback (talkback.mjs): TalkBack gestures through the emulator console.
-const talkback = createTalkback({ adb, adbPath: ADB, espeakApk: join(ROOT, "runner", "espeak-ng.apk"), piperApk: join(ROOT, "runner", "piper-tts.apk"), screenChanged: () => screenChanged() });
+const talkback = createTalkback({ adb, adbPath: ADB, espeakApk: join(ROOT, "runner", "espeak-ng.apk"), piperApk: join(ROOT, "runner", "piper-tts.apk"), screenChanged: () => screenChanged(),
+  // recorder is made later in this file; a line comes only after a TalkBack step, so it exists then.
+  onSpoken: line => recorder.spoken(line) });
 
 const routes = {
   "GET /health": async () => ({ ok: true, version: RUNNER_VERSION, key: await runnerKey.fingerprint(), scripts: SCRIPTS_VERSION, capabilities: ["appsInventory", "apkUpload", "urlInstall", "appLaunch", "clipboard", "adbPassthrough", "adbFiles", "unicodeText", "links", "netCheck", "sharedStream", "directStream", "directUpload", "directChunk", "pushEvents", "frameGrid", "screenshotScale", "fileFetch", "uiTree", "egress", "appReset", "systemWrite", "talkback"], avd: "t", api_level: 36, booted: await booted(),
