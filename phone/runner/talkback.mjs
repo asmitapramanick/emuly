@@ -136,12 +136,12 @@ export function onScript() {
     `pm grant ${PACKAGE} android.permission.POST_NOTIFICATIONS 2>/dev/null`,
     "if pm path com.k2fsa.sherpa.onnx.tts.engine >/dev/null 2>&1; then settings put secure tts_default_synth com.k2fsa.sherpa.onnx.tts.engine; elif pm path com.reecedunn.espeak >/dev/null 2>&1; then settings put secure tts_default_synth com.reecedunn.espeak; fi",
     `F=${TALKBACK_PREFS}`,
-    // First start: TalkBack makes its preferences file. Then stop it, add the level, and start it again.
+    // First start: TalkBack makes its preferences file. On a new phone this can take 10 s, so wait up to 12 s. Then stop it, add the level, and start it again.
     // Stop it again after the edit: a process that restarted during the edit keeps the old level in memory.
-    `if ! su 0 grep -q pref_log_level $F 2>/dev/null; then ${enable}; for i in 1 2 3 4 5 6; do su 0 test -f $F && break; sleep 0.5; done; ${disable}; am force-stop ${PACKAGE};`
+    `if ! su 0 grep -q pref_log_level $F 2>/dev/null; then ${enable}; for i in $(seq 1 24); do su 0 test -f $F && break; sleep 0.5; done; ${disable}; am force-stop ${PACKAGE};`
       + ` su 0 sed -i 's#<map>#<map><string name="pref_log_level">2</string>#' $F; su 0 chown $(su 0 stat -c %u:%g $F) $F; am force-stop ${PACKAGE}; fi`,
     enable,
-    "su 0 grep -c pref_log_level $F 2>/dev/null; settings get secure tts_default_synth",
+    "echo level=$(su 0 grep -c pref_log_level $F 2>/dev/null); echo engine=$(settings get secure tts_default_synth)",
   ].join("; ");
 }
 

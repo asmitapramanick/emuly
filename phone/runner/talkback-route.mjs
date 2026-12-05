@@ -13,8 +13,8 @@ const IDLE_MS = 10 * 60_000;
 
 /** The Piper voice (sherpa-onnx, phone/scripts/setup.sh). Installed on the first TalkBack on, not at boot. */
 export const PIPER_PACKAGE = "com.k2fsa.sherpa.onnx.tts.engine";
-/** How long "on" waits for the Piper install. The server gives /talkback 60 s. */
-const PIPER_WAIT_MS = 40_000;
+/** How long "on" waits for the Piper install. The server gives /talkback 60 s; the on script needs up to 20 s. */
+const PIPER_WAIT_MS = 30_000;
 
 export function createTalkback({ adb, adbPath, espeakApk, piperApk, screenChanged }) {
   const consoleLink = createConsole();
@@ -122,8 +122,10 @@ export function createTalkback({ adb, adbPath, espeakApk, piperApk, screenChange
         if (piper.state === "installing") engineNote ??= "The Piper voice is still installing. eSpeak speaks now. Send {\"action\":\"status\"}; when voice.piper is installed, send off, then on.";
         else engineNote ??= "The Piper voice is not available. eSpeak speaks.";
       }
-      const out = await adb(["shell", `${onScript()}; sleep 1; pidof ${TALKBACK_PACKAGE} || true`], { timeout: 20_000 });
-      const [level, engine, pid] = out.trim().split("\n").slice(-3).map(s => s.trim());
+      const out = await adb(["shell", `${onScript()}; sleep 1; echo pid=$(pidof ${TALKBACK_PACKAGE})`], { timeout: 25_000 });
+      // Labeled lines: a missing value (no preferences file, no pid) cannot shift the others.
+      const field = name => out.match(new RegExp(`^${name}=(.*)$`, "m"))?.[1]?.trim() ?? "";
+      const [level, engine, pid] = [field("level"), field("engine"), field("pid") || undefined];
       startReader(pid);
       isOn = true;
       return { action, on: true, speech_text: level === "1", engine: engine && engine !== "null" ? engine : null, voice: voice({ report: true }), ...(engineNote ? { engine_note: engineNote } : {}), ms: Date.now() - start };

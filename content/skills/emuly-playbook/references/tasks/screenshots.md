@@ -180,7 +180,7 @@ POST /v1/phones/<id>/talkback {"action":"off"}       # always turn it off at the
   "Button" alone) and items TalkBack skips.
 - While TalkBack is on, normal taps need a double tap. Turn it off before other steps.
 - CLI: `emuly talkback <phone> next`.
-- The first `on` of a new phone installs the Piper voice and can take 10–40 s. The reply has
+- The first `on` of a new phone installs the Piper voice and can take 10–30 s. The reply has
   `voice.piper` (`installed`, `installing`, `failed` or `missing`). With `installing`, eSpeak speaks
   until the next `on`; `spoken` is the same with either voice. Read `engine_note` when it is there.
 
