@@ -44,6 +44,8 @@ export const HINTS = {
     + "Or use emuly install <phone> app.apk. emuly-playbook references/tasks/apps.md.",
   use_pull: "Reading files: POST /v1/phones/<id>/adb {\"args\":[\"pull\",\"/path/on/phone\"]} returns the file itself (up to 100 MB), "
     + "with no base64 and no 5 MB text limit. Save it with curl -o.",
+  use_ui_route: "Reading the screen: GET /v1/phones/<id>/ui returns each element with its text, id and tap point, "
+    + "in one call, as JSON. No dump, pull or XML. It waits for the screen to settle and retries for you.",
   use_links: "To reach a server on your machine from the phone, use POST /v1/phones/<id>/links. "
     + "GET /v1/phones/<id>/net-check tests the route. emuly-playbook references/tasks/local-servers.md.",
 } as const;
@@ -170,6 +172,9 @@ const RULES: { code: HintCode; onErrors: boolean; match(call: Call): boolean }[]
   // base64 is always a binary read. cat only when the output was over 5 MB or not text (the runner says so).
   { code: "use_pull", onErrors: true, match: ({ commands, response }) => commands.some(c => /^base64\s+\S/.test(c))
     || (commands.some(c => /^cat\s+\S/.test(c)) && (response.status === 413 || response.headers.get("x-emuly-output") === "binary")) },
+  // A UI dump through /adb (`shell uiautomator dump`, `exec-out uiautomator dump /dev/tty`): /ui does it in one call.
+  { code: "use_ui_route", onErrors: true, match: ({ args, commands }) => commands.some(c => /^uiautomator\s+dump\b/.test(c))
+    || (args[0] === "exec-out" && args.slice(1).join(" ").trim().startsWith("uiautomator dump")) },
   // `/adb` answers screencap with image/png; pull and bugreport answer octet-stream.
   { code: "use_screenshot_route", onErrors: false, match: ({ response }) => (response.headers.get("content-type") ?? "").startsWith("image/png") },
   { code: "tap_by_element", onErrors: false, match: ({ commands }) => commands.some(c => /^input\s+(?:touchscreen\s+)?tap\s+\d/.test(c)) },

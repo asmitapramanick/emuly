@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { waitUntil } from "@vercel/functions";
 import { asyncDb } from "../data/async-db";
-import { createApiUsage, errorOf } from "./api-usage";
+import { apiPatterns, createApiUsage, errorOf, type ApiPattern } from "./api-usage";
 import { meterBytes } from "./meter-bytes";
 import { withAgentHelp } from "../agent-help";
 import { createHintBox } from "../agent-hints";
@@ -50,7 +50,11 @@ export function withApiUsage<C>(route: (request: Request, context: C) => Respons
     try {
       if (response.status >= 400 && (response.headers.get("content-type") ?? "").includes("application/json") && response.body) {
         const durationMs = performance.now() - started;
-        const read = response.clone().json().then((body: { error?: unknown; errorCode?: unknown }) => errorOf(body?.errorCode ?? body?.error), () => "other")
+        const read = response.clone().json().then((body: { error?: unknown; errorCode?: unknown; reason?: unknown }) => {
+          const reason = `ui_unavailable_${String(body?.reason)}`;
+          if (body?.error === "ui_unavailable" && (apiPatterns as readonly string[]).includes(reason)) usage.pattern(reason as ApiPattern);
+          return errorOf(body?.errorCode ?? body?.error);
+        }, () => "other")
           .then(error => usage.record({ method: request.method, pathname, headers: request.headers, status: response.status, durationMs, error }, caller));
         if (process.env.VERCEL) waitUntil(read);
       } else count(response.status);

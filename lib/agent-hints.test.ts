@@ -177,3 +177,12 @@ test("a second chunked APK upload within 10 minutes gets the build-loop hint; la
   now += 11 * 60_000;
   assert.equal(await hintOf(await chunk("d", 0)), undefined, "the first upload is too old, so this is not a loop yet");
 });
+
+test("a UI dump through /adb gets the /ui hint, also on a failed dump", async () => {
+  const box = createHintBox();
+  const shell = await box.begin(tapReq(["shell", "uiautomator dump /sdcard/ui.xml"]))(json({ exit_code: 0 }));
+  assert.deepEqual(await shell.json(), { exit_code: 0, hints: [{ code: "use_ui_route", message: HINTS.use_ui_route }] });
+  const other = createHintBox();
+  const tty = await other.begin(tapReq(["exec-out", "uiautomator", "dump", "/dev/tty"]))(Response.json({ error: "x" }, { status: 503 }));
+  assert.deepEqual(await tty.json(), { error: "x", hints: [{ code: "use_ui_route", message: HINTS.use_ui_route }] });
+});

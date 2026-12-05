@@ -73,6 +73,8 @@ function run(cmd, args, { timeout = 60_000, binary = false, env = process.env } 
 const adb = (args, options) => run(ADB, ["-s", SERIAL, ...args], options);
 const script = (name, args = []) => run("bash", [join(ROOT, "scripts", name), ...args], { timeout: 600_000 });
 let adbBusy = false;
+/** /adb calls that run uiautomator now. A /ui dump at the same time fails: reason adb_dump. */
+let adbDumps = 0;
 
 /** Run one caller-supplied adb call. A non-zero exit is data, not a transport failure. */
 function adbCapture(args, { timeout, binary }) {
@@ -229,8 +231,10 @@ async function adbRoute(req, ticket, key) {
     const request = await readAdbRequest(req, ticket);
     directory = request.directory;
     if (!directory && isDownload(request.args)) directory = await mkdtemp(join(tmpdir(), "emuly-adb-"));
+    const dump = request.args.some(arg => /\buiautomator\b/.test(String(arg)));
+    if (dump) adbDumps++;
     try { return await keyedAdb(key, request, () => runAdb(request, directory)); }
-    finally { if (!isScreencap(request.args)) screenChanged(); }
+    finally { if (dump) adbDumps--; if (!isScreencap(request.args)) screenChanged(); }
   } catch (error) {
     // A request that did not parse did not run.
     if (error instanceof HttpError) error.ran ??= false;
@@ -442,7 +446,7 @@ function screenshot() {
 }
 
 // GET /ui (ui-tree.mjs): the UI tree as JSON, with retries for "null root node".
-const ui = createUiReader({ adb });
+const ui = createUiReader({ adb, adbDumping: () => adbDumps > 0 });
 
 const routes = {
   "GET /health": async () => ({ ok: true, version: RUNNER_VERSION, key: await runnerKey.fingerprint(), scripts: SCRIPTS_VERSION, capabilities: ["appsInventory", "apkUpload", "urlInstall", "appLaunch", "clipboard", "adbPassthrough", "adbFiles", "unicodeText", "links", "netCheck", "sharedStream", "directStream", "directUpload", "directChunk", "pushEvents", "frameGrid", "screenshotScale", "fileFetch", "uiTree", "egress", "appReset", "systemWrite"], avd: "t", api_level: 36, booted: await booted(),
@@ -686,7 +690,8 @@ const server = createServer(async (req, res) => {
     send(200, result);
   } catch (error) {
     send(error.status ?? 500, { error: error.status ? error.message : "Phone operation failed.", errorCode: error.code ?? "runner_error",
-      ...(error.ran !== undefined ? { ran: error.ran } : {}), ...(error.replayed ? { replayed: true } : {}) });
+      ...(error.ran !== undefined ? { ran: error.ran } : {}), ...(error.replayed ? { replayed: true } : {}),
+      ...(error.reason ? { reason: error.reason } : {}) });
   }
 }).listen(PORT, "127.0.0.1", () => console.log(`runner listening on 127.0.0.1:${PORT}`));
 

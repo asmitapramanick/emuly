@@ -34,7 +34,9 @@ export const apiPatterns = ["poll_after_wait", "retry_same_route", "screenshot_b
   "star_prompt_shown", "star_prompt_closed", "star_prompt_starred",
   // The dashboard events stream (/app/events): opens, seconds open, idle closes, and the 30 s checks
   // a closed tab sends (`_changed`: the check found a change and the tab opened its stream again).
-  "events_open", "events_seconds", "events_idle_close", "events_check", "events_check_changed"] as const;
+  "events_open", "events_seconds", "events_idle_close", "events_check", "events_check_changed",
+  // Why GET /ui gave ui_unavailable (phone/runner/ui-tree.mjs uiFailureReason).
+  "ui_unavailable_adb_dump", "ui_unavailable_null_root", "ui_unavailable_busy", "ui_unavailable_timeout", "ui_unavailable_no_tree"] as const;
 export type ApiPattern = typeof apiPatterns[number];
 /** Error codes worth counting. Any other value in a response body becomes "other". */
 const knownErrors = new Set<string>(ERROR_CODES);

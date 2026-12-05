@@ -449,7 +449,9 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
           const failure = runnerFailure(value);
           const code = failure?.error === "request_failed" ? "ui_failed" : failure?.error ?? "ui_failed";
           const message = failure?.message ?? "The UI tree could not be read. Retry, or use GET /screenshot.";
-          return json({ error: code, message }, response.status === 503 ? 503 : 502);
+          // Why the dump failed (phone/runner/ui-tree.mjs uiFailureReason), for the agent and the diagnostics.
+          const reason = typeof value.reason === "string" && /^[a-z_]{1,20}$/.test(value.reason) ? value.reason : undefined;
+          return json({ error: code, message, ...(reason ? { reason } : {}) }, response.status === 503 ? 503 : 502);
         }
         await act(identity, id, "Read the UI tree", `GET ui${all ? "?all=1" : ""}`, request);
         return json(value);

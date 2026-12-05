@@ -35,7 +35,16 @@ test("the reader retries null root node, then fails with a hint", async () => {
   const failing = createUiReader({ adb: async () => { throw Object.assign(new Error("exit 1"), { stdout: "ERROR: null root node returned", stderr: "" }); },
     sleep: async () => {} });
   await assert.rejects(failing.read(), (error: Error & { status: number; code: string }) =>
-    error.status === 503 && error.code === "ui_unavailable" && /null root node\) after 4 tries/.test(error.message) && /screenshot/.test(error.message));
+    error.status === 503 && error.code === "ui_unavailable" && /after 4 tries: uiautomator found no window \(null root node\)/.test(error.message) && /screenshot/.test(error.message)
+    && (error as Error & { reason?: string }).reason === "null_root");
+});
+
+test("a failed dump names its reason, and an /adb uiautomator call at the same time wins", async () => {
+  const failWith = (stdout: string, adbDumping = () => false) => createUiReader({ adbDumping, sleep: async () => {},
+    adb: async () => { throw Object.assign(new Error("exit 1"), { stdout, stderr: "" }); } }).read().then(() => "", (error: { reason?: string }) => error.reason);
+  assert.equal(await failWith("UiAutomationService already registered"), "busy");
+  assert.equal(await failWith("", ), "no_tree");
+  assert.equal(await failWith("ERROR: null root node returned", () => true), "adb_dump");
 });
 
 test("parseUi reads single-quoted attributes, as Android writes text that has a double quote", () => {
