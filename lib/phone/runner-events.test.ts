@@ -183,3 +183,24 @@ test("runner: a stale event stops retrying once a newer one waits", async () => 
   assert.equal(await events.send("install.state", { seq: 1, operation: { id: "op-1" } }, { stale: () => newer }), false);
   assert.equal(calls, 1, "no retry after a newer state waits");
 });
+
+test("only a preview deployment gives its runners the protection bypass, and the runner sends it only to its events URL", async () => {
+  const { runnerEventsBypass, runnerEventsFile } = await import("./runner-events.ts");
+  const { createEvents, parseEventsFile } = await import("../../phone/runner/events.mjs");
+  const bypass = "b".repeat(32);
+  assert.equal(runnerEventsBypass({ VERCEL_ENV: "production", VERCEL_AUTOMATION_BYPASS_SECRET: bypass }), undefined);
+  assert.equal(runnerEventsBypass({ VERCEL_AUTOMATION_BYPASS_SECRET: bypass }), undefined);
+  assert.equal(runnerEventsBypass({ VERCEL_ENV: "preview", VERCEL_AUTOMATION_BYPASS_SECRET: bypass }), bypass);
+  const text = runnerEventsFile("phone-a", { baseUrl: "https://beta.emuly.test", secret: "s".repeat(40), bypass })!;
+  assert.equal(parseEventsFile(text)?.bypass, bypass);
+  assert.equal(parseEventsFile(runnerEventsFile("phone-a", { baseUrl: "https://emuly.test", secret: "s".repeat(40) }))?.bypass, undefined);
+  const { mkdtemp, writeFile } = await import("node:fs/promises");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const file = join(await mkdtemp(join(tmpdir(), "emuly-events-")), ".events");
+  await writeFile(file, text);
+  const sent: Headers[] = [];
+  const events = createEvents({ file, fetcher: (async (_url: unknown, init?: RequestInit) => { sent.push(new Headers(init?.headers)); return Response.json({}); }) as typeof fetch });
+  assert.equal(await events.send("usage.batch", { entries: [] }), true);
+  assert.equal(sent[0]!.get("x-vercel-protection-bypass"), bypass);
+});

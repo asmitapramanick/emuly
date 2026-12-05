@@ -22,9 +22,11 @@ export function signEvent(key, body) {
 
 /** Parse ~/emuly/.events. Returns undefined for a missing or bad file: then push is off. */
 export function parseEventsFile(text) {
-  const [url, key, codespace] = String(text ?? "").split("\n").map(line => line.trim());
+  const [url, key, codespace, bypass] = String(text ?? "").split("\n").map(line => line.trim());
   if (!url || !/^https:\/\/[^\s/]+\/[^\s]*$/.test(url) || !/^[a-f0-9]{64}$/.test(key ?? "") || !isCodespaceName(codespace)) return undefined;
-  return { url, key, codespace };
+  // Line 4, preview deployments only: the Vercel protection bypass, because a protected test deployment
+  // refuses events without it. It goes only to the URL of line 1, and it is never logged.
+  return { url, key, codespace, ...(bypass && /^[\w-]{16,128}$/.test(bypass) ? { bypass } : {}) };
 }
 
 export function createEvents({ file, fetcher = fetch, pause = ms => new Promise(resolve => setTimeout(resolve, ms)), log = () => {} }) {
@@ -34,6 +36,7 @@ export function createEvents({ file, fetcher = fetch, pause = ms => new Promise(
   async function follow(config, reported) {
     if (typeof reported !== "string" || reported === config.url || !parseEventsFile(`${reported}\n${config.key}\n${config.codespace}`)) return;
     const next = `${file}.next`;
+    // A new domain is another deployment: the old deployment's bypass does not go with it.
     await writeFile(next, `${reported}\n${config.key}\n${config.codespace}\n`, { mode: 0o600 });
     await rename(next, file);
     log(`[events] Emuly moved; the events URL is now updated`);
@@ -57,7 +60,8 @@ export function createEvents({ file, fetcher = fetch, pause = ms => new Promise(
       const body = JSON.stringify({ type, ...data });
       try {
         const response = await fetcher(config.url, { method: "POST", body, redirect: "error", signal: AbortSignal.timeout(15_000),
-          headers: { "content-type": "application/json", "x-emuly-phone": config.codespace, "x-emuly-signature": signEvent(config.key, body) } });
+          headers: { "content-type": "application/json", "x-emuly-phone": config.codespace, "x-emuly-signature": signEvent(config.key, body),
+            ...(config.bypass ? { "x-vercel-protection-bypass": config.bypass } : {}) } });
         const reply = await response.json().catch(() => ({}));
         await follow(config, reply?.events_url).catch(() => {});
         // 2xx: taken. 4xx: Emuly refused it for good (a bad key, an unknown phone); do not retry.

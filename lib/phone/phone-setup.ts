@@ -12,7 +12,7 @@ import { AGENT_DEVICE_VERSION } from "../agent-device-version.ts";
 import { collectProgress, measure, progressCursor, diagnosticHealth, diagnosticOperation } from "../diagnostics/diagnostics.ts";
 import { validateStep, type Step } from "../diagnostics/diagnostic-contract.ts";
 import type { RunnerHealth } from "./runner-update.ts";
-import { runnerEventsFile } from "./runner-events.ts";
+import { runnerEventsBypass, runnerEventsFile } from "./runner-events.ts";
 import { env } from "../env.ts";
 // Must match the version that phone/runner/runner.mjs reports in GET /health.
 export { RUNNER_VERSION };
@@ -219,7 +219,7 @@ export function createPhoneSetup({ token, exec = codespaceExec }: {
   return Object.assign(async function setupPhone(userId: number, codespaceName: string, preset = DEFAULT_DEVICE_PRESET): Promise<SetupResult> {
     const secret = await measure("credential_lookup", () => token(userId));
     const runnerKey = runnerSecret(codespaceName);
-    const events = runnerEventsFile(codespaceName, { baseUrl: process.env.EMULY_BASE_URL, secret: env.tokenKeys[0] });
+    const events = runnerEventsFile(codespaceName, { baseUrl: process.env.EMULY_BASE_URL, secret: env.tokenKeys[0], bypass: runnerEventsBypass() });
     let result;
     try {
       result = await exec({ token: secret, codespaceName, command: "bash --noprofile --norc -s", stdin: setupScript(undefined, await progressCursor(), preset, directKeyFile(codespaceName), events, runnerKey), timeoutMs: 90_000, outputLimit: 32768 });

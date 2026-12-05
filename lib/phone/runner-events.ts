@@ -40,10 +40,20 @@ export function runnerEventsUrl(baseUrl: string | undefined) {
 }
 
 /** The content of ~/emuly/.events in the codespace (phone/runner/events.mjs), or undefined: push off. */
-export function runnerEventsFile(codespaceName: string, { baseUrl, secret }: { baseUrl?: string; secret?: string }) {
+export function runnerEventsFile(codespaceName: string, { baseUrl, secret, bypass }: { baseUrl?: string; secret?: string; bypass?: string }) {
   const url = runnerEventsUrl(baseUrl);
   if (!url || !secret || !isCodespaceName(codespaceName)) return undefined;
-  return `${url}\n${runnerEventKey(codespaceName, secret)}\n${codespaceName}\n`;
+  const fourth = bypass && /^[\w-]{16,128}$/.test(bypass) ? `${bypass}\n` : "";
+  return `${url}\n${runnerEventKey(codespaceName, secret)}\n${codespaceName}\n${fourth}`;
+}
+
+/**
+ * Why: a test deployment can sit behind Vercel Deployment Protection, which refuses the runner's events
+ * (and so its usage batch) before Emuly sees them. A preview deployment gives its runners the automation
+ * bypass, and they send it only to the URL in the events file. Production never gives it: undefined there.
+ */
+export function runnerEventsBypass(env: Record<string, string | undefined> = process.env) {
+  return env.VERCEL_ENV === "preview" ? env.VERCEL_AUTOMATION_BYPASS_SECRET || undefined : undefined;
 }
 
 export type RunnerEventDeps = {
