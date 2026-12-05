@@ -153,6 +153,25 @@ if ! echo "$ESPEAK_SHA  $ESPEAK_FILE" | sha256sum -c - >/dev/null 2>&1; then
 fi
 ph_end succeeded none "$disposition"
 
+# Piper voice (sherpa-onnx 1.12.22, Apache-2.0; LJSpeech medium voice, public domain): the
+# default TalkBack voice, more natural than eSpeak. 84 MB, so it is kept in the repo folder on
+# /workspaces (a stop clears /tmp). On a failure, TalkBack keeps eSpeak.
+PIPER_SHA=c294f065d946003af69236bb5b137f9083b0751efb62175cf9f92be974119418
+PIPER_FILE="$(dirname "$0")/../runner/piper-tts.apk"
+ph_begin piper
+disposition=already_present
+if ! echo "$PIPER_SHA  $PIPER_FILE" | sha256sum -c - >/dev/null 2>&1; then
+  disposition=installed
+  if curl -fsSL https://huggingface.co/csukuangfj/sherpa-onnx-apk/resolve/main/tts-engine-new/1.12.22/sherpa-onnx-1.12.22-x86_64-en-tts-engine-vits-piper-en_US-ljspeech-medium.apk -o "$PIPER_FILE.tmp" \
+    && echo "$PIPER_SHA  $PIPER_FILE.tmp" | sha256sum -c - >/dev/null 2>&1; then
+    mv "$PIPER_FILE.tmp" "$PIPER_FILE"
+  else
+    rm -f "$PIPER_FILE.tmp"; disposition=skipped
+    echo "talkback: Piper download failed or its SHA-256 did not match; TalkBack keeps eSpeak"
+  fi
+fi
+ph_end succeeded none "$disposition"
+
 # --- 6. agent-device CLI, pinned so the laptop CLI, the Codespace proxy and the API agree ---
 ph_begin agent_device
 disposition=already_present
