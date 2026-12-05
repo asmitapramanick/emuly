@@ -1,7 +1,7 @@
 # Screenshots and video in the chat
 
-> Read this file only if the task takes a screenshot or records the screen. If not, stop reading now, and do not read the
-> other files in this folder.
+> Read this file only if the task takes a screenshot, records the screen, or tests with TalkBack. If not, stop reading now,
+> and do not read the other files in this folder.
 
 A screenshot in the chat lets the user see the phone without opening the phone page.
 Showing one is optional. The phone link stays the main way to watch the phone.
@@ -161,6 +161,25 @@ Use the first way that you can.
 - Give the phone link too if the user may want to see the live screen:
   "Open this link to view the phone now: <browser_url>".
 - Never put the Emuly key or the agent-device token in a file name or a caption.
+
+## TalkBack: test what a screen reader user hears
+
+Taps and swipes through adb do not move TalkBack focus. Use the TalkBack route. Each reply gives
+`spoken`: the text TalkBack said for that step (`null` when it said nothing).
+
+```sh
+POST /v1/phones/<id>/talkback {"action":"on"}        # reply: speech_text true, engine
+POST /v1/phones/<id>/talkback {"action":"next"}      # {"spoken":"Sign in. Button","ms":420}
+POST /v1/phones/<id>/talkback {"action":"activate"}  # double tap on the focused item
+POST /v1/phones/<id>/talkback {"action":"off"}       # always turn it off at the end
+```
+
+- Actions: `next`, `previous`, `activate`, `long_press`, `scroll_forward`, `scroll_back`, `back`,
+  `home`, `focus` with `x` and `y` (a tap point from `GET /ui`), `status`, `on`, `off`.
+- To read a screen: send `next` until `spoken` repeats. Report items with no label (for example
+  "Button" alone) and items TalkBack skips.
+- While TalkBack is on, normal taps need a double tap. Turn it off before other steps.
+- CLI: `emuly talkback <phone> next`.
 
 ## Put a video in a GitHub PR or issue
 

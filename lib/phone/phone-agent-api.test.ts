@@ -669,3 +669,32 @@ test("an adb input error names args or timeout_s", async () => {
     assert.equal((await response.json()).field, field);
   }
 });
+
+test("talkback checks the action and x, y, passes only checked fields, and maps runner replies", async () => {
+  const sent: Record<string, unknown>[] = [];
+  let reply = Response.json({ action: "next", spoken: "Sign in. Button", ms: 400 });
+  const { api } = fixture({ user: async () => ({ id: 7, authKind: "agent" }),
+    talkback: async (_userId, _id, body) => { sent.push(body); return reply; } });
+  const path = `/v1/phones/${stored.id}/talkback`;
+  const call = (body: unknown) => api.talkback(post(path, body), stored.id);
+  assert.equal((await (await call({ action: "next", extra: "x" })).json()).spoken, "Sign in. Button");
+  assert.deepEqual(sent, [{ action: "next" }]);
+  const bad = await call({ action: "swipe" });
+  assert.equal(bad.status, 400);
+  assert.equal((await bad.json()).field, "action");
+  assert.equal((await call({ action: "focus", x: 10 })).status, 400, "focus needs y");
+  assert.equal((await call({ action: "focus", x: 1.5, y: 2 })).status, 400, "whole pixels only");
+  await call({ action: "focus", x: 10, y: 20 });
+  assert.deepEqual(sent.at(-1), { action: "focus", x: 10, y: 20 });
+  assert.equal(sent.length, 2, "a refused body never reaches the runner");
+  reply = Response.json({ error: "TalkBack is off. Send {\"action\":\"on\"} first.", errorCode: "runner_error" }, { status: 409 });
+  const off = await (await call({ action: "next" })).json();
+  assert.equal(off.error, "talkback_off");
+  assert.deepEqual(off.fix.body, { action: "on" });
+  reply = Response.json({ error: "x and y must be on the screen (720x1440).", errorCode: "runner_error" }, { status: 400 });
+  assert.deepEqual(await (await call({ action: "focus", x: 9000, y: 1 })).json(), { error: "invalid_input", message: "x and y must be on the screen (720x1440)." });
+  reply = Response.json({ error: "TalkBack step failed: console closed", errorCode: "runner_error" }, { status: 503 });
+  assert.equal((await (await call({ action: "next" })).json()).error, "talkback_failed");
+  reply = Response.json({ error: "not found" }, { status: 404 });
+  assert.equal((await (await call({ action: "next" })).json()).error, "runner_update_required");
+});

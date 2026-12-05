@@ -1,0 +1,102 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:net";
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { TALKBACK_ACTIONS } from "../../phone/runner/contracts.mjs";
+import { TOUCH_MAX, createConsole, frame, gesture, onScript, spokenText, toTouch } from "../../phone/runner/talkback.mjs";
+
+const SCREEN = { width: 720, height: 1440 };
+/** The [x, y] of each line that places finger `slot`, in touch units. */
+type Step = { line: string; wait: number };
+const points = (steps: Step[], slot = 0): number[][] => steps.flatMap(({ line }) => {
+  const parts = line.split(" ");
+  const at = parts.indexOf(`EV_ABS:ABS_MT_SLOT:${slot}`);
+  if (at < 0) return [];
+  const x = parts.slice(at).find(p => p.startsWith("EV_ABS:ABS_MT_POSITION_X:"));
+  const y = parts.slice(at).find(p => p.startsWith("EV_ABS:ABS_MT_POSITION_Y:"));
+  return x && y ? [[Number(x.split(":")[2]), Number(y.split(":")[2])]] : [];
+});
+
+test("toTouch maps the screen edges to the touch range and clamps", () => {
+  assert.equal(toTouch(0, 720), 0);
+  assert.equal(toTouch(719, 720), TOUCH_MAX);
+  assert.equal(toTouch(9999, 720), TOUCH_MAX);
+  assert.equal(toTouch(-5, 720), 0);
+});
+
+test("every line is one event send with numbers only, and ends with a sync", () => {
+  for (const action of TALKBACK_ACTIONS) {
+    for (const { line } of gesture(action, SCREEN, { x: 100, y: 200 })) {
+      assert.match(line, /^event send( EV_(?:ABS|KEY|SYN):[A-Z_0-9]+:-?\d+)+$/, line);
+      assert.ok(line.endsWith(" EV_SYN:0:0"));
+    }
+  }
+  assert.equal(frame([{ slot: 1, up: true }], { up: true }), "event send EV_ABS:ABS_MT_SLOT:1 EV_ABS:ABS_MT_TRACKING_ID:-1 EV_KEY:BTN_TOUCH:0 EV_SYN:0:0");
+});
+
+test("next swipes right and previous swipes left, in about 150 ms, then lift the finger", () => {
+  const next = gesture("next", SCREEN);
+  const xs = points(next).map(([x]) => x);
+  assert.ok(xs.at(-1)! > xs[0]! && xs.length >= 6);
+  const back = points(gesture("previous", SCREEN));
+  assert.ok(back.at(-1)![0]! < back[0]![0]!);
+  const time = next.reduce((sum, step) => sum + step.wait, 0);
+  assert.ok(time >= 100 && time <= 300, `swipe takes ${time} ms`);
+  assert.match(next.at(-1)!.line, /TRACKING_ID:-1 .*BTN_TOUCH:0/);
+});
+
+test("activate is two taps 100 ms apart; long_press holds the second; scroll uses two fingers", () => {
+  const taps = gesture("activate", SCREEN);
+  assert.equal(taps.filter(s => s.line.includes("BTN_TOUCH:1")).length, 2);
+  assert.ok(taps.some(s => s.wait === 100));
+  assert.ok(gesture("long_press", SCREEN).some(s => s.wait >= 1000));
+  const scroll = gesture("scroll_forward", SCREEN);
+  assert.ok(points(scroll, 1).length > 1, "a second finger moves");
+  assert.ok(points(scroll, 0).at(-1)![1]! < points(scroll, 0)[0]![1]!, "forward moves up");
+});
+
+test("focus taps the given screen point; status, on and off send no touch", () => {
+  assert.deepEqual(points(gesture("focus", SCREEN, { x: 360, y: 720 })), [[toTouch(360, 720), toTouch(720, 1440)]]);
+  for (const action of ["status", "on", "off"]) assert.deepEqual(gesture(action, SCREEN), []);
+});
+
+test("spokenText reads TalkBack's speech line in both log formats and nothing else", () => {
+  const line = "TalkBackFeedbackProvider:  TYPE_VIEW_ACCESSIBILITY_FOCUSED:  ttsOutput= Sign in. Button    queueMode=9  ttsAddToHistory";
+  assert.equal(spokenText(`V/talkback: ${line.replace(":", "( 5932):")}`), "Sign in. Button");
+  assert.equal(spokenText(`12-05 18:16:24.970  5932  5932 V talkback: ${line}`), "Sign in. Button");
+  assert.equal(spokenText("V/talkback: TalkBackFeedbackProvider( 1):  TYPE_WINDOW_CONTENT_CHANGED:  ttsOutput=     queueMode=0"), undefined);
+  assert.equal(spokenText("V/talkback: TalkBackFeedbackProvider( 1):  EVENT_SPEAK_HINT:  ttsOutput= Double-tap to activate    queueMode=0"), undefined);
+  assert.equal(spokenText("I/ActivityManager( 1): ttsOutput= x    queueMode=0"), undefined);
+});
+
+test("the on script is fixed text: no agent input reaches it", () => {
+  assert.equal(onScript(), onScript());
+  assert.match(onScript(), /pref_log_level/);
+  assert.doesNotMatch(onScript(), /\n/);
+});
+
+test("the console client sends auth once, waits for each OK, and fails on KO", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "tb-"));
+  const tokenFile = join(dir, "token");
+  await writeFile(tokenFile, "secret\n");
+  const got: string[] = [];
+  const server = createServer(socket => {
+    socket.write("Android Console: Authentication required\r\nOK\r\n");
+    socket.setEncoding("utf8").on("data", (data: string) => {
+      for (const line of data.split("\n").filter(Boolean)) {
+        got.push(line);
+        socket.write(line.includes("bad") ? "KO: invalid event code\r\n" : "OK\r\n");
+      }
+    });
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const link = createConsole({ port: (server.address() as { port: number }).port, tokenFile });
+  try {
+    await link.send("event send EV_SYN:0:0");
+    await link.send("event send EV_SYN:0:0");
+    await assert.rejects(link.send("event send bad"), /KO: invalid event code/);
+    assert.deepEqual(got, ["auth secret", "event send EV_SYN:0:0", "event send EV_SYN:0:0", "event send bad"]);
+  } finally { link.close(); server.close(); }
+});

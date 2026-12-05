@@ -3,6 +3,13 @@
 Issue: [codewarnab/emuly#62](https://github.com/codewarnab/emuly/issues/62). Roadmap: [Test apps with TalkBack](https://emuly.userjot.com/feedback/p/test-apps-with-talkback) (in progress).
 Date: 5 Dec 2026. Branch: `dev`. All work and all tests are local (localhost:4321, test account). Nothing goes to `main` until the local test passes and you approve the diff.
 
+**Status (6 Dec 2026):** Phases 0 to 5 built on `dev`, runner 65. Local test: `docs/talkback-local-test.md`. Differences from this plan:
+- Runner code is in two files: `phone/runner/talkback.mjs` (pure gestures, speech parser, console client) and `talkback-route.mjs` (state, logcat reader, one step at a time). The action list is `TALKBACK_ACTIONS` in `contracts.mjs`, shared with the server.
+- `focus` takes `x` and `y` (a tap point from `GET /ui`), not an `@e` ref. `read_all` is not built: the skill says to send `next` until `spoken` repeats.
+- The reply has `spoken` and `ms`. It has no `focus` node: that needs a UI read, which costs about 1 s.
+- Hint rule "taps while TalkBack is on" is not built: the hint code cannot see TalkBack's state without an extra call.
+- New error codes: `talkback_off` (409, with a `fix`) and `talkback_failed`.
+
 ## Goal
 
 An agent tests an app with TalkBack in a few simple calls:
@@ -48,6 +55,19 @@ Run on one phone through the local server. Write each answer in this file before
 
 If S2 fails: try the emulator gRPC `sendTouch`. If that fails too, move the `uhid` touchscreen into the runner. Stop and ask before you pick one.
 If S5 fails: return the focused node only, from a fast accessibility read. Stop and ask.
+
+### Phase 0 results (5 Dec 2026, phone-bright-fox, Android 16, `sdk_gphone64_x86_64-userdebug`)
+
+| # | Result |
+|---|---|
+| S1 | Pass. `com.google.android.marvin.talkback` at `/product/app/talkback/talkback.apk` |
+| S2 | Pass. Console `event send` swipe moved focus from "Allow" to "Don't allow". Two dead ends: `input swipe` does not move TalkBack focus, and the shell user cannot write `/dev/input/event2` (SELinux) |
+| S3 | Pass. Double tap closed a dialog; two-finger swipes scroll the Settings list both ways; `back` left Settings |
+| S4 | 11 devices `virtio_input_multi_touch_1..11`, `ABS_MT_POSITION_X/Y` 0 to 32767, screen 720x1440. Console events reach the first one |
+| S5 | Pass, with a change. TalkBack logs speech only at log level verbose: `pref_log_level` = `2` in its own preferences file, written once with `su 0` (the image is userdebug). Each utterance is one line `TalkBackFeedbackProvider: TYPE_...: ttsOutput= <text>  queueMode=`. Its tag holds a space (`talkback: TalkBackFeedbackProvider`), so `logcat -s` cannot match it: the runner filters by TalkBack's pid |
+| S6 | Pass for speech: eSpeak NG 1.52.0 (F-Droid `com.reecedunn.espeak_22.apk`, SHA-256 `0a7822fec54d7f7ae759ffedc9afeaa77f809587b171fb2101998787821ec790`, x86_64) speaks each utterance. It must unpack its voice data once (`DownloadVoiceData`). Google TTS fails with status -4. Not checked: audio in a recording |
+| S7 | Pass. 20 `next` steps: runner median 405 ms from the call to the spoken line; about 900 ms end to end from a laptop in India through the local server |
+| S8 | Pass. Two `settings put` lines start TalkBack. The first start shows a notification permission dialog; `pm grant ... POST_NOTIFICATIONS` stops it |
 
 ## Phase 1: eSpeak NG in every phone
 

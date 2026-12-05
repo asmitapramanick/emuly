@@ -57,8 +57,11 @@ const INSTALL_FLAGS = new Set(["-r", "-t", "-g", "-d", "--abi"]);
  */
 const isCodespaceName = name => typeof name === "string" && /^[\w-]{1,100}$/.test(name);
 
+/** POST /talkback actions (phone/runner/talkback.mjs). The server checks the same list. */
+const TALKBACK_ACTIONS = /** @type {const} */ (["on", "off", "status", "next", "previous", "activate", "long_press", "scroll_forward", "scroll_back", "back", "home", "focus"]);
+
 /** The runner reports this in /health. A server with another number updates the runner. */
-const RUNNER_VERSION = 64;
+const RUNNER_VERSION = 65;
 
 export { PORTS, RESERVED_PORTS, EMULATOR_SERIAL, runnerHost, FRAME, RELAY_CHUNK, CLOSE, FATAL_STATUSES,
-  INLINE_MAX, APK_CHUNK_BYTES, INSTALL_FLAGS, RUNNER_VERSION, isCodespaceName };
+  INLINE_MAX, APK_CHUNK_BYTES, INSTALL_FLAGS, RUNNER_VERSION, TALKBACK_ACTIONS, isCodespaceName };

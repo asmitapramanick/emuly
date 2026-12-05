@@ -8,6 +8,7 @@ import { createHub } from "./scrcpy-hub.mjs";
 import { createRecorder } from "./recording.mjs";
 import { gridOptions, makeGrid, scalePng, screenshotScale } from "./grid.mjs";
 import { createUiReader } from "./ui-tree.mjs";
+import { createTalkback } from "./talkback-route.mjs";
 import { createEvents } from "./events.mjs";
 import { createInstallNotifier } from "./install-notifier.mjs";
 import { createLinksNotifier, linksSummary } from "./links-notifier.mjs";
@@ -449,9 +450,11 @@ function screenshot() {
 
 // GET /ui (ui-tree.mjs): the UI tree as JSON, with retries for "null root node".
 const ui = createUiReader({ adb, adbDumping: () => adbDumps > 0 });
+// POST /talkback (talkback.mjs): TalkBack gestures through the emulator console.
+const talkback = createTalkback({ adb, adbPath: ADB, espeakApk: join(ROOT, "runner", "espeak-ng.apk"), screenChanged: () => screenChanged() });
 
 const routes = {
-  "GET /health": async () => ({ ok: true, version: RUNNER_VERSION, key: await runnerKey.fingerprint(), scripts: SCRIPTS_VERSION, capabilities: ["appsInventory", "apkUpload", "urlInstall", "appLaunch", "clipboard", "adbPassthrough", "adbFiles", "unicodeText", "links", "netCheck", "sharedStream", "directStream", "directUpload", "directChunk", "pushEvents", "frameGrid", "screenshotScale", "fileFetch", "uiTree", "egress", "appReset", "systemWrite"], avd: "t", api_level: 36, booted: await booted(),
+  "GET /health": async () => ({ ok: true, version: RUNNER_VERSION, key: await runnerKey.fingerprint(), scripts: SCRIPTS_VERSION, capabilities: ["appsInventory", "apkUpload", "urlInstall", "appLaunch", "clipboard", "adbPassthrough", "adbFiles", "unicodeText", "links", "netCheck", "sharedStream", "directStream", "directUpload", "directChunk", "pushEvents", "frameGrid", "screenshotScale", "fileFetch", "uiTree", "egress", "appReset", "systemWrite", "talkback"], avd: "t", api_level: 36, booted: await booted(),
     busy: { viewers: scrcpy.viewers(), links: links.count(), work: requestsInFlight + lifecycleWork + fetches.active() + (adbBusy ? 1 : 0) + (boot || stopping ? 1 : 0),
       idle_ms: Date.now() - lastRequestAt } }),
 
@@ -467,6 +470,7 @@ const routes = {
       await run("bash", [join(ROOT, "scripts", "boot.sh")], { timeout: 600000,
         env: { ...process.env, EMULY_DIAGNOSTICS: operation ? "1" : "0", PH_OPERATION_ID: operation ?? "disabled" } });
       apps.resume();
+      talkback.reset();
       // A new emulator has no adb reverse rules. Put back the links of this runner.
       await links.reapply();
       await applyUdpRules().catch(() => {});
@@ -525,6 +529,7 @@ const routes = {
   },
 
   "POST /text": createTextRoute({ adb }),
+  "POST /talkback": body => talkback.run(body),
 
   "GET /apps": () => apps.inventory(),
   "POST /apps/open": ({ packageId, restart, clear_data }) => apps.open(packageId, { restart: restart === true, clearData: clear_data === true }),

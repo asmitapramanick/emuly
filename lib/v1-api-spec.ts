@@ -4,6 +4,7 @@
  * `v1-api-spec.test.ts` checks it against the route files in `app/v1/` and the skill pages.
  * See docs/api-discovery-plan.md. Plain objects: no schema package.
  */
+import { TALKBACK_ACTIONS } from "../phone/runner/contracts.mjs";
 
 export type FieldType = "string" | "integer" | "number" | "boolean" | "array" | "object";
 
@@ -119,6 +120,12 @@ export const V1_API_SPEC: readonly RouteSpec[] = [
   { method: "GET", path: "/v1/phones/{id}/ui", auth: "key", summary: "The UI tree as short nodes with text, bounds and tap points. Better than a screenshot for tapping.",
     query: [{ name: "all", type: "string", values: ["0", "1"], note: "1 keeps nodes with no text or action." }],
     reply: { package: "com.example", nodes: [{ text: "Sign in", tap: [540, 360], flags: ["clickable"] }] }, errors: ["ui_unavailable"], docs: ADB },
+  { method: "POST", path: "/v1/phones/{id}/talkback", auth: "key", summary: "One TalkBack step: on, next, previous, activate and more. The reply gives what TalkBack said.",
+    body: [{ name: "action", type: "string", required: true, values: [...TALKBACK_ACTIONS] },
+      { name: "x", type: "integer", note: "focus only: screen pixels, for example a tap point from GET /ui." },
+      { name: "y", type: "integer", note: "focus only." }],
+    example: { action: "next" },
+    reply: { action: "next", spoken: "Sign in. Button", ms: 420 }, errors: ["talkback_off", "talkback_failed", "runner_update_required", "phone_not_ready"], docs: SHOTS },
   { method: "GET", path: "/v1/phones/{id}/agent-device", auth: "key", summary: "How to reach agent-device on this phone (screen, taps, snapshots).", docs: DEVICE },
   { method: "GET", path: "/v1/phones/{id}/app-events", auth: "key", summary: "Recent app events (crashes, ANRs, installs) from the phone." },
   { method: "GET", path: "/v1/phones/{id}/net-check", auth: "key", summary: "Test from the phone whether it can reach host:port. The fix says how to link it.",

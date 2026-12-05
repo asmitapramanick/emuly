@@ -28,6 +28,8 @@ import { createHash } from "node:crypto";
  */
 
 export const HINTS = {
+  use_talkback_route: "TalkBack: POST /v1/phones/<id>/talkback {\"action\":\"on\"}, then next, previous, activate. "
+    + "Taps through adb do not move TalkBack focus. Each reply gives what TalkBack said.",
   use_screenshot_route: "Screenshots: GET /v1/phones/<id>/screenshot?scale=0.5 - same screen, ~1/4 of the image tokens, "
     + "shared within 1 s. Drop scale for a full-size picture for the user.",
   tap_by_element: "Taps at guessed points miss when the layout moves. agent-device clicks real buttons by text and waits for them. "
@@ -164,6 +166,12 @@ type Call = { args: unknown[]; commands: string[]; response: Response };
  * the agent may still need that output. Put a new row where its advice should win.
  */
 const RULES: { code: HintCode; onErrors: boolean; match(call: Call): boolean }[] = [
+  // TalkBack the hard way (docs/talkback-plan.md, Phase 3b). Raw touch input fails or is refused, so it hints on errors too.
+  { code: "use_talkback_route", onErrors: true, match: ({ args, commands }) => (args[0] === "emu" && args[1] === "event")
+    || commands.some(c => /^(?:sendevent\s|hid\s)|\/dev\/(?:uhid|input\/)/.test(c)) },
+  { code: "use_talkback_route", onErrors: false, match: ({ commands }) => commands.some(c =>
+    /^settings\s+(?:put|get)\s+secure\s+(?:enabled_accessibility_services|accessibility_enabled)\b/.test(c)
+    || /^cmd\s+accessibility\b/.test(c) || (/^am\s+(?:start|startservice|start-foreground-service)\b/.test(c) && /talkback/i.test(c))) },
   { code: "use_apps_open", onErrors: true, match: ({ commands }) => commands.some(c =>
     /^(?:(?:am|cmd\s+activity)\s+start(?:-activity)?(?=\s|$)|monkey\s+.*-p\s)/.test(c)) },
   // `adb install`, not `shell pm install`, which reads a file already on the phone.

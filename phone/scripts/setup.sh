@@ -135,6 +135,24 @@ if ! echo "$SCRCPY_SHA  $SCRCPY_FILE" | sha256sum -c - >/dev/null 2>&1; then
 fi
 ph_end succeeded none "$disposition"
 
+# eSpeak NG (GPL-3.0-or-later, docs/third-party-notices.md): the speech engine for TalkBack
+# (docs/talkback-plan.md). Google TTS in the image fails on Android 16. boot.sh installs it.
+# A download or checksum failure skips TalkBack speech only; the phone still works.
+ESPEAK_SHA=0a7822fec54d7f7ae759ffedc9afeaa77f809587b171fb2101998787821ec790
+ESPEAK_FILE="$(dirname "$0")/../runner/espeak-ng.apk"
+ph_begin espeak
+disposition=already_present
+if ! echo "$ESPEAK_SHA  $ESPEAK_FILE" | sha256sum -c - >/dev/null 2>&1; then
+  disposition=installed
+  if curl -fsSL https://f-droid.org/repo/com.reecedunn.espeak_22.apk -o "$ESPEAK_FILE.tmp"     && echo "$ESPEAK_SHA  $ESPEAK_FILE.tmp" | sha256sum -c - >/dev/null 2>&1; then
+    mv "$ESPEAK_FILE.tmp" "$ESPEAK_FILE"
+  else
+    rm -f "$ESPEAK_FILE.tmp"; disposition=skipped
+    echo "talkback: eSpeak NG download failed or its SHA-256 did not match; TalkBack will be silent"
+  fi
+fi
+ph_end succeeded none "$disposition"
+
 # --- 6. agent-device CLI, pinned so the laptop CLI, the Codespace proxy and the API agree ---
 ph_begin agent_device
 disposition=already_present

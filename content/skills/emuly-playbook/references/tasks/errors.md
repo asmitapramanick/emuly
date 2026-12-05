@@ -275,6 +275,12 @@ The upload area is full. Wait for other uploads to finish, or cancel old ones.
 ## storage_full
 The phone has no free storage. Ask the user before you delete apps or files.
 
+## talkback_failed
+A TalkBack step failed on the phone. Send the same step again. If it fails twice, send `{"action":"off"}`, then `{"action":"on"}`.
+
+## talkback_off
+TalkBack is off. Send `{"action":"on"}` to the same route (the reply's `fix`), then repeat the step.
+
 ## timeout
 The phone did not answer in time, often just after boot. Wait `retry_after`, then send the same request.
 

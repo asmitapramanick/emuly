@@ -186,3 +186,17 @@ test("a UI dump through /adb gets the /ui hint, also on a failed dump", async ()
   const tty = await other.begin(tapReq(["exec-out", "uiautomator", "dump", "/dev/tty"]))(Response.json({ error: "x" }, { status: 503 }));
   assert.deepEqual(await tty.json(), { error: "x", hints: [{ code: "use_ui_route", message: HINTS.use_ui_route }] });
 });
+
+test("TalkBack the hard way gets the /talkback hint: raw touch also on errors, settings only on success", async () => {
+  const hintOf = async (args: string[], response: Response) =>
+    ((await (await createHintBox().begin(tapReq(args))(response)).json()) as { hints?: { code: string }[] }).hints?.[0]?.code;
+  const refused = () => Response.json({ error: "invalid_input" }, { status: 400 });
+  assert.equal(await hintOf(["emu", "event", "send", "EV_ABS:ABS_MT_SLOT:0"], refused()), "use_talkback_route");
+  assert.equal(await hintOf(["shell", "sendevent /dev/input/event2 3 57 1"], json({ exit_code: 1 })), "use_talkback_route");
+  assert.equal(await hintOf(["shell", "settings put secure enabled_accessibility_services com.google.android.marvin.talkback/.TalkBackService"], json({ exit_code: 0 })), "use_talkback_route");
+  assert.equal(await hintOf(["shell", "settings get secure enabled_accessibility_services"], refused()), undefined);
+  // An app start that names TalkBack is about TalkBack, not about opening an app.
+  assert.equal(await hintOf(["shell", "am start -n com.google.android.marvin.talkback/.TalkBackPreferencesActivity"], json({ exit_code: 0 })), "use_talkback_route");
+  assert.equal(await hintOf(["shell", "am start -n com.example/.Main"], json({ exit_code: 0 })), "use_apps_open");
+  assert.equal(await hintOf(["shell", "getevent -lp"], json({ exit_code: 0 })), undefined);
+});

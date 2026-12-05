@@ -1,0 +1,153 @@
+// TalkBack for agents (docs/talkback-plan.md). TalkBack ignores touches that `input` injects,
+// so gestures go to the emulator console as `event send` multitouch lines, like real touches.
+// The runner builds every console line from numbers it checked. Agent text never reaches the console.
+import { connect } from "node:net";
+import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { PORTS, TALKBACK_ACTIONS } from "./contracts.mjs";
+
+export const TALKBACK_SERVICE = "com.google.android.marvin.talkback/com.google.android.marvin.talkback.TalkBackService";
+export const TOUCH_MAX = 32767;
+export const ACTIONS = TALKBACK_ACTIONS;
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+/** Pure: screen pixels to the touch range. */
+export function toTouch(px, size) {
+  return Math.max(0, Math.min(TOUCH_MAX, Math.round(px * TOUCH_MAX / Math.max(1, size - 1))));
+}
+
+/** Pure: one console line for the given fingers. A finger is {slot, id, x, y} or {slot, up: true}. */
+export function frame(fingers, { down = false, up = false } = {}) {
+  const events = [];
+  for (const finger of fingers) {
+    events.push(`EV_ABS:ABS_MT_SLOT:${finger.slot}`);
+    if (finger.up) { events.push("EV_ABS:ABS_MT_TRACKING_ID:-1"); continue; }
+    if (finger.id !== undefined) events.push(`EV_ABS:ABS_MT_TRACKING_ID:${finger.id}`);
+    events.push(`EV_ABS:ABS_MT_POSITION_X:${finger.x}`, `EV_ABS:ABS_MT_POSITION_Y:${finger.y}`, "EV_ABS:ABS_MT_PRESSURE:50");
+  }
+  if (down) events.push("EV_KEY:BTN_TOUCH:1");
+  if (up) events.push("EV_KEY:BTN_TOUCH:0");
+  events.push("EV_SYN:0:0");
+  return `event send ${events.join(" ")}`;
+}
+
+/**
+ * Pure: a gesture as steps of {line, wait} (wait in ms after the line). Points are touch units.
+ * `paths` holds one list of points per finger; all fingers move together.
+ */
+export function stroke(paths, { ms = 150, hold = 0, ids = paths.map((_, i) => 100 + i) } = {}) {
+  const moves = Math.max(...paths.map(p => p.length));
+  const gap = Math.max(5, Math.round(ms / Math.max(1, moves - 1)));
+  const at = (path, i) => path[Math.min(i, path.length - 1)];
+  const steps = [{ line: frame(paths.map((path, slot) => ({ slot, id: ids[slot], ...at(path, 0) })), { down: true }), wait: moves > 1 ? gap : hold }];
+  for (let i = 1; i < moves; i++) steps.push({ line: frame(paths.map((path, slot) => ({ slot, ...at(path, i) }))), wait: i === moves - 1 ? hold : gap });
+  steps.push({ line: frame(paths.map((_, slot) => ({ slot, up: true })), { up: true }), wait: 0 });
+  return steps;
+}
+
+/** Pure: points from a to b, `count` of them. */
+export function line(a, b, count = 8) {
+  return Array.from({ length: count }, (_, i) => ({ x: Math.round(a.x + (b.x - a.x) * i / (count - 1)), y: Math.round(a.y + (b.y - a.y) * i / (count - 1)) }));
+}
+
+/** Pure: the console steps for one action on a screen of `width` x `height` pixels. */
+export function gesture(action, { width, height }, point) {
+  const p = (fx, fy) => ({ x: toTouch(width * fx, width), y: toTouch(height * fy, height) });
+  const swipe = (from, to) => stroke([line(from, to)], { ms: 150 });
+  const tap = (at, hold = 0) => stroke([[at]], { hold: hold || 40 });
+  switch (action) {
+    case "next": return swipe(p(0.2, 0.5), p(0.8, 0.5));
+    case "previous": return swipe(p(0.8, 0.5), p(0.2, 0.5));
+    case "activate": return [...tap(p(0.5, 0.5)).map((s, i, all) => i === all.length - 1 ? { ...s, wait: 100 } : s), ...tap(p(0.5, 0.5))];
+    case "long_press": return [...tap(p(0.5, 0.5)).map((s, i, all) => i === all.length - 1 ? { ...s, wait: 100 } : s), ...tap(p(0.5, 0.5), 1200)];
+    case "scroll_forward": return stroke([line(p(0.4, 0.7), p(0.4, 0.3)), line(p(0.6, 0.7), p(0.6, 0.3))], { ms: 200 });
+    case "scroll_back": return stroke([line(p(0.4, 0.3), p(0.4, 0.7)), line(p(0.6, 0.3), p(0.6, 0.7))], { ms: 200 });
+    case "back": return stroke([[...line(p(0.5, 0.3), p(0.5, 0.6), 5), ...line(p(0.5, 0.6), p(0.2, 0.6), 5).slice(1)]], { ms: 250 });
+    case "home": return stroke([[...line(p(0.5, 0.7), p(0.5, 0.4), 5), ...line(p(0.5, 0.4), p(0.2, 0.4), 5).slice(1)]], { ms: 250 });
+    case "focus": return tap({ x: toTouch(point.x, width), y: toTouch(point.y, height) });
+    default: return [];
+  }
+}
+
+/**
+ * The emulator console, kept open. Reopened after an error or a new boot.
+ * @param {{ port?: number, tokenFile?: string }} [options]
+ */
+export function createConsole({ port = PORTS.EMULATOR_CONSOLE, tokenFile = join(homedir(), ".emulator_console_auth_token") } = {}) {
+  let socket, buffer = "", waiters = [], opening;
+  const take = () => {
+    // Each command ends with "OK" or "KO: ..." on its own line.
+    const match = /(?:^|\n)(OK|KO:[^\n]*)\r?\n/.exec(buffer);
+    if (!match || !waiters.length) return;
+    buffer = buffer.slice(match.index + match[0].length);
+    const { resolve, reject } = waiters.shift();
+    if (match[1] === "OK") resolve(); else reject(new Error(`console: ${match[1]}`));
+    take();
+  };
+  const close = () => { socket?.destroy(); socket = undefined; opening = undefined; buffer = ""; for (const w of waiters.splice(0)) w.reject(new Error("console closed")); };
+  const command = text => new Promise((resolve, reject) => {
+    waiters.push({ resolve, reject });
+    socket.write(`${text}\n`);
+  });
+  async function open() {
+    const token = (await readFile(tokenFile, "utf8")).trim();
+    socket = connect(port, "127.0.0.1");
+    socket.setEncoding("utf8");
+    socket.on("data", data => { buffer += data; take(); });
+    socket.on("error", close);
+    socket.on("close", close);
+    await new Promise((resolve, reject) => { waiters.push({ resolve, reject }); });
+    await command(`auth ${token}`);
+  }
+  return {
+    async send(text) {
+      if (!socket) await (opening ??= open().catch(error => { close(); throw error; }));
+      return command(text);
+    },
+    close,
+  };
+}
+
+/**
+ * Pure: the text TalkBack sends to speech, from one verbose log line. Undefined for other lines.
+ * TalkBack's log tag is "talkback: TalkBackFeedbackProvider" (a space inside), so the reader filters by pid, not tag.
+ */
+export function spokenText(logLine) {
+  const match = /TalkBackFeedbackProvider(?:\(\s*\d+\))?:\s+TYPE_[A-Z_]+:\s+ttsOutput=\s?(.*?)\s{2,}queueMode=/.exec(logLine);
+  const text = match?.[1].trim();
+  return text ? text : undefined;
+}
+
+export const TALKBACK_PREFS = "/data/user_de/0/com.google.android.marvin.talkback/shared_prefs/com.google.android.marvin.talkback_preferences.xml";
+export const TALKBACK_PACKAGE = TALKBACK_SERVICE.split("/")[0];
+const PACKAGE = TALKBACK_PACKAGE;
+
+/**
+ * Shell script for `on`. TalkBack logs what it says only at the verbose log level, a developer
+ * setting in its own preferences. Root (`su`, userdebug image) writes it once; it stays in user data.
+ * eSpeak NG becomes the speech engine when installed (phone/scripts/setup.sh).
+ */
+export function onScript() {
+  const enable = `settings put secure enabled_accessibility_services ${TALKBACK_SERVICE}; settings put secure accessibility_enabled 1`;
+  const disable = "settings put secure enabled_accessibility_services ''; settings put secure accessibility_enabled 0";
+  return [
+    `pm grant ${PACKAGE} android.permission.POST_NOTIFICATIONS 2>/dev/null`,
+    "pm path com.reecedunn.espeak >/dev/null 2>&1 && settings put secure tts_default_synth com.reecedunn.espeak",
+    `F=${TALKBACK_PREFS}`,
+    // First start: TalkBack makes its preferences file. Then stop it, add the level, and start it again.
+    `if ! su 0 grep -q pref_log_level $F 2>/dev/null; then ${enable}; for i in 1 2 3 4 5 6; do su 0 test -f $F && break; sleep 0.5; done; ${disable}; am force-stop ${PACKAGE};`
+      + ` su 0 sed -i 's#<map>#<map><string name="pref_log_level">2</string>#' $F; su 0 chown $(su 0 stat -c %u:%g $F) $F; fi`,
+    enable,
+    "su 0 grep -c pref_log_level $F 2>/dev/null; settings get secure tts_default_synth",
+  ].join("; ");
+}
+
+/** Run console steps with their timing. */
+export async function play(consoleLink, steps) {
+  for (const step of steps) {
+    await consoleLink.send(step.line);
+    if (step.wait) await sleep(step.wait);
+  }
+}
