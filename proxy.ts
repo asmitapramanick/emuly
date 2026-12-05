@@ -10,7 +10,8 @@ import { addAgentHelp } from "./lib/agent-help.ts";
 /** Redirect before streaming when there is no session cookie. The proxy reads no database:
     each page (requireUser in the (app) layout) and each route checks the session itself. */
 export async function proxy(request: NextRequest) {
-  if (request.nextUrl.pathname.startsWith("/v1/")) return v1Guard(request);
+  const path = request.nextUrl.pathname;
+  if (path === "/v1" || path.startsWith("/v1/")) return v1Guard(request);
   // Self-host has no session cookie. The one identity is resolved per request, so only
   // the private, no-store caching still applies.
   if (SELF_HOST) {

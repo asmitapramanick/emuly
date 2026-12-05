@@ -102,6 +102,9 @@ Every error reply has `error` (a stable code) and `message`. Many also have:
 - `use_cli`: how to get the Emuly CLI. If Node 22+ is installed, run `install`, then `then`. Otherwise ignore it.
 - `docs`: a link to the section for this code in `references/tasks/errors.md`. Read it only when `fix` is not enough.
 
+Not sure of a route or its fields? `GET <base>/v1` lists every route in one line each (no key
+needed). `GET <base>/v1?route=<METHOD /path>` gives one route in full, with an example body.
+
 ## How to talk to the user
 
 - Keep every message short and easy to read. Never be verbose.

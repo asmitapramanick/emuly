@@ -105,6 +105,8 @@ export function addAgentHelp(body: Record<string, unknown>, context: HelpContext
   if (out.ran === "unknown" && id) ranUnknown(out, id, code, context.headers);
   if (Object.hasOwn(HELPERS, code)) HELPERS[code]!(out, id, context);
   if (isErrorCode(code) && !has(out, "docs")) out.docs = errorDocsUrl(context.baseUrl, code);
+  // A bad request may be a wrong idea of the route: GET /v1 explains each one.
+  if (INDEX_CODES.has(code) && !has(out, "index")) out.index = "/v1";
   const caller = callerOf(context.headers);
   if (caller !== "cli" && caller !== "browser" && !has(out, "use_cli")) {
     out.use_cli = useCli(caller, context.baseUrl, /\/adb(\/upload)?$/.test(context.pathname) || code === "upload_too_large"
@@ -112,6 +114,8 @@ export function addAgentHelp(body: Record<string, unknown>, context: HelpContext
   }
   return out;
 }
+
+const INDEX_CODES = new Set(["invalid_input", "method_not_allowed"]);
 
 /** A lost adb reply: the command may have run. A plain retry could tap or type twice. */
 function ranUnknown(out: Record<string, unknown>, id: string, code: string, headers: Headers) {
