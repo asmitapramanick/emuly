@@ -1,5 +1,7 @@
 // emuly runner: a small HTTP API around adb and the emulator scripts.
 // Listens on 127.0.0.1:8790. The dashboard reaches it over `gh codespace ssh -L`.
+// ws.cjs is not in git. Setup uploads it from Next's compiled ws (lib/phone/phone-setup.ts).
+// A hand copy of phone/ has no ws.cjs, so the runner and its egress gateway do not start.
 import ws from "./ws.cjs";
 import { openScrcpy } from "./scrcpy.mjs";
 import { createHub } from "./scrcpy-hub.mjs";

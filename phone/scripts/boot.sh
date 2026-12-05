@@ -142,6 +142,7 @@ fi
 # Egress (docs/phone-proxy-plan.md): every guest TCP connection goes to the runner gateway
 # (egress.mjs on 127.0.0.1:8792), so `emuly proxy` can change the path with no restart.
 # Gateway down = no internet for the phone (fail closed). It never goes direct.
+# Phone has no internet? First check that the runner and egress.mjs run (runner.mjs needs ws.cjs).
 flags+=(-http-proxy "http://127.0.0.1:$EGRESS_PORT")
 # DNS goes to egress-dns.mjs on 127.0.0.77:53 (127.0.0.53 is systemd-resolved). Port 53 needs
 # a copy of node with cap_net_bind_service. If that fails, DNS stays on the codespace resolver.
