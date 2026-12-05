@@ -62,6 +62,11 @@ export function NewPhone({ usage, stopped = 0 }: { usage: Usage; stopped?: numbe
   // The refusal hides once the user stops phones; a new create result shows again.
   const [dismissed, setDismissed] = useState<object | null>(null);
   const [result, action, pending] = useActionState(mutatePhone, { message: "" });
+  const router = useRouter();
+  // A created phone opens its page at once. The link below stays as a fallback.
+  useEffect(() => {
+    if (result.phoneId) router.push(phoneHref(result.phoneId));
+  }, [result, router]);
   return <>
     <Button onClick={() => { void show(); }}>New phone</Button>
     {open && <Dialog title="New phone" close={() => { if (!pending) setOpen(false); }}>
