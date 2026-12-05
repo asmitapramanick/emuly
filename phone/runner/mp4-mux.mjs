@@ -31,7 +31,8 @@ const MIN_FRAME_US = 1_000;
 const AUDIO_RATE = 48_000; // Opus always decodes at 48 kHz
 const OPUS_FRAME = 960; // 20 ms, the length of one scrcpy Opus packet
 const OPUS_FRAME_US = 20_000;
-const AUDIO_LATE_US = 1_000_000;
+// Short pauses between spoken phrases (TalkBack) also lose time, so the limit is small: 150 ms.
+const AUDIO_LATE_US = 150_000;
 // A 20 ms CELT fullband frame of silence (RFC 6716): TOC byte (config 31, code 0) and an empty frame.
 // The stereo bit (4) in the TOC must match the OpusHead channel count.
 const silentOpus = channels => Uint8Array.of(channels === 2 ? 0xfc : 0xf8, 0xff, 0xfe);
