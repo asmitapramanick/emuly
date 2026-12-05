@@ -75,6 +75,8 @@ test("the on script is fixed text: no agent input reaches it", () => {
   assert.equal(onScript(), onScript());
   assert.match(onScript(), /pref_log_level/);
   assert.doesNotMatch(onScript(), /\n/);
+  // Piper is the engine when installed; eSpeak is the fallback.
+  assert.ok(onScript().indexOf("com.k2fsa.sherpa.onnx.tts.engine") < onScript().indexOf("com.reecedunn.espeak"));
 });
 
 test("the console client sends auth once, waits for each OK, and fails on KO", async () => {

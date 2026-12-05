@@ -168,7 +168,7 @@ Taps and swipes through adb do not move TalkBack focus. Use the TalkBack route. 
 `spoken`: the text TalkBack said for that step (`null` when it said nothing).
 
 ```sh
-POST /v1/phones/<id>/talkback {"action":"on"}        # reply: speech_text true, engine
+POST /v1/phones/<id>/talkback {"action":"on"}        # reply: speech_text true, engine, voice
 POST /v1/phones/<id>/talkback {"action":"next"}      # {"spoken":"Sign in. Button","ms":420}
 POST /v1/phones/<id>/talkback {"action":"activate"}  # double tap on the focused item
 POST /v1/phones/<id>/talkback {"action":"off"}       # always turn it off at the end
@@ -180,6 +180,9 @@ POST /v1/phones/<id>/talkback {"action":"off"}       # always turn it off at the
   "Button" alone) and items TalkBack skips.
 - While TalkBack is on, normal taps need a double tap. Turn it off before other steps.
 - CLI: `emuly talkback <phone> next`.
+- The first `on` of a new phone installs the Piper voice and can take 10–40 s. The reply has
+  `voice.piper` (`installed`, `installing`, `failed` or `missing`). With `installing`, eSpeak speaks
+  until the next `on`; `spoken` is the same with either voice. Read `engine_note` when it is there.
 
 ## Put a video in a GitHub PR or issue
 

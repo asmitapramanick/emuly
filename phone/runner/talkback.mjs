@@ -127,14 +127,14 @@ const PACKAGE = TALKBACK_PACKAGE;
 /**
  * Shell script for `on`. TalkBack logs what it says only at the verbose log level, a developer
  * setting in its own preferences. Root (`su`, userdebug image) writes it once; it stays in user data.
- * eSpeak NG becomes the speech engine when installed (phone/scripts/setup.sh).
+ * The Piper voice becomes the speech engine when installed, else eSpeak NG (phone/scripts/setup.sh).
  */
 export function onScript() {
   const enable = `settings put secure enabled_accessibility_services ${TALKBACK_SERVICE}; settings put secure accessibility_enabled 1`;
   const disable = "settings put secure enabled_accessibility_services ''; settings put secure accessibility_enabled 0";
   return [
     `pm grant ${PACKAGE} android.permission.POST_NOTIFICATIONS 2>/dev/null`,
-    "pm path com.reecedunn.espeak >/dev/null 2>&1 && settings put secure tts_default_synth com.reecedunn.espeak",
+    "if pm path com.k2fsa.sherpa.onnx.tts.engine >/dev/null 2>&1; then settings put secure tts_default_synth com.k2fsa.sherpa.onnx.tts.engine; elif pm path com.reecedunn.espeak >/dev/null 2>&1; then settings put secure tts_default_synth com.reecedunn.espeak; fi",
     `F=${TALKBACK_PREFS}`,
     // First start: TalkBack makes its preferences file. Then stop it, add the level, and start it again.
     // Stop it again after the edit: a process that restarted during the edit keeps the old level in memory.

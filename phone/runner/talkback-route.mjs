@@ -11,7 +11,12 @@ const SPEECH_WAIT_MS = 1500;
 const SPEECH_TAIL_MS = 150;
 const IDLE_MS = 10 * 60_000;
 
-export function createTalkback({ adb, adbPath, espeakApk, screenChanged }) {
+/** The Piper voice (sherpa-onnx, phone/scripts/setup.sh). Installed on the first TalkBack on, not at boot. */
+export const PIPER_PACKAGE = "com.k2fsa.sherpa.onnx.tts.engine";
+/** How long "on" waits for the Piper install. The server gives /talkback 60 s. */
+const PIPER_WAIT_MS = 40_000;
+
+export function createTalkback({ adb, adbPath, espeakApk, piperApk, screenChanged }) {
   const consoleLink = createConsole();
   let queue = Promise.resolve(), isOn = false, size, reader, readerPid, idle, lastSpoken = null;
   /** Spoken text with the time it was read. Only TalkBack speech lines are kept. */
@@ -77,16 +82,48 @@ export function createTalkback({ adb, adbPath, espeakApk, screenChanged }) {
     return undefined;
   }
 
+  /**
+   * Piper state: "installed", "installing", "failed", "missing" (no APK in this codespace).
+   * The install runs once per runner. "on" waits up to PIPER_WAIT_MS; a longer install goes on in
+   * the background, and eSpeak speaks until the next "on".
+   */
+  let piper = { state: undefined, started: 0, ms: undefined, work: undefined, reported: false };
+  async function ensurePiper() {
+    if (piper.state === "installing") return piper.work;
+    const has = await adb(["shell", `pm path ${PIPER_PACKAGE} >/dev/null 2>&1 && echo yes || echo no`], { timeout: 5000 });
+    if (has.trim() === "yes") { piper.state = "installed"; return; }
+    if (!piperApk || !existsSync(piperApk)) { piper.state = "missing"; return; }
+    piper = { state: "installing", started: Date.now(), ms: undefined, work: undefined, reported: false };
+    piper.work = adb(["install", "-r", piperApk], { timeout: 180_000 })
+      .then(() => { piper.state = "installed"; }, () => { piper.state = "failed"; })
+      .finally(() => { piper.ms = Date.now() - piper.started; });
+    return piper.work;
+  }
+  /**
+   * The voice part of a reply. `install` shows while Piper installs, and in the first "on" reply
+   * after it ended (the server counts it once, lib/diagnostics/api-usage-route.ts).
+   */
+  function voice({ report = false } = {}) {
+    const show = piper.started && (piper.state === "installing" || !piper.reported);
+    if (show && report && piper.state !== "installing") piper.reported = true;
+    const install = show ? { install: piper.state, ...(piper.ms !== undefined ? { install_ms: piper.ms } : { elapsed_ms: Date.now() - piper.started }) } : {};
+    return { piper: piper.state ?? "unknown", ...install };
+  }
+
   async function act({ action, x, y }) {
     if (!ACTIONS.includes(action)) throw new HttpError(400, `action must be one of ${ACTIONS.join(", ")}.`, false);
     const start = Date.now();
     if (action === "on") {
-      const engineNote = await ensureEspeak();
+      let engineNote = await ensureEspeak();
+      const install = ensurePiper();
+      await Promise.race([install, sleep(PIPER_WAIT_MS)]);
+      if (piper.state === "installing") engineNote = "The Piper voice is still installing. eSpeak speaks now. Send {\"action\":\"status\"}; when voice.piper is installed, send off, then on.";
+      else if (piper.state === "failed") engineNote = "The Piper voice did not install. eSpeak speaks.";
       const out = await adb(["shell", `${onScript()}; sleep 1; pidof ${TALKBACK_PACKAGE} || true`], { timeout: 20_000 });
       const [level, engine, pid] = out.trim().split("\n").slice(-3).map(s => s.trim());
       startReader(pid);
       isOn = true;
-      return { action, on: true, speech_text: level === "1", engine: engine && engine !== "null" ? engine : null, ...(engineNote ? { engine_note: engineNote } : {}), ms: Date.now() - start };
+      return { action, on: true, speech_text: level === "1", engine: engine && engine !== "null" ? engine : null, voice: voice({ report: true }), ...(engineNote ? { engine_note: engineNote } : {}), ms: Date.now() - start };
     }
     if (action === "off") {
       await adb(["shell", "settings put secure enabled_accessibility_services ''; settings put secure accessibility_enabled 0"], { timeout: 10_000 });
@@ -99,7 +136,7 @@ export function createTalkback({ adb, adbPath, espeakApk, screenChanged }) {
       const out = await adb(["shell", "settings get secure enabled_accessibility_services; settings get secure tts_default_synth"], { timeout: 5000 });
       const [services = "", engine = ""] = out.split("\n").map(s => s.trim());
       isOn = services.includes("talkback");
-      return { action, on: isOn, engine: engine && engine !== "null" ? engine : null, last_spoken: lastSpoken };
+      return { action, on: isOn, engine: engine && engine !== "null" ? engine : null, voice: voice(), last_spoken: lastSpoken };
     }
     const [services = "", pid] = (await adb(["shell", `settings get secure enabled_accessibility_services; pidof ${TALKBACK_PACKAGE} || true`], { timeout: 5000 })).split("\n").map(s => s.trim());
     isOn = services.includes("talkback");
