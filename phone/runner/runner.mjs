@@ -220,6 +220,8 @@ function fileDigest(path) {
 
 /** One file command or ordinary adb call. Temp files are removed in every path. */
 async function adbRoute(req, ticket, key) {
+  // TODO: let `exec-out screencap` run while another command runs. It only reads the screen.
+  // Busy refusals were 362 on 4 and 5 Dec, mostly screenshots, and each one made the agent retry.
   if (adbBusy) throw new HttpError(409, "Another adb command is running. Retry when it finishes.", false);
   let directory;
   adbBusy = true;
