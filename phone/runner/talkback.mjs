@@ -137,8 +137,9 @@ export function onScript() {
     "pm path com.reecedunn.espeak >/dev/null 2>&1 && settings put secure tts_default_synth com.reecedunn.espeak",
     `F=${TALKBACK_PREFS}`,
     // First start: TalkBack makes its preferences file. Then stop it, add the level, and start it again.
+    // Stop it again after the edit: a process that restarted during the edit keeps the old level in memory.
     `if ! su 0 grep -q pref_log_level $F 2>/dev/null; then ${enable}; for i in 1 2 3 4 5 6; do su 0 test -f $F && break; sleep 0.5; done; ${disable}; am force-stop ${PACKAGE};`
-      + ` su 0 sed -i 's#<map>#<map><string name="pref_log_level">2</string>#' $F; su 0 chown $(su 0 stat -c %u:%g $F) $F; fi`,
+      + ` su 0 sed -i 's#<map>#<map><string name="pref_log_level">2</string>#' $F; su 0 chown $(su 0 stat -c %u:%g $F) $F; am force-stop ${PACKAGE}; fi`,
     enable,
     "su 0 grep -c pref_log_level $F 2>/dev/null; settings get secure tts_default_synth",
   ].join("; ");
