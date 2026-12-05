@@ -93,7 +93,7 @@ export default function LandingPage() {
       </section>
     </main>
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd(env.baseUrl)).replace(/</g, "\\u003c") }} />
-    <footer className={s.footer}><span>Emuly — your codespace, your phone.</span>{/* Footer links: Changelog and FAQ only. Do not add a Self-host link here; the owner removed it on purpose. */}<nav aria-label="Footer"><Link href="/changelog">Changelog</Link><Link href="/faq">FAQ</Link></nav></footer>
+    <footer className={s.footer}><span>Emuly — your codespace, your phone.</span>{/* Footer links: Changelog, FAQ, Privacy and Contact only. Do not add a Self-host link here; the owner removed it on purpose. */}<nav aria-label="Footer"><Link href="/changelog">Changelog</Link><Link href="/faq">FAQ</Link><Link href="/privacy">Privacy</Link><a href="mailto:hi@codewarnab.in">Contact</a></nav></footer>
   </div>;
 }
 
