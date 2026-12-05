@@ -67,7 +67,7 @@ export function createTalkback({ adb, adbPath, espeakApk, piperApk, screenChange
   }
 
   /**
-   * eSpeak NG, if boot.sh did not install it (a phone booted before this runner, or a failed install).
+   * eSpeak NG, the fallback when Piper is missing, failed or still installs.
    * Returns a note for the reply when TalkBack will be silent, else undefined.
    */
   async function ensureEspeak() {
@@ -114,11 +114,14 @@ export function createTalkback({ adb, adbPath, espeakApk, piperApk, screenChange
     if (!ACTIONS.includes(action)) throw new HttpError(400, `action must be one of ${ACTIONS.join(", ")}.`, false);
     const start = Date.now();
     if (action === "on") {
-      let engineNote = await ensureEspeak();
-      const install = ensurePiper();
-      await Promise.race([install, sleep(PIPER_WAIT_MS)]);
-      if (piper.state === "installing") engineNote = "The Piper voice is still installing. eSpeak speaks now. Send {\"action\":\"status\"}; when voice.piper is installed, send off, then on.";
-      else if (piper.state === "failed") engineNote = "The Piper voice did not install. eSpeak speaks.";
+      // Piper first. eSpeak only when Piper is not ready, so most phones never get eSpeak.
+      await Promise.race([ensurePiper(), sleep(PIPER_WAIT_MS)]);
+      let engineNote;
+      if (piper.state !== "installed") {
+        engineNote = await ensureEspeak();
+        if (piper.state === "installing") engineNote ??= "The Piper voice is still installing. eSpeak speaks now. Send {\"action\":\"status\"}; when voice.piper is installed, send off, then on.";
+        else engineNote ??= "The Piper voice is not available. eSpeak speaks.";
+      }
       const out = await adb(["shell", `${onScript()}; sleep 1; pidof ${TALKBACK_PACKAGE} || true`], { timeout: 20_000 });
       const [level, engine, pid] = out.trim().split("\n").slice(-3).map(s => s.trim());
       startReader(pid);

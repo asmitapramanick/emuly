@@ -61,7 +61,7 @@ const isCodespaceName = name => typeof name === "string" && /^[\w-]{1,100}$/.tes
 const TALKBACK_ACTIONS = /** @type {const} */ (["on", "off", "status", "next", "previous", "activate", "long_press", "scroll_forward", "scroll_back", "back", "home", "focus"]);
 
 /** The runner reports this in /health. A server with another number updates the runner. */
-const RUNNER_VERSION = 69;
+const RUNNER_VERSION = 70;
 
 export { PORTS, RESERVED_PORTS, EMULATOR_SERIAL, runnerHost, FRAME, RELAY_CHUNK, CLOSE, FATAL_STATUSES,
   INLINE_MAX, APK_CHUNK_BYTES, INSTALL_FLAGS, RUNNER_VERSION, TALKBACK_ACTIONS, isCodespaceName };

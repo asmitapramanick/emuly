@@ -26,20 +26,8 @@ hide_anr_dialogs() {
   adb -s "emulator-$PORT" shell settings put global hide_error_dialogs 1 >/dev/null 2>&1 || true
 }
 
-# TalkBack speech (docs/talkback-plan.md): eSpeak NG from setup.sh. User data keeps the app and
-# its voice data, so only the first boot installs. The phone can be ready before this ends. A failure leaves TalkBack silent.
-espeak_setup() {
-  local apk s
-  apk="$(dirname "$0")/../runner/espeak-ng.apk"
-  [ -f "$apk" ] || return 0
-  s="adb -s emulator-$PORT"
-  if ! $s shell pm path com.reecedunn.espeak >/dev/null 2>&1; then
-    timeout 120 $s install -r "$apk" >/dev/null 2>&1 || { echo "talkback: eSpeak NG install failed"; return 0; }
-  fi
-  # The voice data is unpacked by POST /talkback {"action":"on"} (runner/talkback-route.mjs): it opens an
-  # activity in front of the app, which must not happen while an agent works on the phone.
-  $s shell settings put secure tts_default_synth com.reecedunn.espeak >/dev/null 2>&1 || true
-}
+# TalkBack speech is not set up at boot: the first TalkBack on installs Piper, or eSpeak NG when
+# Piper fails (runner/talkback-route.mjs). Phones without TalkBack pay nothing.
 
 # KVM access re-fix (resets on every codespace stop/start)
 kvm_fix || exit 1
@@ -224,6 +212,5 @@ if [ "$EMULY_WRITABLE_SYSTEM" = "1" ]; then
 fi
 
 hide_anr_dialogs
-espeak_setup
 echo "BOOTED (cold): adb -s emulator-$PORT"
 adb -s "emulator-$PORT" shell getprop ro.build.version.release | sed 's/^/android=/'
