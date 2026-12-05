@@ -82,8 +82,14 @@ function adbInput(args: unknown, timeout: unknown, fileCount: number) {
 }
 class InlineLimitError extends Error {}
 const inlineLimitBody = (id: string) => ({ error: "upload_too_large", limit_bytes: ADB_INLINE_MAX_BYTES,
-  message: `This route takes at most ${ADB_INLINE_MAX_BYTES / (1024 * 1024)} MB of files. For larger files (up to ${ADB_UPLOAD_MAX_BYTES / (1024 * 1024)} MB), `
-    + `POST /v1/phones/${id}/adb/upload with JSON {args, timeout_s, files: [{name, size, sha256}]}, then PUT the file bytes to the returned url.` });
+  message: `This route takes at most ${ADB_INLINE_MAX_BYTES / (1024 * 1024)} MB of files. For files up to ${DIRECT_PUT_MAX_BYTES / (1024 * 1024)} MB in total, `
+    + `POST /v1/phones/${id}/adb/upload with JSON {args, timeout_s, files: [{name, size, sha256}]}, then PUT the file bytes to the returned url. `
+    + `For a larger APK, POST /v1/phones/${id}/app-installs?direct=1 and send 4 MiB chunks.` });
+/**
+ * GitHub's port proxy (app.github.dev) refuses a body over 16 MiB with an HTML 413 before the runner sees it
+ * (measured 6 Dec 2026: 16 MiB passes, 17 MiB fails). The /adb/upload PUT is one body, so it holds at most this.
+ */
+export const DIRECT_PUT_MAX_BYTES = 16 * 1024 * 1024;
 
 async function readJson(request: Request, limit: number): Promise<Record<string, unknown>> {
   if (!request.headers.get("content-type")?.startsWith("application/json")) bad(415, "Expected JSON.");
@@ -657,6 +663,16 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
             message: `Attach at most ${ADB_UPLOAD_MAX_BYTES / (1024 * 1024)} MB in total.` }, 413);
         }
         const { args, timeout_s } = adbInput(body.args, body.timeout_s, files.length);
+        if (total > DIRECT_PUT_MAX_BYTES) {
+          // A ticket here would only meet GitHub's HTML 413. Name the route that works instead.
+          const apk = args[0] === "install";
+          return json({ error: "upload_too_large", limit_bytes: DIRECT_PUT_MAX_BYTES,
+            message: `GitHub's port proxy takes at most ${DIRECT_PUT_MAX_BYTES / (1024 * 1024)} MB in one upload. `
+              + (apk ? `Install this APK with POST /v1/phones/${id}/app-installs?direct=1 ({"source":"upload",...}), then PUT 4 MiB chunks to the direct url in the answer, or run emuly install, which does this.`
+                : args[0] === "install-multiple" ? "Install the split APKs one at a time, or make each upload at most 16 MB."
+                : `Put the file at an HTTPS URL and use POST /v1/phones/${id}/file-fetches, or split it into parts of at most 16 MB.`),
+            ...(apk ? { fix: { method: "POST", path: `/v1/phones/${id}/app-installs?direct=1` } } : {}) }, 413);
+        }
         if (!FILE_COMMANDS.has(args[0])) bad(400, "adb/upload runs only install, install-multiple or push. Send other commands to /adb.", { field: "args", allowed: ["install", "install-multiple", "push"] });
         const stored = await phone(identity.id, id);
         if (!stored) return json({ error: "not_found", message: "Phone not found." }, 404);

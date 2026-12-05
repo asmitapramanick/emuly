@@ -41,8 +41,8 @@ export const HINTS = {
   use_app_installs: "For an APK: emuly install <phone> app.apk sends it straight to the phone. In a build-and-install loop, "
     + "run emuly dev <phone> once, then use local adb install (add --incremental on Android 11+): no upload through Emuly. "
     + "A public URL: POST /v1/phones/<id>/app-installs with source url. emuly-playbook references/tasks/apps.md.",
-  use_dev_loop: "You upload APKs again and again through Emuly, which is the slowest route. Run emuly dev <phone> once, "
-    + "then use local adb install (add --incremental on Android 11+): the APK goes to the phone with no upload through Emuly. "
+  use_dev_loop: "You upload whole APKs again and again. Run emuly dev <phone> once, "
+    + "then use local adb install (add --incremental on Android 11+): Gradle and Android Studio install from your machine, and the app opens before the last bytes arrive. "
     + "Or use emuly install <phone> app.apk. emuly-playbook references/tasks/apps.md.",
   use_pull: "Reading files: POST /v1/phones/<id>/adb {\"args\":[\"pull\",\"/path/on/phone\"]} returns the file itself (up to 100 MB), "
     + "with no base64 and no 5 MB text limit. Save it with curl -o.",
@@ -57,8 +57,13 @@ export type Hint = { code: HintCode; message: string };
 const RESEND_MS = 10 * 60_000;
 /** Two chunked APK uploads within this time mean a build loop: use_dev_loop. */
 const LOOP_MS = 10 * 60_000;
-/** The first chunk of a chunked APK upload, which sends the whole APK through Vercel. */
-const isUploadStart = (request: Request) => request.method === "PUT" && request.headers.get("x-upload-offset") === "0"
+/** An upload whose chunks go straight to the phone (emuly install, APK over 16 MiB): Emuly sees only this create. */
+const isDirectStart = (request: Request) => request.method === "POST" && new URL(request.url).searchParams.get("direct") === "1"
+  && /^\/v1\/phones\/[^/]+\/app-installs\/?$/.test(new URL(request.url).pathname);
+/** A direct upload falls back to relay chunks at once, so a relay start this soon after one is the same upload. */
+const FALLBACK_MS = 2 * 60_000;
+/** The first chunk of a chunked APK upload through Emuly, which sends the whole APK through Vercel. */
+const isRelayStart = (request: Request) => request.method === "PUT" && request.headers.get("x-upload-offset") === "0"
   && /^\/v1\/phones\/[^/]+\/app-installs\/[^/]+\/content\/?$/.test(new URL(request.url).pathname);
 const MAX_CALLERS = 5_000;
 const BODY_LIMIT = 64 * 1024;
@@ -71,7 +76,7 @@ export type HintBox = { begin(request: Request): (response: Response) => Promise
 
 export function createHintBox(now: () => number = Date.now): HintBox {
   // caller -> owed codes and when each code last went out in JSON.
-  const callers = new Map<string, { owed: Set<HintCode>; sentAt: Map<HintCode, number>; uploads: number[] }>();
+  const callers = new Map<string, { owed: Set<HintCode>; sentAt: Map<HintCode, number>; uploads: number[]; directAt?: number }>();
 
   function stateOf(caller: string) {
     let state = callers.get(caller);
@@ -116,9 +121,12 @@ export function createHintBox(now: () => number = Date.now): HintBox {
    * first chunk (offset 0) of an accepted upload, so a retried chunk or a large APK counts once.
    */
   function loopOf(caller: string, request: Request, response: Response): HintCode | undefined {
-    if (!response.ok || !isUploadStart(request)) return undefined;
+    const direct = isDirectStart(request);
+    if (!response.ok || !(direct || isRelayStart(request))) return undefined;
     const state = stateOf(caller);
     const at = now();
+    if (direct) state.directAt = at;
+    else if (state.directAt !== undefined && at - state.directAt < FALLBACK_MS) return undefined;
     state.uploads = [...state.uploads.filter(time => at - time < LOOP_MS), at];
     return state.uploads.length >= 2 ? "use_dev_loop" : undefined;
   }

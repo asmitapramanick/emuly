@@ -178,6 +178,19 @@ test("a second chunked APK upload within 10 minutes gets the build-loop hint; la
   assert.equal(await hintOf(await chunk("d", 0)), undefined, "the first upload is too old, so this is not a loop yet");
 });
 
+test("direct uploads (POST app-installs?direct=1) count for the build-loop hint; their relay fallback does not count again", async () => {
+  let now = 0;
+  const box = createHintBox(() => now);
+  const create = () => box.begin(new Request(`${base}/v1/phones/p1/app-installs?direct=1`, { method: "POST", headers: key }))(json({ stage: "uploading" }));
+  const relay = () => box.begin(new Request(`${base}/v1/phones/p1/app-installs/a/content`, { method: "PUT", headers: { ...key, "x-upload-offset": "0" } }))(json({ stage: "uploading" }));
+  const hintOf = async (response: Response) => ((await response.json()) as { hints?: { code: string }[] }).hints?.[0]?.code;
+  assert.equal(await hintOf(await create()), undefined);
+  now += 1_000;
+  assert.equal(await hintOf(await relay()), undefined, "the direct chunks failed and fell back: still one upload");
+  now += 60_000;
+  assert.equal(await hintOf(await create()), "use_dev_loop");
+});
+
 test("a UI dump through /adb gets the /ui hint, also on a failed dump", async () => {
   const box = createHintBox();
   const shell = await box.begin(tapReq(["shell", "uiautomator dump /sdcard/ui.xml"]))(json({ exit_code: 0 }));

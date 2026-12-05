@@ -321,7 +321,9 @@ The APK needs another Android version. Use an APK for this phone's Android versi
 The direct upload failed on the phone. Retry the chunk once, or use the CLI.
 
 ## upload_too_large
-The body is too big for this route. For an APK, use `POST /v1/phones/<id>/app-installs`, or the CLI.
+The body is too big for this route. For an APK, use the CLI, or `POST /v1/phones/<id>/app-installs?direct=1`
+and send 4 MiB chunks (`references/tasks/apps.md`). `/adb/upload` takes at most 16 MB, because GitHub's
+port proxy refuses a larger body. Follow `fix` when the answer has one.
 
 ## verification_failed
 Android did not confirm the installed version. List apps, then install again if it is not there.

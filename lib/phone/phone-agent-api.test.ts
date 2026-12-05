@@ -416,7 +416,7 @@ test("adb/upload checks the files and args, then returns a direct PUT with the t
     return { url: "https://space-8791.app.github.dev/adb", ticket: "t.sig", exp: 1_800_000_060_000 }; } });
   const path = `/v1/phones/${stored.id}/adb/upload`;
   const up = (body: unknown) => post(path, body, { origin: "https://emuly.test" });
-  const file = { name: "a.apk", size: 50_000_000, sha256: "c".repeat(64) };
+  const file = { name: "a.apk", size: 16 * 1024 * 1024, sha256: "c".repeat(64) };
   const ok = await api.adbUpload(up({ args: ["install", "-r", "@file0"], files: [file] }), stored.id);
   assert.equal(ok.status, 200);
   const body = await ok.json();
@@ -429,6 +429,15 @@ test("adb/upload checks the files and args, then returns a direct PUT with the t
   assert.equal((await api.adbUpload(up({ args: ["install", "@file0"], files: [{ ...file, sha256: "x" }] }), stored.id)).status, 400);
   const huge = await api.adbUpload(up({ args: ["install", "@file0"], files: [{ ...file, size: 1024 * 1024 * 1024 + 1 }] }), stored.id);
   assert.equal(huge.status, 413);
+  // Over 16 MiB GitHub's proxy refuses the PUT, so no ticket: the answer names the route that works.
+  const big = await api.adbUpload(up({ args: ["install", "@file0"], files: [{ ...file, size: 16 * 1024 * 1024 + 1 }] }), stored.id);
+  assert.equal(big.status, 413);
+  const bigBody = await big.json();
+  assert.equal(bigBody.error, "upload_too_large");
+  assert.deepEqual(bigBody.fix, { method: "POST", path: `/v1/phones/${stored.id}/app-installs?direct=1` });
+  const bigPush = await (await api.adbUpload(up({ args: ["push", "@file0", "/sdcard/x"], files: [{ ...file, size: 16 * 1024 * 1024 + 1 }] }), stored.id)).json();
+  assert.match(bigPush.message, /file-fetches/);
+  assert.equal(bigPush.fix, undefined);
   assert.equal((await api.adbUpload(up({ args: ["install", "@file0"], files: [file] }), "phone-other")).status, 404);
   assert.equal(tickets.length, 1);
 
