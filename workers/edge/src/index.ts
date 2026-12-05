@@ -37,6 +37,8 @@ export type Env = {
   TURSO_URL?: string;
   TURSO_READ_TOKEN?: string;
   EDGE_KV?: Kv;
+  /** A test deployment behind Vercel Deployment Protection: its automation bypass secret. Unset in production. */
+  ORIGIN_BYPASS?: string;
   /** "off" sends every call to Emuly: a switch for a fast rollback without a deploy. */
   EDGE_MODE?: string;
 };
@@ -63,6 +65,7 @@ function toOrigin(request: Request, env: Env, body?: string): Promise<Response> 
   const url = new URL(request.url);
   const headers = new Headers(request.headers);
   headers.delete("host");
+  if (env.ORIGIN_BYPASS) headers.set("x-vercel-protection-bypass", env.ORIGIN_BYPASS);
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
   return fetch(new URL(`${url.pathname}${url.search}`, env.ORIGIN), { method: request.method, headers, redirect: "manual",
     ...(hasBody ? { body: body ?? request.body, duplex: "half" } : {}) } as RequestInit);

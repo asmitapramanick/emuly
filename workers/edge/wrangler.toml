@@ -13,7 +13,7 @@ name = "emuly-edge-beta"
 workers_dev = true
 vars = { ORIGIN = "https://beta.emuly.xyz", BASE_URL = "https://beta.emuly.xyz" }
 kv_namespaces = [{ binding = "EDGE_KV", id = "EDGE_KV_ID" }]
-# Secrets (wrangler secret put --env beta): EMULY_DIRECT_SECRET, TURSO_READ_TOKEN
+# Secrets (wrangler secret put --env beta): EMULY_DIRECT_SECRET, TURSO_READ_TOKEN, ORIGIN_BYPASS (Vercel protection bypass)
 
 [env.local]
 name = "emuly-edge-local"
