@@ -155,3 +155,50 @@ export function verifyChunkTicket(phoneKey, ticket, { codespace, operationId, or
   if (typeof payload.origin !== "string" || payload.origin !== origin) return { ok: false, reason: "origin" };
   return { ok: true, payload };
 }
+
+// Command tickets: the edge Worker (workers/edge) sends one agent call to the direct port, such as
+// `POST /adb` or `GET /ui`. A separate key label, so no other ticket kind opens a command.
+// One ticket per request, used once. It locks the method, the path with its query and the
+// SHA-256 of the body, so a ticket for `GET /ui` never runs an adb command.
+export const COMMAND_TICKET_TTL_MS = 30_000;
+const COMMAND_KEY_LABEL = "emuly-command-ticket-v1";
+/** The runner paths a command ticket may name. Each one is answered by the private port's own handler. */
+export const COMMAND_ROUTES = Object.freeze(["POST /adb", "GET /ui", "GET /screenshot"]);
+
+function commandKey(phoneKey) {
+  if (typeof phoneKey !== "string" || !/^[0-9a-f]{64}$/.test(phoneKey)) throw new Error("invalid phone key");
+  return createHmac("sha256", Buffer.from(phoneKey, "hex")).update(COMMAND_KEY_LABEL).digest();
+}
+
+/** payload: { codespace, phoneId, userId, keyId, method, path, bodySha256, note?, nonce, exp } */
+export function signCommandTicket(phoneKey, payload) {
+  const part = Buffer.from(JSON.stringify({ ...payload, kind: "command" })).toString("base64url");
+  return `${part}.${mac(commandKey(phoneKey), part).toString("base64url")}`;
+}
+
+/**
+ * Checks signature, kind, expiry, codespace, route (method and path with query), body hash, then nonce
+ * (last, so a bad ticket does not use a nonce slot). Returns { ok: true, payload } or { ok: false, reason }.
+ */
+export function verifyCommandTicket(phoneKey, ticket, { codespace, method, path, bodySha256, nonces, now = Date.now() }) {
+  if (typeof ticket !== "string" || ticket.length > MAX_TICKET_LENGTH) return { ok: false, reason: "format" };
+  const dot = ticket.indexOf(".");
+  if (dot < 1 || dot !== ticket.lastIndexOf(".")) return { ok: false, reason: "format" };
+  const part = ticket.slice(0, dot);
+  const given = Buffer.from(ticket.slice(dot + 1), "base64url");
+  const expected = mac(commandKey(phoneKey), part);
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return { ok: false, reason: "signature" };
+  let payload;
+  try { payload = JSON.parse(Buffer.from(part, "base64url").toString("utf8")); }
+  catch { return { ok: false, reason: "format" }; }
+  if (!payload || typeof payload !== "object" || payload.kind !== "command") return { ok: false, reason: "format" };
+  if (!Number.isSafeInteger(payload.exp) || payload.exp <= now || payload.exp > now + COMMAND_TICKET_TTL_MS + 5_000) return { ok: false, reason: "expired" };
+  if (payload.codespace !== codespace) return { ok: false, reason: "phone" };
+  if (!Number.isSafeInteger(payload.userId) || !Number.isSafeInteger(payload.keyId) || typeof payload.phoneId !== "string") return { ok: false, reason: "format" };
+  if (payload.method !== method || payload.path !== path || !COMMAND_ROUTES.includes(`${method} ${path.split("?")[0]}`)) return { ok: false, reason: "route" };
+  if (payload.bodySha256 !== bodySha256) return { ok: false, reason: "body" };
+  if (typeof payload.nonce !== "string" || !/^[A-Za-z0-9_-]{16,64}$/.test(payload.nonce) || !nonces.claim(payload.nonce, payload.exp, now)) {
+    return { ok: false, reason: "replay" };
+  }
+  return { ok: true, payload };
+}

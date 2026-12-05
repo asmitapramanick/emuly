@@ -44,6 +44,11 @@ export function createRunnerKey({ file, pollMs = 5_000, retryMs = 1_000, read = 
       if (now() - readAt >= pollMs) await load();
       return key === null ? null : key ? digest(key).toString("hex").slice(0, 8) : "invalid";
     },
+    /** The key for a request the runner sends to itself (edge commands on port 8791), or undefined with no key. */
+    async current() {
+      if (now() - readAt >= pollMs) await load();
+      return key || undefined;
+    },
     /** True when the request may pass. `given` is the raw header value. */
     /** @param {unknown} given */
     async allows(given) {

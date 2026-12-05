@@ -89,6 +89,15 @@ test("a stop answers before Android saves, and wait_for holds a read until the p
   assert.equal((await api.read(get(`/v1/phones/${stored.id}?wait_for=stopped&timeout_s=999`), stored.id)).status, 400);
 });
 
+test("a wait_for read holds at most the hold time, then says when to call again", async () => {
+  const { api } = fixture({ waitStepMs: 5, waitHoldS: 0.05 });
+  const started = Date.now();
+  const reply = await api.read(get(`/v1/phones/${stored.id}?wait_for=stopped&timeout_s=120`), stored.id);
+  assert.ok(Date.now() - started < 2_000);
+  assert.equal(reply.headers.get("retry-after"), "5");
+  assert.deepEqual((await reply.json()).wait, { for: "stopped", done: false, failed: false, timed_out: true, retry_after: 5 });
+});
+
 test("start and stop answer 202 with a wait link; the Origin guard lets an agent key in and keeps a cookie out", async () => {
   let current: typeof stored = { ...stored, state: "stopped", android_state: "idle" };
   const { api, calls } = fixture({ user: async () => ({ id: 7, authKind: "agent", agentKeyId: 42 }), phone: async () => current });

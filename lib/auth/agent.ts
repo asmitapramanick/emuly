@@ -7,6 +7,7 @@ import { sha256 } from "./crypto-core.ts";
 import type { Client } from "@libsql/client";
 import { asyncDb } from "../data/async-db.ts";
 import { findAgentKey } from "../data/agents.ts";
+import { mirrorKey } from "../phone/edge-mirror.ts";
 
 /** Extracts the token from `Authorization: Bearer emuly_key_...`. Other schemes are ignored. */
 export function bearerValue(authorization: string | null): string | null {
@@ -19,7 +20,11 @@ export function bearerValue(authorization: string | null): string | null {
 export async function authenticateAgent(authorization: string | null, database: Client = asyncDb(), now = Date.now()) {
   const value = bearerValue(authorization);
   // On Vercel, waitUntil keeps the function alive for the last_used_at write after the response.
-  return value ? findAgentKey(database, value, now, task => { if (process.env.VERCEL) waitUntil(task); }) : null;
+  if (!value) return null;
+  const agent = await findAgentKey(database, value, now, task => { if (process.env.VERCEL) waitUntil(task); });
+  // The edge Worker reads this record before Turso (lib/edge/kv-mirror.ts).
+  if (agent) mirrorKey(sha256(value), agent);
+  return agent;
 }
 
 /** Vercel overwrites x-real-ip; local proxies append their client to x-forwarded-for. */

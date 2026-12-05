@@ -1,3 +1,4 @@
+import { mirrorPhone } from "./phone/edge-mirror";
 import "server-only";
 import { DIRECT_BLOCKED_HINT, directBlocked } from "./phone/network-hint";
 import { getUser } from "./auth/auth";
@@ -32,7 +33,9 @@ export function phoneApi() {
 
 /** List/read/start/stop/adb share the agent-facing surface and the same origin rule. */
 export function agentPhoneApi() {
-  return createPhoneAgentApi({ user: getUser, phones: listPhones, phone: findPhone, service: phoneControl(),
+  return createPhoneAgentApi({ user: getUser, phones: listPhones, service: phoneControl(),
+    // An agent read of a running phone fills the edge Worker's KV mirror (lib/phone/edge-mirror.ts).
+    phone: async (userId, id) => { const found = await findPhone(userId, id); mirrorPhone(userId, found); return found; },
     adb: runnerAdb, uploadTicket: directUploadTicket, agentDevice: runnerAgentDevice, recording: runnerRecording,
     ...runnerReads(runnerRequest),
     baseUrl: () => env.baseUrl, log: recordPhoneAdb, action: recordPhoneAgentAction,

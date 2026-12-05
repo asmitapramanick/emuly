@@ -1,0 +1,19 @@
+# The Emuly edge Worker (docs/worker-relay-plan.md). Deploy with: node workers/edge/deploy.mjs <env>
+name = "emuly-edge"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+# Runs at the edge nearest the caller. Do not turn on Smart Placement.
+
+[env.beta]
+name = "emuly-edge-beta"
+workers_dev = true
+vars = { ORIGIN = "https://beta.emuly.xyz", BASE_URL = "https://beta.emuly.xyz", TURSO_URL = "https://emuly-beta-codewarnab.aws-ap-south-1.turso.io" }
+kv_namespaces = [{ binding = "EDGE_KV", id = "a249d07311a2418a810ee29cb699b822" }]
+# Secrets (wrangler secret put --env beta): EMULY_DIRECT_SECRET, TURSO_READ_TOKEN
+
+[env.local]
+name = "emuly-edge-local"
+vars = { ORIGIN = "http://localhost:4321", BASE_URL = "http://localhost:4321" }
+# Secrets come from workers/edge/.dev.vars (git-ignored): EMULY_DIRECT_SECRET, TURSO_URL, TURSO_READ_TOKEN

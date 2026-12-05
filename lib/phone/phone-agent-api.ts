@@ -19,7 +19,7 @@ import { notesVtt, type RecordingNote } from "./recording-notes.ts";
 import { runnerUpdateMessage } from "./phone-response.ts";
 import { bootProgress } from "./boot-progress.ts";
 import { browserUrl, openPhone, tellUser } from "./open-phone.ts";
-import { checkScreenFirst } from "../agent-help.ts";
+import { adbErrorReply, adbSuccessReply, screenshotReply, uiReply } from "../edge/replies.ts";
 import { noteAdbArgs } from "../agent-hints.ts";
 import { phoneNotReady } from "./phone-not-ready.ts";
 import { writableSystemView } from "./phone-system-api.ts";
@@ -47,6 +47,11 @@ function runnerFailure(value: unknown) {
  * phone stops or a keep runs: Android cannot become ready without a new start after that.
  * A stopped wait is not done while a keep runs: the keep is about to start the codespace.
  */
+/** The longest time one `wait_for` request holds. timeout_s still takes 1..120 so old callers keep working. */
+export const WAIT_HOLD_S = 25;
+/** After a timed-out wait: call again after this many seconds. */
+export const WAIT_RETRY_S = 5;
+
 export function waitResult(stored: PhoneFacts, target: string): { done: boolean; failed: boolean } {
   const done = target === "stopped" ? stored.state === "stopped" && phoneStage(stored) !== "keeping"
     : target === "running" ? stored.state === "running"
@@ -179,7 +184,7 @@ function gridQuery(query: URLSearchParams) {
   return body;
 }
 
-export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadTicket, agentDevice, recording, screenshot, ui, baseUrl, log, action, update, skillUpdate, networkHint, waitStepMs = 1_000 }: {
+export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadTicket, agentDevice, recording, screenshot, ui, baseUrl, log, action, update, skillUpdate, networkHint, waitStepMs = 1_000, waitHoldS = WAIT_HOLD_S }: {
   user: () => Promise<Identity | null>;
   phones: (userId: number) => Promise<PhoneView[]>;
   phone: (userId: number, id: string) => Promise<PhoneView | undefined>;
@@ -207,6 +212,8 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
   networkHint?: (userId: number) => Promise<unknown>;
   /** The wait between reads of a `wait_for` request. Tests make it short. */
   waitStepMs?: number;
+  /** The longest hold of one `wait_for` request, in seconds. Tests make it short. */
+  waitHoldS?: number;
 }) {
   const view = (stored: PhoneView) => ({
     id: stored.id, name: stored.name, state: stored.state, android_state: stored.android_state,
@@ -282,7 +289,9 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
       if (!/^\d{1,3}$/.test(timeoutRaw) || Number(timeoutRaw) < 1 || Number(timeoutRaw) > 120) {
         return json({ error: "invalid_input", message: "timeout_s is a whole number from 1 to 120.", field: "timeout_s", allowed: { min: 1, max: 120 } }, 400);
       }
-      const deadline = Date.now() + Number(timeoutRaw) * 1000;
+      // One request holds a function for at most WAIT_HOLD_S. A longer wait answers timed_out with
+      // retry_after, and the agent calls again: the boot goes on, but no function waits for minutes.
+      const deadline = Date.now() + Math.min(Number(timeoutRaw), waitHoldS) * 1000;
       try {
         for (;;) {
           const stored = await phone(identity.id, id);
@@ -293,7 +302,9 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
           if (result.done || result.failed || Date.now() >= deadline || request.signal.aborted) {
             // The ready reply is when the agent tells the user, so it repeats tell_user first.
             const tell = waitFor === "ready" && result.done ? { tell_user: tellUser(baseUrl(), stored.id) } : {};
-            return json({ ...tell, ...one, wait: { for: waitFor, ...result, timed_out: !result.done && !result.failed } });
+            const timedOut = !result.done && !result.failed;
+            return json({ ...tell, ...one, wait: { for: waitFor, ...result, timed_out: timedOut, ...(timedOut ? { retry_after: WAIT_RETRY_S } : {}) } },
+              200, timedOut ? { "Retry-After": String(WAIT_RETRY_S) } : undefined);
           }
           await new Promise(resolve => setTimeout(resolve, Math.min(waitStepMs, Math.max(0, deadline - Date.now()))));
         }
@@ -416,8 +427,7 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
         if (!response.headers.get("content-type")?.startsWith("image/png")) throw new Error("Invalid screenshot");
         await act(identity, id, "Took a screenshot", `GET screenshot${scale === undefined ? "" : `?scale=${scale}`}`, request);
         // An older runner ignores scale and sends the full PNG: the header says which one came.
-        return new Response(bytes, { headers: { "Content-Type": "image/png", "Cache-Control": NO_STORE,
-          "X-Content-Type-Options": "nosniff", "X-Screenshot-Scale": response.headers.get("x-screenshot-scale") ?? "1" } });
+        return screenshotReply(bytes, response.headers.get("x-screenshot-scale"));
       } catch (error) { return fail(identity, error, "The screenshot failed. Retry."); }
     },
     /**
@@ -454,7 +464,7 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
           return json({ error: code, message, ...(reason ? { reason } : {}) }, response.status === 503 ? 503 : 502);
         }
         await act(identity, id, "Read the UI tree", `GET ui${all ? "?all=1" : ""}`, request);
-        return json(value);
+        return uiReply(value);
       } catch (error) { return fail(identity, error, "The UI tree could not be read. Retry, or use GET /screenshot."); }
     },
     async adb(request: Request, id: string) {
@@ -504,56 +514,12 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
             const parsed: unknown = await response.json();
             if (parsed && typeof parsed === "object") value = parsed as Record<string, unknown>;
           } catch {}
-          if (response.status === 404 || response.status === 405) {
-            return json({ error: "runner_update_required", message: runnerUpdateMessage(id, "adb"), ran: false }, 503);
-          }
-          // ran: false = adb did not start, a retry is safe. true = it ran. "unknown" = it may have run:
-          // check the phone before a retry, or retry with the same Idempotency-Key.
-          // No `ran` means an old runner or a lost reply: the key may not be kept, so check the screen first.
-          const runnerSaid = value.ran === true || value.ran === false || value.ran === "unknown";
-          const ran = runnerSaid ? value.ran : "unknown";
-          const message = typeof value.error === "string" ? value.error
-            : `The phone's reply was lost (HTTP ${response.status}). The command may have run.`;
-          const status = [400, 409, 413, 415, 503, 504].includes(response.status) ? response.status : 502;
-          const error = status === 409 ? "phone_conflict" : status === 413 ? "output_too_large" : status === 415 ? "invalid_input"
-            : status === 503 ? "adb_unavailable" : status === 504 ? "adb_timeout" : "adb_failed";
-          return json({ error, message, ran, ...(value.replayed === true ? { replayed: true } : {}),
-            ...(runnerSaid ? {} : checkScreenFirst(id, key !== undefined)) }, status === 415 ? 400 : status);
+          return adbErrorReply(id, response.status, value, key !== undefined);
         }
-        if (binary && download && response.body) {
-          // Stream the file through. Buffering it here would hit the Vercel response limit again.
-          await record(identity, id, args, 0, note);
-          const headers: Record<string, string> = { "Content-Type": response.headers.get("content-type") ?? "application/octet-stream",
-            "Cache-Control": NO_STORE, "X-Content-Type-Options": "nosniff" };
-          for (const [name, header] of [["content-disposition", "Content-Disposition"], ["content-length", "Content-Length"]]) {
-            const value = response.headers.get(name); if (value) headers[header] = value;
-          }
-          return new Response(response.body, { headers });
-        }
-        if (binary) {
-          const bytes = await response.arrayBuffer();
-          await record(identity, id, args, 0, note);
-          const headers: Record<string, string> = { "Content-Type": "image/png", "Cache-Control": NO_STORE,
-            "X-Content-Type-Options": "nosniff" };
-          if (download) {
-            headers["Content-Type"] = response.headers.get("content-type") ?? "application/octet-stream";
-            const disposition = response.headers.get("content-disposition");
-            if (disposition) headers["Content-Disposition"] = disposition;
-          }
-          return new Response(bytes, { headers });
-        }
-        let payload: unknown;
-        try { payload = await response.json(); }
-        catch { await record(identity, id, args, -1, note); return json({ error: "invalid_response", message: "Invalid adb response. Retry the command." }, 502); }
-        try {
-          const result = adbResult(payload);
-          await record(identity, id, args, result.exit_code, note);
-          // A header, so the agent hint can see it without reading a stdout of up to 5 MB.
-          return "binary_output" in result ? json(result, 200, { "X-Emuly-Output": "binary" }) : json(result);
-        } catch {
-          await record(identity, id, args, -1, note);
-          return json({ error: "invalid_response", message: "Invalid adb response. Retry the command." }, 502);
-        }
+        // The same reply as the edge Worker gives (lib/edge/replies.ts).
+        const { reply, exitCode } = await adbSuccessReply(response, { binary, download });
+        await record(identity, id, args, exitCode, note);
+        return reply;
       } catch (error) {
         if (error instanceof InlineLimitError) return json(inlineLimitBody(id), 413);
         if (loggable) await record(identity, id, args, -1, note);

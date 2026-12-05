@@ -249,3 +249,33 @@ test("PUT /app-installs/<id>/content stores a browser chunk only with a chunk ti
     assert.equal((await rawRequest(server.port, "PUT", path, headers(good), Buffer.from("x"))).status, 401);
   } finally { server.stop(); await rm(dir, { recursive: true, force: true }); }
 });
+
+test("a command ticket reaches the command handler once; a bad one is refused with x-emuly-edge: refused", async () => {
+  const { issueCommandTicket } = await import("../edge/command-ticket.ts");
+  const dir = await mkdtemp(join(tmpdir(), "emuly-direct-"));
+  const keyFile = join(dir, ".direct-key");
+  await writeFile(keyFile, directKeyFile("phone-a", SECRET)!, { mode: 0o600 });
+  const calls: unknown[] = [];
+  const server = createDirectServer({ ws, keyFile, port: 0, attach: () => {},
+    command: async (_req: unknown, res: { writeHead: (s: number, h: Record<string, string>) => void; end: (b: string) => void }, call: { path: string; payload: { keyId: number } }) => {
+      calls.push([call.path, call.payload.keyId]);
+      res.writeHead(200, { "content-type": "application/json", "x-emuly-edge": "runner" }); res.end("{}");
+    } });
+  await server.start();
+  const send = (path: string, method: string, ticket: string, body = "") => new Promise<{ status: number; edge: unknown }>((resolve, reject) => {
+    const req = request({ host: "127.0.0.1", port: server.port, method, path, headers: { authorization: `Emuly-Command ${ticket}` } },
+      res => { res.resume(); resolve({ status: res.statusCode!, edge: res.headers["x-emuly-edge"] }); });
+    req.on("error", reject); req.end(body);
+  });
+  try {
+    const ui = issueCommandTicket({ codespaceName: "phone-a", phoneId: "ph_a", userId: 7, keyId: 3, method: "GET", path: "/ui?all=1", body: "" }, { secret: SECRET })!.ticket;
+    assert.deepEqual(await send("/ui?all=1", "GET", ui), { status: 200, edge: "runner" });
+    assert.deepEqual(await send("/ui?all=1", "GET", ui), { status: 401, edge: "refused" });
+    const adb = issueCommandTicket({ codespaceName: "phone-a", phoneId: "ph_a", userId: 7, keyId: 3, method: "POST", path: "/adb", body: "{\"args\":[\"devices\"]}" }, { secret: SECRET })!.ticket;
+    assert.deepEqual(await send("/adb", "POST", adb, "{\"args\":[\"reboot\"]}"), { status: 401, edge: "refused" });
+    server.revoke(7);
+    const late = issueCommandTicket({ codespaceName: "phone-a", phoneId: "ph_a", userId: 7, keyId: 3, method: "GET", path: "/ui", body: "" }, { secret: SECRET, now: Date.now() - 1000 })!.ticket;
+    assert.deepEqual(await send("/ui", "GET", late), { status: 401, edge: "refused" });
+    assert.deepEqual(calls, [["/ui?all=1", 3]]);
+  } finally { server.stop(); await rm(dir, { recursive: true, force: true }); }
+});

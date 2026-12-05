@@ -28,7 +28,8 @@ import { createRunnerKey } from "./runner-key.mjs";
 import { createSystemWrite } from "./system-write.mjs";
 import { RELAY_MAX_PAYLOAD } from "./links-protocol.mjs";
 import { EMULATOR_SERIAL, PORTS, RUNNER_VERSION } from "./contracts.mjs";
-import { createServer } from "node:http";
+import { createServer, request as httpRequest } from "node:http";
+import { createEdgeUsage, edgeRecord } from "./edge-usage.mjs";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
@@ -709,8 +710,48 @@ void recorder.recover();
 // The 5 s limit keeps a stuck disk from holding the process; recover() handles the rest later.
 for (const [signal, code] of [["SIGTERM", 143], ["SIGINT", 130]]) process.once(signal, () => {
   setTimeout(() => process.exit(code), 5000).unref();
+  edgeUsage.flush();
   recorder.close().catch(() => {}).finally(() => process.exit(code));
 });
+// Edge calls (direct-server.mjs handleCommand): Emuly did not see them, so their usage goes in a batch.
+const edgeUsage = createEdgeUsage({ send: entries => events.send("usage.batch", { entries }) });
+/**
+ * Answers a ticketed edge call with the private port's own handler, through 127.0.0.1, so 8790 and 8791
+ * give the same bytes and share the adb lock, the idle clock and every check. Only the ticket's method,
+ * path and body go in; the Idempotency-Key comes from the ticket, not from the request.
+ */
+async function forwardCommand(req, res, { method, path, body, payload }) {
+  const started = Date.now();
+  const secret = await runnerKey.current();
+  const headers = { "content-type": "application/json", "content-length": String(body.length),
+    ...(secret ? { "x-phone-secret": secret } : {}),
+    ...(typeof payload.idem === "string" && idempotencyKey(payload.idem) ? { "idempotency-key": payload.idem } : {}) };
+  await new Promise(resolve => {
+    const upstream = httpRequest({ host: "127.0.0.1", port: PORT, method, path, headers }, reply => {
+      res.writeHead(reply.statusCode ?? 502, { ...reply.headers, "x-emuly-edge": "runner" });
+      // Keep a JSON adb or error reply (at most ~6 MB) to read exit_code, ran and errorCode for the record.
+      const isJson = String(reply.headers["content-type"] ?? "").includes("application/json");
+      const keep = isJson && (path === "/adb" || (reply.statusCode ?? 500) >= 400);
+      const parts = []; let bytesOut = 0;
+      reply.on("data", part => { bytesOut += part.length; if (keep && bytesOut <= 6 * 1024 * 1024) parts.push(part); });
+      reply.on("end", () => {
+        let parsed;
+        if (keep) try { parsed = JSON.parse(Buffer.concat(parts).toString("utf8")); } catch {}
+        edgeUsage.record(edgeRecord({ payload, method, path, body, status: reply.statusCode ?? 502, ms: Date.now() - started,
+          bytesIn: body.length, bytesOut, reply: parsed, binary: !isJson }));
+        resolve(undefined);
+      });
+      reply.on("error", () => resolve(undefined));
+      reply.pipe(res);
+    });
+    upstream.on("error", () => {
+      if (!res.headersSent) { res.writeHead(502, { "content-type": "application/json", "x-emuly-edge": "refused" }); res.end(JSON.stringify({ error: "runner_unavailable" })); }
+      resolve(undefined);
+    });
+    res.once("close", () => upstream.destroy());
+    upstream.end(body);
+  });
+}
 // The public direct port (direct-server.mjs). The key file is written by the server's private setup.
 const direct = createDirectServer({ ws, keyFile: join(ROOT, ".direct-key"), port: Number(process.env.DIRECT_PORT ?? PORTS.DIRECT),
   qualities: liveQualities, log: message => console.log(message),
@@ -718,6 +759,7 @@ const direct = createDirectServer({ ws, keyFile: join(ROOT, ".direct-key"), port
   upload: (req, ticket) => adbRoute(req, ticket),
   // Browser APK chunks for one Apps installation (the chunk ticket names the operation).
   chunk: (id, bytes, offset, digest) => apps.content(id, bytes, offset, digest),
+  command: forwardCommand,
   attach: (client, quality, options) => scrcpy.attach(client, quality, options) });
 void direct.start();
 const streams = new ws.WebSocketServer({ noServer: true, maxPayload: 16_384, perMessageDeflate: false });

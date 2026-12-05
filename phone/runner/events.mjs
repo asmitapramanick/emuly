@@ -12,7 +12,7 @@ import { isCodespaceName } from "./contracts.mjs";
 import { createHmac } from "node:crypto";
 import { readFile, writeFile, rename } from "node:fs/promises";
 
-export const EVENT_TYPES = ["boot.ready", "boot.failed", "install.state", "links.state"];
+export const EVENT_TYPES = ["boot.ready", "boot.failed", "install.state", "links.state", "usage.batch"];
 /** Wait before each try: about 2 min in total, then the sync loop is the backstop. */
 export const RETRY_MS = [0, 2_000, 5_000, 10_000, 20_000, 40_000, 60_000];
 
