@@ -1,16 +1,18 @@
-# The Emuly edge Worker (docs/worker-relay-plan.md). Deploy with: node workers/edge/deploy.mjs <env>
+# The Emuly edge Worker. Deploy with: node workers/edge/deploy.mjs <env>
+# deploy.mjs fills EDGE_KV_ID and TURSO_URL from the shell environment, so no account IDs live in git.
 name = "emuly-edge"
 main = "src/index.ts"
 compatibility_date = "2026-11-01"
 compatibility_flags = ["nodejs_compat"]
 workers_dev = true
-# Runs at the edge nearest the caller. Do not turn on Smart Placement.
+# Runs at the edge nearest the caller, so a far agent does not cross the world twice.
+# Do not turn on Smart Placement: it moves the Worker next to the database, away from the caller.
 
 [env.beta]
 name = "emuly-edge-beta"
 workers_dev = true
-vars = { ORIGIN = "https://beta.emuly.xyz", BASE_URL = "https://beta.emuly.xyz", TURSO_URL = "https://emuly-beta-codewarnab.aws-ap-south-1.turso.io" }
-kv_namespaces = [{ binding = "EDGE_KV", id = "a249d07311a2418a810ee29cb699b822" }]
+vars = { ORIGIN = "https://beta.emuly.xyz", BASE_URL = "https://beta.emuly.xyz" }
+kv_namespaces = [{ binding = "EDGE_KV", id = "EDGE_KV_ID" }]
 # Secrets (wrangler secret put --env beta): EMULY_DIRECT_SECRET, TURSO_READ_TOKEN
 
 [env.local]

@@ -1,4 +1,5 @@
-// The Cloudflare KV mirror (docs/worker-relay-plan.md section 8b). The edge Worker reads it before Turso.
+// The Cloudflare KV mirror. The edge Worker reads it before Turso. Why: Turso has one region, so a far
+// caller would pay a long round trip on each cache miss; KV answers from the nearest edge.
 //
 // Only Emuly (Vercel) writes it, never the Worker. A Worker that wrote back what it read from Turso
 // could put back a key that was revoked a moment before, for the whole TTL. Emuly writes after its

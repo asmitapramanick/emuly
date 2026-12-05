@@ -289,8 +289,8 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
       if (!/^\d{1,3}$/.test(timeoutRaw) || Number(timeoutRaw) < 1 || Number(timeoutRaw) > 120) {
         return json({ error: "invalid_input", message: "timeout_s is a whole number from 1 to 120.", field: "timeout_s", allowed: { min: 1, max: 120 } }, 400);
       }
-      // One request holds a function for at most WAIT_HOLD_S. A longer wait answers timed_out with
-      // retry_after, and the agent calls again: the boot goes on, but no function waits for minutes.
+      // Why: a long wait holds a billed function open while nothing happens. So one request holds at most
+      // WAIT_HOLD_S, then answers timed_out with retry_after, and the agent calls again after that pause.
       const deadline = Date.now() + Math.min(Number(timeoutRaw), waitHoldS) * 1000;
       try {
         for (;;) {

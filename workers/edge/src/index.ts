@@ -1,6 +1,11 @@
-// The Emuly edge Worker (docs/worker-relay-plan.md). It serves the hot agent calls on the same /v1 URLs:
+// The Emuly edge Worker. It serves the hot agent calls on the same /v1 URLs:
 // POST /v1/phones/{id}/adb (JSON), GET /v1/phones/{id}/ui and GET /v1/phones/{id}/screenshot.
-// It checks the agent key (isolate cache, then the KV mirror, then Turso with a read-only token), signs
+//
+// Why: agents send these calls many times in a row. On Vercel each call holds a billed function open
+// while the phone works, and it crosses one far region. Here the Worker runs near the caller, bills only
+// CPU time, and talks to the phone directly. Agents see no change: same URLs, same headers, same bytes.
+//
+// How: it checks the agent key (isolate cache, then the KV mirror, then Turso with a read-only token), signs
 // a one-use command ticket and sends the call to the runner's public port 8791. Every other request,
 // and every call it is not sure about, goes to Emuly (ORIGIN) unchanged, which answers as it does today.
 //
