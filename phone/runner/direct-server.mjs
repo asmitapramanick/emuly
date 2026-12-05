@@ -1,14 +1,11 @@
 // The direct (public) port. It serves `GET /stream` as a WebSocket, `PUT /adb` (a large file
 // for one adb command) and `PUT /app-installs/<id>/content` (one browser APK chunk, with CORS),
-// each with its own kind of signed ticket. The edge Worker (workers/edge) sends agent calls
-// (`POST /adb`, `GET /ui`, `GET /screenshot`) with a one-use command ticket;
-// the runner answers them with the private port's own handler, so both ports give the same bytes.
+// each with its own kind of signed ticket.
 // Every other request gets 404. With no valid phone key it does not listen (fail closed).
 import { PORTS, isCodespaceName } from "./contracts.mjs";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
-import { createHash } from "node:crypto";
-import { CHUNK_TICKET_TTL_MS, COMMAND_ROUTES, COMMAND_TICKET_TTL_MS, createNonceStore, verifyCommandTicket, createRateLimiter, TICKET_TTL_MS, UPLOAD_TICKET_TTL_MS, verifyChunkTicket, verifyTicket, verifyUploadTicket } from "./direct-ticket.mjs";
+import { CHUNK_TICKET_TTL_MS, createNonceStore, createRateLimiter, TICKET_TTL_MS, UPLOAD_TICKET_TTL_MS, verifyChunkTicket, verifyTicket, verifyUploadTicket } from "./direct-ticket.mjs";
 import { APK_CHUNK_BYTES } from "./contracts.mjs";
 
 const KEY = /^[0-9a-f]{64}$/;
@@ -36,13 +33,11 @@ export async function readPhoneKey(file) {
  */
 export function createDirectServer({ ws, keyFile, port = /** @type {number} */ (PORTS.DIRECT), host = "127.0.0.1", attach, upload = /** @type {((req: any, ticket: any) => Promise<unknown>) | undefined} */ (undefined),
   chunk = /** @type {((id: string, bytes: Buffer, offset: number, digest: string) => Promise<unknown>) | undefined} */ (undefined),
-  command = /** @type {((req: any, res: any, call: { method: string, path: string, body: Buffer, payload: any }) => Promise<void>) | undefined} */ (undefined),
-  commandsPerMinute = 600, maxViewers = 8, upgradesPerMinute = 20, uploadsPerMinute = 10, chunksPerMinute = 300, keyPollMs = 5_000, qualities = /** @type {Record<string, unknown>} */ ({ auto: true }), log = () => {} }) {
+  maxViewers = 8, upgradesPerMinute = 20, uploadsPerMinute = 10, chunksPerMinute = 300, keyPollMs = 5_000, qualities = /** @type {Record<string, unknown>} */ ({ auto: true }), log = () => {} }) {
   const nonces = createNonceStore();
   const allow = createRateLimiter({ max: upgradesPerMinute, windowMs: 60_000 });
   const allowUpload = createRateLimiter({ max: uploadsPerMinute, windowMs: 60_000 });
   const allowChunk = createRateLimiter({ max: chunksPerMinute, windowMs: 60_000 });
-  const allowCommand = createRateLimiter({ max: commandsPerMinute, windowMs: 60_000 });
   const sockets = new ws.WebSocketServer({ noServer: true, maxPayload: 16_384, perMessageDeflate: false });
   const clients = new Map(); // client -> payload
   const revoked = { all: 0, users: new Map() };
@@ -110,44 +105,9 @@ export function createDirectServer({ ws, keyFile, port = /** @type {number} */ (
     }
   }
 
-  /**
-   * An agent call from the edge Worker with `Authorization: Emuly-Command <ticket>`.
-   * A refusal carries `x-emuly-edge: refused`: the Worker then sends the call to Emuly instead,
-   * which is safe because nothing ran. The body is at most 64 KiB of JSON (adb args).
-   */
-  async function handleCommand(req, res, url) {
-    const refuse = (status, reason) => {
-      log(`direct: command refused (${reason})`);
-      res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", "x-emuly-edge": "refused", connection: "close" });
-      res.end(JSON.stringify({ error: "invalid_ticket" }));
-      res.once("finish", () => req.destroy());
-    };
-    const match = /^Emuly-Command ([A-Za-z0-9_.-]+)$/.exec(req.headers.authorization ?? "");
-    if (!match) return refuse(401, "format");
-    const parts = []; let size = 0;
-    if (req.method === "POST") {
-      req.setTimeout(30_000, () => req.destroy());
-      try {
-        for await (const part of req) {
-          size += part.length;
-          if (size > 64 * 1024) return refuse(413, "size");
-          parts.push(part);
-        }
-      } catch { return; }
-    }
-    const body = Buffer.concat(parts);
-    const path = `${url.pathname}${url.search}`;
-    const result = verifyCommandTicket(key, match[1], { codespace, method: req.method, path,
-      bodySha256: createHash("sha256").update(body).digest("hex"), nonces });
-    if (!result.ok || isRevoked(result.payload, COMMAND_TICKET_TTL_MS)) return refuse(401, result.ok ? "revoked" : result.reason);
-    if (!allowCommand(String(result.payload.userId))) return refuse(429, "rate");
-    await command(req, res, { method: req.method, path, body, payload: result.payload });
-  }
-
   /** `PUT /adb` with `Authorization: Emuly-Ticket <ticket>`. The ticket, not the request, gives the args. */
   async function handle(req, res) {
     const url = new URL(req.url ?? "/", "http://localhost");
-    if (key && command && COMMAND_ROUTES.includes(`${req.method} ${url.pathname}`)) return handleCommand(req, res, url);
     const chunkPath = /^\/app-installs\/([0-9a-f-]{36})\/content$/.exec(url.pathname);
     if (chunkPath && key && chunk && (req.method === "PUT" || req.method === "OPTIONS")) return handleChunk(req, res, chunkPath[1]);
     if (req.method !== "PUT" || url.pathname !== "/adb" || !key || !upload) return notFound(req, res);

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { waitUntil } from "@vercel/functions";
 import { asyncDb } from "../data/async-db";
-import { apiPatterns, createApiUsage, EDGE_CLIENT_HEADER, errorOf, type ApiPattern } from "./api-usage";
+import { apiPatterns, createApiUsage, errorOf, type ApiPattern } from "./api-usage";
 import { meterBytes } from "./meter-bytes";
 import { withAgentHelp } from "../agent-help";
 import { createHintBox } from "../agent-hints";
@@ -111,13 +111,4 @@ export function withBytes<A extends unknown[]>(label: string, route: (request: R
     const [method, path] = label.split(" ") as [string, string];
     return meterBytes(request, response, (bytesIn, bytesOut) => usage.bytes(method, path, bytesIn, bytesOut));
   };
-}
-
-/**
- * Counts one /v1 call that the edge Worker served (lib/phone/edge-usage.ts), with client "edge".
- * pathname is the real path; only its route template is stored, as for every call.
- */
-export function countEdgeCall(call: { method: string; pathname: string; status: number; durationMs: number; error?: string }) {
-  if (process.env.EMULY_DIAGNOSTICS !== "1") return;
-  usage.record({ ...call, headers: new Headers({ [EDGE_CLIENT_HEADER]: "1", authorization: "Bearer edge" }) });
 }

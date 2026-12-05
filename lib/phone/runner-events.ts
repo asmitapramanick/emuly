@@ -1,7 +1,6 @@
 import { isCodespaceName } from "../shared/codespace-name.ts";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Client } from "@libsql/client";
-import { parseEdgeRecords, type EdgeRecord } from "./edge-usage.ts";
 import { finishBoot } from "./boot-finish.ts";
 import { applyInstallEvent, parseInstallEvent, type InstallEvent } from "./install-events.ts";
 import { applyLinksEvent } from "./links-events.ts";
@@ -22,7 +21,7 @@ import { parseLinksEvent } from "./links-state.ts";
 export const EVENTS_PATH = "/api/runner/events";
 const KEY_LABEL = "emuly-runner-events-v1:";
 /** The largest body the server reads. Each type then checks its own limit. */
-const MAX_BODY = 512 * 1024;
+const MAX_BODY = 4096;
 
 /** The phone key for one codespace. Each server key gives one; the first is current. */
 export function runnerEventKey(codespaceName: string, secret: string) {
@@ -49,7 +48,7 @@ export function runnerEventsFile(codespaceName: string, { baseUrl, secret, bypas
 
 /**
  * Why: a test deployment can sit behind Vercel Deployment Protection, which refuses the runner's events
- * (and so its usage batch) before Emuly sees them. A preview deployment gives its runners the automation
+ * before Emuly sees them. A preview deployment gives its runners the automation
  * bypass, and they send it only to the URL in the events file. Production never gives it: undefined there.
  */
 export function runnerEventsBypass(env: Record<string, string | undefined> = process.env) {
@@ -65,8 +64,6 @@ export type RunnerEventDeps = {
   confirmBooted: (userId: number, id: string) => Promise<boolean>;
   clock?: () => number;
   redact?: (message: string) => string;
-  /** Writes a usage batch of edge calls (lib/phone/edge-usage.ts). Without it the batch is refused. */
-  edgeUsage?: (codespace: string, records: EdgeRecord[]) => Promise<"applied" | "stale">;
 };
 
 type Result = "applied" | "already" | "stale" | "unconfirmed";
@@ -106,14 +103,7 @@ const EVENT_TYPES: Record<string, { maxBody: number; parse: (value: Record<strin
     const event = parseLinksEvent(value);
     return event && { retryable: true, apply: (codespace, deps) => applyLinksEvent(deps.database, codespace, event, (deps.clock ?? Date.now)()) };
   } },
-  // Edge call records (runner 62+): at most 200 records with adb args.
-  "usage.batch": { maxBody: 512 * 1024, parse: parseUsage },
 };
-
-function parseUsage(value: Record<string, unknown>): ParsedEvent | undefined {
-  const records = parseEdgeRecords(value.entries);
-  return records && { apply: async (codespace, deps) => deps.edgeUsage ? deps.edgeUsage(codespace, records) : "stale" };
-}
 
 function parseBoot(value: Record<string, unknown>): ParsedEvent | undefined {
   if (typeof value.attempt !== "string" || value.attempt.length > 40) return undefined;

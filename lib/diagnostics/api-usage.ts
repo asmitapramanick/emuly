@@ -25,9 +25,7 @@ import { AGENT_RUNBOOK_VERSION, skillVersion } from "../agent-runbook.ts";
 
 export const MIN_GROUP = 10;
 const ROUTE_LIMIT = 64;
-export const apiClients = ["cli", "skill", "browser", "curl", "other", "edge"] as const;
-/** Marks a call that the edge Worker served (lib/phone/edge-usage.ts). A client that sends it changes only anonymous counts. */
-export const EDGE_CLIENT_HEADER = "x-emuly-counted-at-edge";
+export const apiClients = ["cli", "skill", "browser", "curl", "other"] as const;
 export const apiAuth = ["agent_key", "session", "none"] as const;
 export const apiPatterns = ["poll_after_wait", "retry_same_route", "screenshot_burst", "unknown_route", "old_client",
   // Update hints sent, and downloads that show an update or install happened.
@@ -76,7 +74,6 @@ export function serverCliHash(read = () => readFileSync(join(process.cwd(), "bin
 
 /** The kind of client, from headers only. The CLI sends X-Emuly-Client, the skill sends X-Emuly-Skill. */
 function clientOf(headers: Headers): { client: typeof apiClients[number]; version: string } {
-  if (headers.get(EDGE_CLIENT_HEADER) === "1") return { client: "edge", version: "unknown" };
   const skill = headers.get("x-emuly-skill"), cli = headers.get("x-emuly-client");
   // The CLI sends cli/<first 7 hex of its own SHA-256>, the same hash it uses to update itself.
   if (cli?.startsWith("cli")) return { client: "cli", version: /^cli\/([a-f0-9]{7})$/.exec(cli)?.[1] ?? "unknown" };

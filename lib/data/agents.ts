@@ -32,7 +32,7 @@ export type AgentKey = {
   revoked_at: string | null;
 };
 
-export type AgentIdentity = { keyId: number; userId: number; name: string; expiresAt: string };
+export type AgentIdentity = { keyId: number; userId: number; name: string };
 
 export type DeviceRequestStatus = "pending" | "approved" | "denied" | "used" | "expired";
 export type DeviceRequest = {
@@ -228,11 +228,11 @@ export async function findAgentKey(database: DatabaseQueries, value: string, now
   background: Background = () => {}): Promise<AgentIdentity | null> {
   if (!AGENT_KEY_PATTERN.test(value)) return null;
   const at = new Date(now).toISOString();
-  const row = (await database.execute({ sql: `SELECT k.id, k.user_id, k.name, k.last_used_at, k.expires_at FROM agent_keys k
+  const row = (await database.execute({ sql: `SELECT k.id, k.user_id, k.name, k.last_used_at FROM agent_keys k
     JOIN users u ON u.id = k.user_id
     WHERE k.key_hash = ? AND k.revoked_at IS NULL AND k.expires_at > ? AND u.blocked = 0`,
     args: [sha256(value), at] })).rows[0] as unknown as
-    { id: number; user_id: number; name: string; last_used_at: string | null; expires_at: string } | undefined;
+    { id: number; user_id: number; name: string; last_used_at: string | null } | undefined;
   if (!row) return null;
   const last = row.last_used_at ? Date.parse(row.last_used_at) : NaN;
   if (!(now - last < LAST_USED_WRITE_INTERVAL_MS)) {
@@ -240,7 +240,7 @@ export async function findAgentKey(database: DatabaseQueries, value: string, now
       .then(() => undefined, () => undefined);
     background(write);
   }
-  return { keyId: row.id, userId: row.user_id, name: row.name, expiresAt: String(row.expires_at) };
+  return { keyId: row.id, userId: row.user_id, name: row.name };
 }
 
 export async function listAgentKeys(database: DatabaseQueries, userId: number): Promise<AgentKey[]> {

@@ -23,7 +23,7 @@ A create returns **201** with the `id`, a `wait` path and `open_phone`. A start 
 ready, it returns **200** with `status: "ready"`, and nothing changes. Call
 `GET /v1/phones/<id>?wait_for=ready&timeout_s=60`. The server holds the request and answers
 when Android is ready, when the start fails, or after at most 25 s. The answer has
-`wait: {for, done, failed, timed_out}`:
+`done` and `wait: {for, done, failed, timed_out}`. The top-level `done` is the same as `wait.done`:
 
 - `done: true`: the phone is running and Android is ready.
 - `timed_out: true`: it still boots. Send a short progress line, wait `retry_after` seconds, then call the same URL again.

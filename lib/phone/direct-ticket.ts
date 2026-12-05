@@ -1,16 +1,15 @@
 import "server-only";
 import { isCodespaceName } from "../shared/codespace-name.ts";
-import { directPhoneKey } from "../edge/phone-key.ts";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { CHUNK_TICKET_TTL_MS, signChunkTicket, signTicket, signUploadTicket, TICKET_TTL_MS, UPLOAD_TICKET_TTL_MS } from "../../phone/runner/direct-ticket.mjs";
 
 /**
  * The phone key for one codespace. It comes from EMULY_DIRECT_SECRET, so Emuly stores no
  * key per phone. With no secret there is no key, and the runner keeps port 8791 closed.
- * The edge Worker uses the same function (lib/edge/phone-key.ts).
  */
 export function phoneDirectKey(codespaceName: string, secret = process.env.EMULY_DIRECT_SECRET): string | undefined {
-  return directPhoneKey(codespaceName, secret);
+  if (!secret || secret.length < 32 || !isCodespaceName(codespaceName)) return undefined;
+  return createHmac("sha256", secret).update(`emuly-direct-phone-v1:${codespaceName}`).digest("hex");
 }
 
 /**
