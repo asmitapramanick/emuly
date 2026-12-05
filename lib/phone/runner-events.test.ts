@@ -204,3 +204,21 @@ test("only a preview deployment gives its runners the protection bypass, and the
   assert.equal(await events.send("usage.batch", { entries: [] }), true);
   assert.equal(sent[0]!.get("x-vercel-protection-bypass"), bypass);
 });
+
+test("no edge config: a usage batch changes nothing, and a runner stops at once when an older server refuses the type", async () => {
+  const client = await database("ready");
+  const before = await phone(client);
+  const reply = await handleRunnerEvent(request({ type: "usage.batch", entries: [] }), deps(client));
+  assert.equal(reply.status, 200);
+  assert.equal((await reply.json()).result, "stale");
+  assert.deepEqual(await phone(client), before);
+
+  const dir = mkdtempSync(join(tmpdir(), "events-old-"));
+  const file = join(dir, ".events");
+  writeFileSync(file, runnerEventsFile("space-a", { baseUrl: "https://emuly.example", secret: SECRET })!);
+  let calls = 0;
+  const fetcher = (async () => { calls++; return Response.json({ error: "bad_event" }, { status: 400 }); }) as unknown as typeof fetch;
+  const events = createEvents({ file, fetcher, pause: async () => {} });
+  assert.equal(await events.send("usage.batch", { entries: [] }), false);
+  assert.equal(calls, 1);
+});

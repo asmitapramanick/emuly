@@ -149,6 +149,11 @@ async function readCall(request: Request, kind: string): Promise<{ call?: Call; 
     adb: { args, binary, download, timeoutS, ...(idem ? { idem } : {}) } } };
 }
 
+/** Why a call went to Emuly: a stage name and an error class only, never a key, ID or body. */
+function fallback(stage: string, error?: unknown) {
+  console.log(`edge fallback: ${stage}${error instanceof Error ? ` (${error.name}: ${error.message.slice(0, 80)})` : ""}`);
+}
+
 export async function handle(request: Request, env: Env, now = Date.now()): Promise<Response> {
   const url = new URL(request.url);
   const match = ROUTE.exec(url.pathname);
@@ -156,6 +161,7 @@ export async function handle(request: Request, env: Env, now = Date.now()): Prom
   // Only agent-key calls with no browser Origin. Cookies, Origins and all other routes stay with Emuly.
   if (!match || !bearer || !AGENT_KEY_PATTERN.test(bearer) || env.EDGE_MODE === "off" || !env.SKILL_VERSION || !env.EMULY_DIRECT_SECRET
     || !env.TURSO_URL || !env.TURSO_READ_TOKEN || request.headers.get("origin") || request.headers.get("sec-fetch-site") === "cross-site") {
+    if (match && bearer) fallback(`gate key=${AGENT_KEY_PATTERN.test(bearer)} mode=${env.EDGE_MODE !== "off"} skill=${!!env.SKILL_VERSION} secret=${!!env.EMULY_DIRECT_SECRET} turso=${!!env.TURSO_URL && !!env.TURSO_READ_TOKEN} origin=${!!request.headers.get("origin")}`);
     return toOrigin(request, env);
   }
   const phoneId = match[1]!;
@@ -163,8 +169,8 @@ export async function handle(request: Request, env: Env, now = Date.now()): Prom
   const { call, body } = await readCall(request, match[2]!);
   if (!call) return toOrigin(request, env, body);
   let access: EdgeAccess | undefined;
-  try { access = await accessFor(env, agentKeyHash(bearer), phoneId, now); } catch { access = undefined; }
-  if (!access || !isCodespaceName(access.codespace)) return toOrigin(request, env, body);
+  try { access = await accessFor(env, agentKeyHash(bearer), phoneId, now); } catch (error) { fallback("access", error); access = undefined; }
+  if (!access || !isCodespaceName(access.codespace)) { fallback("no_access"); return toOrigin(request, env, body); }
   const issued = issueCommandTicket({ codespaceName: access.codespace, phoneId, userId: access.userId, keyId: access.keyId,
     method: call.method, path: call.runnerPath, body: call.body, note: request.headers.get("x-emuly-note"), idem: call.adb?.idem },
     { secret: env.EMULY_DIRECT_SECRET, now });
@@ -182,7 +188,8 @@ export async function handle(request: Request, env: Env, now = Date.now()): Prom
       headers: { authorization: `Emuly-Command ${issued.ticket}`, ...(call.method === "POST" ? { "content-type": "application/json" } : {}) },
       ...(call.method === "POST" ? { body: call.body } : {}),
       signal: AbortSignal.timeout(call.adb ? call.adb.timeoutS * 1000 + 20_000 : 25_000) });
-  } catch {
+  } catch (error) {
+    fallback("runner_fetch", error);
     // A read is safe to send again. An adb command may have reached the phone: say so, as Emuly does.
     if (!call.adb) return toOrigin(request, env, body);
     return wrap(agentRequest, env, finishHints, Response.json({ error: "request_failed", message: CONNECTION_LOST, ran: "unknown" },
@@ -191,6 +198,7 @@ export async function handle(request: Request, env: Env, now = Date.now()): Prom
   if (runner.headers.get("x-emuly-edge") !== "runner") {
     // Not the runner: a stopped codespace, a private port, or an old runner. Nothing ran.
     await runner.body?.cancel();
+    fallback(`runner_${runner.status}`);
     if (runner.headers.get("x-emuly-edge") !== "refused") remember(unreachable, phoneId, now + CACHE_MS);
     return toOrigin(request, env, body);
   }

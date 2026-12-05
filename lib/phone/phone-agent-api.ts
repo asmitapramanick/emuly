@@ -303,7 +303,9 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
             // The ready reply is when the agent tells the user, so it repeats tell_user first.
             const tell = waitFor === "ready" && result.done ? { tell_user: tellUser(baseUrl(), stored.id) } : {};
             const timedOut = !result.done && !result.failed;
-            return json({ ...tell, ...one, wait: { for: waitFor, ...result, timed_out: timedOut, ...(timedOut ? { retry_after: WAIT_RETRY_S } : {}) } },
+            // Why top-level `done`: the start and create replies say "repeat until done is true", so the field sits where
+            // an agent looks first. wait.done stays for older clients.
+            return json({ ...tell, ...one, done: result.done, wait: { for: waitFor, ...result, timed_out: timedOut, ...(timedOut ? { retry_after: WAIT_RETRY_S } : {}) } },
               200, timedOut ? { "Retry-After": String(WAIT_RETRY_S) } : undefined);
           }
           await new Promise(resolve => setTimeout(resolve, Math.min(waitStepMs, Math.max(0, deadline - Date.now()))));
