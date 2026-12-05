@@ -183,6 +183,7 @@ export const V1_API_SPEC: readonly RouteSpec[] = [
       { name: "url", type: "string", note: "source url: a direct HTTPS link to the APK." },
       { name: "filename", type: "string", note: "source upload." }, { name: "totalBytes", type: "integer", note: "source upload." },
       { name: "sha256", type: "string", note: "source upload: 64 lowercase hex characters." }],
+    query: [{ name: "direct", type: "string", values: ["1"], note: "source upload: also return a direct chunk ticket, for PUTs straight to the phone." }],
     example: { source: "url", key: "6f1c2d1e-8a7b-4c4d-9e2f-0a1b2c3d4e5f", url: "https://example.com/app.apk" }, docs: APPS },
   { method: "GET", path: "/v1/phones/{id}/app-installs/{operationId}", auth: "key", summary: "One install job. Poll until stage is done, failed or cancelled.",
     query: [{ name: "direct", type: "string", values: ["1"], note: "Also return a direct upload ticket." }], docs: APPS },
