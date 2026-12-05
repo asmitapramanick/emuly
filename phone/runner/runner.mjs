@@ -650,7 +650,8 @@ const server = createServer(async (req, res) => {
         res.writeHead(200, { "content-type": "image/png", "cache-control": "no-store" });
         return res.end(result.png);
       }
-      return send(200, result);
+      // TalkBack on: taps through adb do not move its focus, so the server hints the talkback route.
+      return send(200, talkback.isOn() && result && typeof result === "object" ? { ...result, talkback_on: true } : result);
     }
     // Frame grid: one JPEG of frames at ?fps=, with each frame's time (grid.mjs).
     if (req.method === "GET" && path === "/recording/grid") {

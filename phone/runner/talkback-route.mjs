@@ -13,7 +13,7 @@ const IDLE_MS = 10 * 60_000;
 
 export function createTalkback({ adb, adbPath, espeakApk, screenChanged }) {
   const consoleLink = createConsole();
-  let queue = Promise.resolve(), size, reader, readerPid, idle, lastSpoken = null;
+  let queue = Promise.resolve(), isOn = false, size, reader, readerPid, idle, lastSpoken = null;
   /** Spoken text with the time it was read. Only TalkBack speech lines are kept. */
   let spoken = [];
 
@@ -85,10 +85,12 @@ export function createTalkback({ adb, adbPath, espeakApk, screenChanged }) {
       const out = await adb(["shell", `${onScript()}; sleep 1; pidof ${TALKBACK_PACKAGE} || true`], { timeout: 20_000 });
       const [level, engine, pid] = out.trim().split("\n").slice(-3).map(s => s.trim());
       startReader(pid);
+      isOn = true;
       return { action, on: true, speech_text: level === "1", engine: engine && engine !== "null" ? engine : null, ...(engineNote ? { engine_note: engineNote } : {}), ms: Date.now() - start };
     }
     if (action === "off") {
       await adb(["shell", "settings put secure enabled_accessibility_services ''; settings put secure accessibility_enabled 0"], { timeout: 10_000 });
+      isOn = false;
       stopReader();
       consoleLink.close();
       return { action, on: false, ms: Date.now() - start };
@@ -96,10 +98,12 @@ export function createTalkback({ adb, adbPath, espeakApk, screenChanged }) {
     if (action === "status") {
       const out = await adb(["shell", "settings get secure enabled_accessibility_services; settings get secure tts_default_synth"], { timeout: 5000 });
       const [services = "", engine = ""] = out.split("\n").map(s => s.trim());
-      return { action, on: services.includes("talkback"), engine: engine && engine !== "null" ? engine : null, last_spoken: lastSpoken };
+      isOn = services.includes("talkback");
+      return { action, on: isOn, engine: engine && engine !== "null" ? engine : null, last_spoken: lastSpoken };
     }
     const [services = "", pid] = (await adb(["shell", `settings get secure enabled_accessibility_services; pidof ${TALKBACK_PACKAGE} || true`], { timeout: 5000 })).split("\n").map(s => s.trim());
-    if (!services.includes("talkback")) throw new HttpError(409, "TalkBack is off. Send {\"action\":\"on\"} first.", false);
+    isOn = services.includes("talkback");
+    if (!isOn) throw new HttpError(409, "TalkBack is off. Send {\"action\":\"on\"} first.", false);
     startReader(pid);
     const screenSize = await screen();
     const point = action === "focus" ? { x: Number(x), y: Number(y) } : undefined;
@@ -124,7 +128,9 @@ export function createTalkback({ adb, adbPath, espeakApk, screenChanged }) {
         throw new HttpError(503, `TalkBack step failed: ${error.message}`, "unknown");
       });
     },
+    /** True when the last TalkBack step saw TalkBack on. The /adb reply passes it on for the tap hint. */
+    isOn: () => isOn,
     /** A new emulator: the console and the screen size may change. */
-    reset() { consoleLink.close(); stopReader(); size = undefined; },
+    reset() { consoleLink.close(); stopReader(); size = undefined; isOn = false; },
   };
 }

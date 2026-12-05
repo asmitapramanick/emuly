@@ -609,7 +609,10 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
           const result = adbResult(payload);
           await record(identity, id, args, result.exit_code, note);
           // A header, so the agent hint can see it without reading a stdout of up to 5 MB.
-          return "binary_output" in result ? json(result, 200, { "X-Emuly-Output": "binary" }) : json(result);
+          const headers: Record<string, string> = {};
+          if ("binary_output" in result) headers["X-Emuly-Output"] = "binary";
+          if ("talkback_on" in result) headers["X-Emuly-Talkback"] = "on";
+          return json(result, 200, headers);
         } catch {
           await record(identity, id, args, -1, note);
           return json({ error: "invalid_response", message: "Invalid adb response. Retry the command." }, 502);

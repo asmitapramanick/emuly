@@ -200,3 +200,13 @@ test("TalkBack the hard way gets the /talkback hint: raw touch also on errors, s
   assert.equal(await hintOf(["shell", "am start -n com.example/.Main"], json({ exit_code: 0 })), "use_apps_open");
   assert.equal(await hintOf(["shell", "getevent -lp"], json({ exit_code: 0 })), undefined);
 });
+
+test("A tap or swipe through /adb while TalkBack is on gets the talkback hint; with TalkBack off, the tap hint", async () => {
+  const hintOf = async (args: string[], response: Response) =>
+    ((await (await createHintBox().begin(tapReq(args))(response)).json()) as { hints?: { code: string }[] }).hints?.[0]?.code;
+  const on = () => Response.json({ exit_code: 0, talkback_on: true }, { headers: { "x-emuly-talkback": "on" } });
+  assert.equal(await hintOf(["shell", "input tap 100 200"], on()), "use_talkback_route");
+  assert.equal(await hintOf(["shell", "input swipe 1 2 3 4"], on()), "use_talkback_route");
+  assert.equal(await hintOf(["shell", "input tap 100 200"], json({ exit_code: 0 })), "tap_by_element");
+  assert.equal(await hintOf(["shell", "input keyevent 4"], on()), undefined);
+});

@@ -177,6 +177,7 @@ test("screenshot and download detection only match their exact calls", () => {
 test("adb response parsing rejects malformed runner payloads", () => {
   assert.deepEqual(adbResult({ exit_code: 0, stdout: "ok", stderr: "" }), { exit_code: 0, stdout: "ok", stderr: "" });
   assert.deepEqual(adbResult({ exit_code: 0, stdout: "\u0000", stderr: "", binary_output: true }), { exit_code: 0, stdout: "\u0000", stderr: "", binary_output: true });
+  assert.deepEqual(adbResult({ exit_code: 0, stdout: "", stderr: "", talkback_on: true }), { exit_code: 0, stdout: "", stderr: "", talkback_on: true });
   for (const value of [null, {}, { exit_code: "0", stdout: "", stderr: "" }, { exit_code: 0, stdout: 1, stderr: "" }])
     assert.throws(() => adbResult(value));
 });

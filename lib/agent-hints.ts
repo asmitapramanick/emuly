@@ -172,6 +172,9 @@ const RULES: { code: HintCode; onErrors: boolean; match(call: Call): boolean }[]
   { code: "use_talkback_route", onErrors: false, match: ({ commands }) => commands.some(c =>
     /^settings\s+(?:put|get)\s+secure\s+(?:enabled_accessibility_services|accessibility_enabled)\b/.test(c)
     || /^cmd\s+accessibility\b/.test(c) || (/^am\s+(?:start|startservice|start-foreground-service)\b/.test(c) && /talkback/i.test(c))) },
+  // Taps and swipes through adb while TalkBack is on: they do not move TalkBack focus (the runner says TalkBack is on).
+  { code: "use_talkback_route", onErrors: false, match: ({ commands, response }) => response.headers.get("x-emuly-talkback") === "on"
+    && commands.some(c => /^input\s+(?:touchscreen\s+)?(?:tap|swipe|draganddrop)\b/.test(c)) },
   { code: "use_apps_open", onErrors: true, match: ({ commands }) => commands.some(c =>
     /^(?:(?:am|cmd\s+activity)\s+start(?:-activity)?(?=\s|$)|monkey\s+.*-p\s)/.test(c)) },
   // `adb install`, not `shell pm install`, which reads a file already on the phone.

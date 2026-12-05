@@ -23,6 +23,7 @@ Plan and Phase 0 results: `docs/talkback-plan.md`.
 | 13 | `emuly talkback phone-bright-fox status` | Same JSON as the route | PASS |
 | 14 | New boot with no eSpeak NG | Boot installs it and sets it as the engine | PASS: installed 51 s after Android started, after the phone was already ready. So boot now only installs; `on` unpacks the voice data |
 | 16 | `on` inside Settings with no eSpeak voice data (`pm clear`) | Voice data unpacked; Settings stays in front | PASS: 4548 ms; Settings in front; next `next` spoke |
+| 17 | `input tap` through `/adb` with TalkBack on, then off | On: reply has `talkback_on` true and hint `use_talkback_route`. Off: `tap_by_element` | PASS (runner 67) |
 | 15 | 20 `next` steps (S7) | Median under 500 ms | PASS: runner median 405 ms; about 900 ms end to end from the laptop |
 
 ## Found in the test
