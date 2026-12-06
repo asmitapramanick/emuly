@@ -409,7 +409,9 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
             headers: { "Content-Type": "text/vtt; charset=utf-8", "Cache-Control": NO_STORE, "X-Content-Type-Options": "nosniff" } });
         }
         if (route.action === "notes" && query.get("format") === "srt") {
-          const spoken = Array.isArray(value.spoken) ? value.spoken as RecordingNote[] : [];
+          // Runner output: keep only well-formed lines, so an older or newer runner cannot break the SRT.
+          const spoken = (Array.isArray(value.spoken) ? value.spoken as unknown[] : []).filter((line): line is RecordingNote =>
+            !!line && typeof (line as RecordingNote).t_s === "number" && typeof (line as RecordingNote).text === "string");
           const id = typeof value.id === "string" ? value.id.slice(0, 8).replace(/[^0-9a-f]/g, "") : "";
           return new Response(spokenSrt(spoken, typeof value.duration_ms === "number" ? value.duration_ms : undefined), {
             headers: { "Content-Type": "application/x-subrip; charset=utf-8", "Cache-Control": NO_STORE, "X-Content-Type-Options": "nosniff",
@@ -532,7 +534,7 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
           return json({ error: "talkback_failed", message: failure?.message ?? "The TalkBack step failed. Retry." }, response.status === 503 ? 503 : 502);
         }
         // Never log the spoken text: it can hold user data.
-        await act(identity, id, `TalkBack ${action.replace("_", " ")}`, `POST talkback ${action}`, request);
+        await act(identity, id, `TalkBack ${action.replaceAll("_", " ")}`, `POST talkback ${action}`, request);
         return json(value);
       } catch (error) { return fail(identity, error, "The TalkBack step failed. Retry."); }
     },

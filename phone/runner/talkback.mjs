@@ -123,6 +123,27 @@ export function spokenText(logLine) {
 export const TALKBACK_PREFS = "/data/user_de/0/com.google.android.marvin.talkback/shared_prefs/com.google.android.marvin.talkback_preferences.xml";
 export const TALKBACK_PACKAGE = TALKBACK_SERVICE.split("/")[0];
 const PACKAGE = TALKBACK_PACKAGE;
+/** The Piper voice (sherpa-onnx, phone/scripts/setup.sh). Installed on the first TalkBack on, not at boot. */
+export const PIPER_PACKAGE = "com.k2fsa.sherpa.onnx.tts.engine";
+/** eSpeak NG, the fallback voice when Piper is missing, failed or still installs. */
+export const ESPEAK_PACKAGE = "com.reecedunn.espeak";
+export const ENABLE_SCRIPT = `settings put secure enabled_accessibility_services ${TALKBACK_SERVICE}; settings put secure accessibility_enabled 1`;
+export const DISABLE_SCRIPT = "settings put secure enabled_accessibility_services ''; settings put secure accessibility_enabled 0";
+/** One read for status and gestures: services, engine, rate (percent) and TalkBack's pid, one per line. */
+export const STATE_SCRIPT = `settings get secure enabled_accessibility_services; settings get secure tts_default_synth; settings get secure tts_default_rate; pidof ${PACKAGE} || true`;
+
+/** Pure: the STATE_SCRIPT output. */
+export function readState(out) {
+  const [services = "", engine = "", percent = "", pid = ""] = out.split("\n").map(s => s.trim());
+  return { on: services.includes("talkback"), engine: engine && engine !== "null" ? engine : null,
+    rate: /^\d+$/.test(percent) ? Number(percent) / 100 : 1, pid: /^\d+$/.test(pid) ? pid : undefined };
+}
+
+/** Pure: the device time (ms) of a `logcat -v epoch` line, or undefined. */
+export function logTime(logLine) {
+  const match = /^\s*(\d{9,}\.\d{3})\s/.exec(logLine);
+  return match ? Math.round(Number(match[1]) * 1000) : undefined;
+}
 
 /**
  * Shell script for `on`. TalkBack logs what it says only at the verbose log level, a developer
@@ -130,11 +151,10 @@ const PACKAGE = TALKBACK_PACKAGE;
  * The Piper voice becomes the speech engine when installed, else eSpeak NG (phone/scripts/setup.sh).
  */
 export function onScript() {
-  const enable = `settings put secure enabled_accessibility_services ${TALKBACK_SERVICE}; settings put secure accessibility_enabled 1`;
-  const disable = "settings put secure enabled_accessibility_services ''; settings put secure accessibility_enabled 0";
+  const enable = ENABLE_SCRIPT, disable = DISABLE_SCRIPT;
   return [
     `pm grant ${PACKAGE} android.permission.POST_NOTIFICATIONS 2>/dev/null`,
-    "if pm path com.k2fsa.sherpa.onnx.tts.engine >/dev/null 2>&1; then settings put secure tts_default_synth com.k2fsa.sherpa.onnx.tts.engine; elif pm path com.reecedunn.espeak >/dev/null 2>&1; then settings put secure tts_default_synth com.reecedunn.espeak; fi",
+    `if pm path ${PIPER_PACKAGE} >/dev/null 2>&1; then settings put secure tts_default_synth ${PIPER_PACKAGE}; elif pm path ${ESPEAK_PACKAGE} >/dev/null 2>&1; then settings put secure tts_default_synth ${ESPEAK_PACKAGE}; fi`,
     `F=${TALKBACK_PREFS}`,
     // First start: TalkBack makes its preferences file. On a new phone this can take 10 s, so wait up to 12 s. Then stop it, add the level, and start it again.
     // Stop it again after the edit: a process that restarted during the edit keeps the old level in memory.

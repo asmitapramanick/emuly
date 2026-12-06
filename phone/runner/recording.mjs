@@ -37,6 +37,8 @@ export const MAX_NOTES = 1000;
 export const MAX_NOTE_CHARS = 500;
 /** TalkBack speech lines kept per recording, for GET /recording/notes (spoken) and its SRT subtitles. */
 export const MAX_SPOKEN = 2000;
+/** A spoken line reaches the meta file within this time (spoken()). */
+const SPOKEN_SAVE_MS = 2000;
 const OPEN = 1;
 const FILE_PATTERN = /^emuly-recording-([0-9a-f-]{36})\.json$/;
 
@@ -285,12 +287,18 @@ export function createRecorder({ attach, dir = tmpdir(), now = Date.now, maxByte
 
   /**
    * A line TalkBack spoke at `at` (ms since the epoch). Kept only while the recording runs, after the
-   * first frame. It is saved to disk with the next note and at stop, not on each line.
+   * first frame. Saved to disk within SPOKEN_SAVE_MS, not on each line, so a runner crash keeps the
+   * subtitles up to then, like the video journal keeps the frames.
    */
+  let spokenSave;
   function spoken({ at, text }) {
     const recording = current;
     if (recording?.state !== "recording" || !recording.videoStartAt || recording.spoken.length >= MAX_SPOKEN) return;
     recording.spoken.push({ t_s: Math.max(0, at - recording.videoStartAt) / 1000, text: String(text).slice(0, MAX_NOTE_CHARS) });
+    spokenSave ??= setTimeout(() => {
+      spokenSave = undefined;
+      if (recording.state === "recording") saveMeta(recording).catch(() => {});
+    }, SPOKEN_SAVE_MS);
   }
 
   /** The notes of the last recording, with the video's start time. */
@@ -314,5 +322,7 @@ export function createRecorder({ attach, dir = tmpdir(), now = Date.now, maxByte
     else await current?.done;
   }
 
-  return { start, stop, file, discard, status, mark, notes, spoken, recover, close };
+  return { start, stop, file, discard, status, mark, notes, spoken, recover, close,
+    /** True while a recording runs (talkback-route.mjs keeps its log reader alive then). */
+    recording: () => current?.state === "recording" };
 }

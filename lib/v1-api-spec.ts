@@ -5,12 +5,14 @@
  * See docs/api-discovery-plan.md. Plain objects: no schema package.
  */
 import { TALKBACK_ACTIONS } from "../phone/runner/contracts.mjs";
+import { IDLE_MAX, IDLE_MIN } from "./shared/idle.ts";
 
 export type FieldType = "string" | "integer" | "number" | "boolean" | "array" | "object";
 
 export type Field = {
   name: string;
-  type: FieldType;
+  /** Two types: the field takes either (webhook events: "*" or a list). */
+  type: FieldType | readonly [FieldType, FieldType];
   required?: boolean;
   /** One short line: what the field does, its limits, and its default. */
   note?: string;
@@ -83,8 +85,13 @@ export const V1_API_SPEC: readonly RouteSpec[] = [
     example: { title: "Screenshot is slow after boot", body: "First call takes 9 s.", kind: "bug" }, reply: { ok: true, url: "https://emuly.userjot.com/…" } },
   { method: "GET", path: "/v1/usage", auth: "key", summary: "Estimated core-hours and storage used this month, and the allowance.", docs: PHONES },
   { method: "GET", path: "/v1/settings", auth: "key", summary: "Account settings (no secrets): idle timeout, default machine, agent delete permission.", docs: DELETE },
-  { method: "PATCH", path: "/v1/settings", auth: "key", summary: "Change account settings. Dashboard session only for some fields.",
-    body: [{ name: "default_idle_min", type: "integer", note: "Minutes before an idle phone stops." }] },
+  { method: "PATCH", path: "/v1/settings", auth: "key", summary: "Change account settings. Dashboard session only: an agent key gets 403 (lib/data/settings-api.ts).",
+    body: [{ name: "default_idle_min", type: "integer", note: `Minutes before an idle phone stops, ${IDLE_MIN} to ${IDLE_MAX}.` },
+      { name: "default_machine", type: "string", note: "Codespace machine for new phones, or null for the default." },
+      { name: "allowance_core_hours", type: "number", note: "Monthly core-hours you plan to use, 0 or more." },
+      { name: "auto_stop_before_empty", type: "boolean", note: "Stop phones before the allowance runs out." },
+      { name: "auto_keep", type: "boolean", note: "Agent calls reset the idle timer." },
+      { name: "agent_delete_phones", type: "boolean", note: "Agents may delete phones without asking." }] },
   { method: "POST", path: "/v1/update/dismiss", auth: "key", summary: "Hide the current update notice.", docs: NOTICES },
 
   // Phones.
@@ -111,10 +118,12 @@ export const V1_API_SPEC: readonly RouteSpec[] = [
     example: { args: ["shell", "getprop", "ro.build.version.release"], timeout_s: 30 },
     reply: { exit_code: 0, stdout: "16\n", stderr: "" }, errors: ["invalid_input", "phone_not_ready", "timeout", "output_too_large"], docs: ADB },
   { method: "POST", path: "/v1/phones/{id}/adb/upload", auth: "key", summary: "Run install, install-multiple or push with files from this computer (@file0, @file1).",
-    consumes: "multipart/form-data",
+    // JSON, not multipart: the reply is a one-time ticket; the bytes then go straight to the phone.
     body: [{ name: "args", type: "array", required: true, note: "For example [\"push\",\"@file0\",\"/sdcard/Download/x.zip\"]." },
-      { name: "files", type: "array", required: true, note: "List of {name, size, sha256}." }],
-    errors: ["invalid_input", "upload_too_large"], docs: APPS },
+      { name: "files", type: "array", required: true, note: "List of {name, size, sha256}: size in bytes, sha256 as 64 lowercase hex characters." },
+      { name: "timeout_s", type: "integer", note: "Default 30." }],
+    reply: { url: "https://...", method: "PUT", headers: {}, expires_at: "2026-12-06T10:00:00.000Z" },
+    errors: ["invalid_input", "upload_too_large", "phone_not_ready"], docs: APPS },
   { method: "GET", path: "/v1/phones/{id}/screenshot", auth: "key", summary: "A PNG of the screen.", produces: "image/png",
     query: [{ name: "scale", type: "number", note: "0.1 to 1. Use 0.5 to save tokens." }], errors: ["phone_not_ready", "timeout"], docs: SHOTS },
   { method: "GET", path: "/v1/phones/{id}/ui", auth: "key", summary: "The UI tree as short nodes with text, bounds and tap points. Better than a screenshot for tapping.",
@@ -183,7 +192,8 @@ export const V1_API_SPEC: readonly RouteSpec[] = [
     body: [{ name: "source", type: "string", required: true, values: ["url", "upload"] }, UUID_KEY,
       { name: "url", type: "string", note: "source url: a direct HTTPS link to the APK." },
       { name: "filename", type: "string", note: "source upload." }, { name: "totalBytes", type: "integer", note: "source upload." },
-      { name: "sha256", type: "string", note: "source upload: 64 lowercase hex characters." }],
+      { name: "sha256", type: "string", note: "source upload: 64 lowercase hex characters." },
+      { name: "allowDowngrade", type: "boolean", note: "Install an older version over a newer one (adb install -d). Default false." }],
     query: [{ name: "direct", type: "string", values: ["1"], note: "source upload: also return a direct chunk ticket, for PUTs straight to the phone." }],
     example: { source: "url", key: "6f1c2d1e-8a7b-4c4d-9e2f-0a1b2c3d4e5f", url: "https://example.com/app.apk" }, docs: APPS },
   { method: "GET", path: "/v1/phones/{id}/app-installs/{operationId}", auth: "key", summary: "One install job. Poll until stage is done, failed or cancelled.",
@@ -203,11 +213,11 @@ export const V1_API_SPEC: readonly RouteSpec[] = [
   // Webhooks.
   { method: "GET", path: "/v1/webhooks", auth: "key", summary: "List webhooks and the event names.", docs: DELETE },
   { method: "POST", path: "/v1/webhooks", auth: "key", summary: "Add a webhook. The reply holds the signing secret once.",
-    body: [{ name: "url", type: "string", required: true, note: "HTTPS." }, { name: "events", type: "string", required: true, note: "\"*\" or a list of event names." }],
+    body: [{ name: "url", type: "string", required: true, note: "HTTPS." }, { name: "events", type: ["string", "array"], note: "\"*\" (the default) or a list of event names." }],
     example: { url: "https://example.com/emuly", events: "*" }, docs: DELETE },
   { method: "GET", path: "/v1/webhooks/{id}", auth: "key", summary: "One webhook (never its secret).", docs: DELETE },
   { method: "PATCH", path: "/v1/webhooks/{id}", auth: "key", summary: "Change a webhook. Dashboard session only.",
-    body: [{ name: "url", type: "string" }, { name: "events", type: "string" }, { name: "enabled", type: "boolean" }, { name: "roll_secret", type: "boolean" }] },
+    body: [{ name: "url", type: "string" }, { name: "events", type: ["string", "array"], note: "\"*\" or a list of event names." }, { name: "enabled", type: "boolean" }, { name: "roll_secret", type: "boolean" }] },
   { method: "DELETE", path: "/v1/webhooks/{id}", auth: "key", summary: "Delete a webhook. Dashboard session only." },
   { method: "POST", path: "/v1/webhooks/{id}/test", auth: "key", summary: "Send a test event. Dashboard session only." },
   { method: "GET", path: "/v1/webhooks/{id}/deliveries", auth: "key", summary: "Recent deliveries of a webhook.",

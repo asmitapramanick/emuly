@@ -108,7 +108,7 @@ export function createHintBox(now: () => number = Date.now): HintBox {
     if (response.status === 401) return response;
     let trigger = triggerOf(request, response, sent) ?? loopOf(caller, request, response);
     // `emuly install` sends a small APK through /adb itself. Telling it to use `emuly install` is noise.
-    if (trigger === "use_app_installs" && request.headers.get("x-emuly-client")?.startsWith("cli/")) trigger = undefined;
+    if (trigger === "use_app_installs" && isCli(request.headers.get("x-emuly-client"))) trigger = undefined;
     if (trigger) owe(caller, trigger);
     // A binary reply cannot carry a hints field: send the hint in headers now. It stays owed for the next JSON reply.
     if (!isJson(response)) return trigger ? withHeaders(response, { code: trigger, message: HINTS[trigger] }) : response;
@@ -161,6 +161,8 @@ const notedArgs = new WeakMap<Request, unknown[]>();
 export function noteAdbArgs(request: Request, args: unknown[]) { notedArgs.set(request, args); }
 
 const isAdb = (request: Request) => request.method === "POST" && /^\/v1\/phones\/[^/]+\/adb\/?$/.test(new URL(request.url).pathname);
+/** The emuly CLI sends "cli/<version>", or "cli" when it cannot read its own version (bin/emuly.mjs). */
+const isCli = (client: string | null) => client === "cli" || !!client?.startsWith("cli/");
 
 /** What a hint rule sees: the /adb args, the shell commands in them, and the reply. */
 type Call = { args: unknown[]; commands: string[]; response: Response };

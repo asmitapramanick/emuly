@@ -15,3 +15,8 @@ test("spoken lines become SRT cues: until the next line, about the time to say i
     { t_s: 61, text: "x".repeat(200) }], 62_000),
     "1\n00:00:00,500 --> 00:00:01,200\nSign in. Button\n\n2\n00:00:01,200 --> 00:00:03,100\nEmail, edit box\n\n3\n00:01:01,000 --> 00:01:02,000\n" + "x".repeat(200) + "\n");
 });
+
+test("SRT skips blank lines and lines spoken after the video end, and numbers the rest", () => {
+  assert.equal(spokenSrt([{ t_s: 1, text: "  \n " }, { t_s: 2, text: "OK" }, { t_s: 9, text: "late" }], 5_000),
+    "1\n00:00:02,000 --> 00:00:03,120\nOK\n");
+});

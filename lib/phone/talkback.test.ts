@@ -5,7 +5,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TALKBACK_ACTIONS, talkbackRatePercent } from "../../phone/runner/contracts.mjs";
-import { TOUCH_MAX, createConsole, frame, gesture, onScript, spokenText, toTouch } from "../../phone/runner/talkback.mjs";
+import { TOUCH_MAX, createConsole, frame, gesture, logTime, onScript, readState, spokenText, toTouch } from "../../phone/runner/talkback.mjs";
 
 const SCREEN = { width: 720, height: 1440 };
 /** The [x, y] of each line that places finger `slot`, in touch units. */
@@ -109,4 +109,39 @@ test("rate takes a number from 0.5 to 4 and gives Android's percent", () => {
   assert.equal(talkbackRatePercent(0.5), 50);
   assert.equal(talkbackRatePercent(4), 400);
   for (const bad of [0.49, 4.01, "2", null, undefined, Number.NaN, Infinity]) assert.equal(talkbackRatePercent(bad), undefined, String(bad));
+});
+
+test("a logcat -v epoch line gives its device time and its spoken text", () => {
+  const line = "1796529291.123  4321  4350 V talkback: TalkBackFeedbackProvider:  TYPE_VIEW_ACCESSIBILITY_FOCUSED:  ttsOutput= Google search    queueMode=9  ttsAddToHistory";
+  assert.equal(logTime(line), 1796529291123);
+  assert.equal(spokenText(line), "Google search");
+  assert.equal(logTime("V/talkback: no time"), undefined);
+});
+
+test("the state read gives on, engine, rate and pid, and a missing pid is undefined", () => {
+  assert.deepEqual(readState("com.google.android.marvin.talkback/x\ncom.k2fsa.sherpa.onnx.tts.engine\n150\n4321\n"),
+    { on: true, engine: "com.k2fsa.sherpa.onnx.tts.engine", rate: 1.5, pid: "4321" });
+  assert.deepEqual(readState("null\nnull\nnull\n\n"), { on: false, engine: null, rate: 1, pid: undefined });
+});
+
+test("a failed Piper install is tried once per runner; the next on goes straight to eSpeak", async () => {
+  const { createTalkback } = await import("../../phone/runner/talkback-route.mjs");
+  // Real files, so existsSync passes: package.json stands for Piper, tsconfig.json for eSpeak.
+  const PIPER = "package.json", ESPEAK = "tsconfig.json";
+  const installs: string[] = [];
+  const adb = async (args: string[]) => {
+    if (args[0] === "install") {
+      installs.push(args[2]);
+      if (args[2] === PIPER) throw new Error("INSTALL_FAILED");
+      return "Success";
+    }
+    if (args[1]?.includes("pm path")) return "no";
+    return "level=1\nengine=com.reecedunn.espeak\npid=";
+  };
+  const talkback = createTalkback({ adb, adbPath: "adb", espeakApk: ESPEAK, piperApk: PIPER, screenChanged: () => {} });
+  const first = await talkback.run({ action: "on" }) as { voice: { piper: string } };
+  assert.equal(first.voice.piper, "failed");
+  assert.deepEqual(installs, [PIPER, ESPEAK]);
+  await talkback.run({ action: "on" });
+  assert.deepEqual(installs, [PIPER, ESPEAK, ESPEAK], "Piper is not installed again; eSpeak is (the fake never reports it installed)");
 });

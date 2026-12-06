@@ -46,8 +46,8 @@ export function unknownIndexRoute(asked: string) {
 }
 
 function schemaOf(field: Field) {
-  const schema: Record<string, unknown> = { type: field.type };
-  if (field.type === "array") schema.items = {};
+  const one = (type: string) => (type === "array" ? { type, items: {} } : { type });
+  const schema: Record<string, unknown> = typeof field.type === "string" ? one(field.type) : { oneOf: field.type.map(one) };
   if (field.values) schema.enum = field.values;
   if (field.note) schema.description = field.note;
   return schema;

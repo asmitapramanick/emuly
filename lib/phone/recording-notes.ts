@@ -34,13 +34,15 @@ const srtTime = (seconds: number) => vttTime(seconds).replace(".", ",");
  */
 export function spokenSrt(lines: RecordingNote[], durationMs?: number) {
   const end = durationMs === undefined ? Infinity : durationMs / 1000;
-  const cues = lines.map((line, index) => {
+  // A blank line inside a cue ends it early, so join lines. A cue with no text, or one that starts
+  // at or after the video end, breaks some players (ffmpeg drops it and renumbers).
+  const kept = lines.map(line => ({ t_s: line.t_s, text: line.text.replace(/\s*\r?\n\s*/g, " ").trim() }))
+    .filter(line => line.text && line.t_s < end);
+  const cues = kept.map((line, index) => {
     const said = Math.min(6, 1 + line.text.length * 0.06);
-    const next = lines[index + 1]?.t_s ?? Infinity;
-    const stop = Math.max(Math.min(line.t_s + said, next, end), line.t_s + 0.1);
-    // A blank line would end the cue early.
-    const text = line.text.replace(/\s*\r?\n\s*/g, " ").trim();
-    return `${index + 1}\n${srtTime(line.t_s)} --> ${srtTime(stop)}\n${text}`;
+    const next = kept[index + 1]?.t_s ?? Infinity;
+    const stop = Math.max(Math.min(line.t_s + said, next, end), Math.min(line.t_s + 0.1, end));
+    return `${index + 1}\n${srtTime(line.t_s)} --> ${srtTime(stop)}\n${line.text}`;
   });
   return cues.length ? cues.join("\n\n") + "\n" : "";
 }

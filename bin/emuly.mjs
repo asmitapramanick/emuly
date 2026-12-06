@@ -981,6 +981,8 @@ async function dev(args) {
 const APP_CHUNK = APK_CHUNK_BYTES;
 
 /** The largest body GitHub's port proxy passes in one request. */
+// A copy of DIRECT_PUT_MAX_BYTES (lib/phone/phone-agent-api.ts): this CLI is one downloaded file and
+// cannot import it. lib/v1-api-spec.test.ts checks that the two stay equal.
 const DIRECT_PUT_MAX = 16 * 1024 * 1024;
 
 /** One APK through the Apps endpoint: 4 MiB chunks through Emuly, then poll until the install ends. */

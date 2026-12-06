@@ -136,7 +136,8 @@ fi
 ph_end succeeded none "$disposition"
 
 # eSpeak NG (GPL-3.0-or-later, docs/third-party-notices.md): the speech engine for TalkBack
-# (docs/talkback-plan.md). Google TTS in the image fails on Android 16. boot.sh installs it.
+# (docs/talkback-plan.md). Google TTS in the image fails on Android 16. The first TalkBack on installs it only when Piper
+# is not ready (runner/talkback-route.mjs); boot.sh does not.
 # A download or checksum failure skips TalkBack speech only; the phone still works.
 ESPEAK_SHA=0a7822fec54d7f7ae759ffedc9afeaa77f809587b171fb2101998787821ec790
 ESPEAK_FILE="$(dirname "$0")/../runner/espeak-ng.apk"

@@ -453,7 +453,9 @@ const ui = createUiReader({ adb, adbDumping: () => adbDumps > 0 });
 // POST /talkback (talkback.mjs): TalkBack gestures through the emulator console.
 const talkback = createTalkback({ adb, adbPath: ADB, espeakApk: join(ROOT, "runner", "espeak-ng.apk"), piperApk: join(ROOT, "runner", "piper-tts.apk"), screenChanged: () => screenChanged(),
   // recorder is made later in this file; a line comes only after a TalkBack step, so it exists then.
-  onSpoken: line => recorder.spoken(line) });
+  onSpoken: line => recorder.spoken(line),
+  // A recording keeps the log reader alive, so its subtitles get the lines that adb taps make too.
+  keepReading: () => recorder.recording() });
 
 const routes = {
   "GET /health": async () => ({ ok: true, version: RUNNER_VERSION, key: await runnerKey.fingerprint(), scripts: SCRIPTS_VERSION, capabilities: ["appsInventory", "apkUpload", "urlInstall", "appLaunch", "clipboard", "adbPassthrough", "adbFiles", "unicodeText", "links", "netCheck", "sharedStream", "directStream", "directUpload", "directChunk", "pushEvents", "frameGrid", "screenshotScale", "fileFetch", "uiTree", "egress", "appReset", "systemWrite", "talkback"], avd: "t", api_level: 36, booted: await booted(),
@@ -653,6 +655,7 @@ const server = createServer(async (req, res) => {
         return res.end(result.png);
       }
       // TalkBack on: taps through adb do not move its focus, so the server hints the talkback route.
+      // Only the /adb reply gets talkback_on (this block). adbKeyed returns an object here, never an array.
       return send(200, talkback.isOn() && result && typeof result === "object" ? { ...result, talkback_on: true } : result);
     }
     // Frame grid: one JPEG of frames at ?fps=, with each frame's time (grid.mjs).
@@ -717,6 +720,9 @@ void recorder.recover();
 // The 5 s limit keeps a stuck disk from holding the process; recover() handles the rest later.
 for (const [signal, code] of [["SIGTERM", 143], ["SIGINT", 130]]) process.once(signal, () => {
   setTimeout(() => process.exit(code), 5000).unref();
+  // The TalkBack log reader is a child adb process: without this it outlives the runner (seen after
+  // a runner update: an old "logcat -v tag" reader with parent pid 1).
+  talkback.reset();
   recorder.close().catch(() => {}).finally(() => process.exit(code));
 });
 // The public direct port (direct-server.mjs). The key file is written by the server's private setup.

@@ -121,3 +121,40 @@ test("the OpenAPI file has a sound 3.1 structure", async () => {
   const response = openApiResponse(new Request(`${BASE}/v1/openapi.json`), BASE);
   assert.equal((await response.json()).openapi, "3.1.0");
 });
+
+test("each route file has a spec entry for each method it exports", () => {
+  const specPaths = V1_API_SPEC.map(route => ({ method: route.method,
+    path: route.path.split("/").map(part => part.startsWith("{") ? "{}" : part).join("/") }));
+  for (const file of FILES) {
+    // A catch-all needs at least one entry under it; a plain file needs one entry per method.
+    const base = file.path.split("/[...")[0];
+    for (const method of file.methods) {
+      const found = file.path.includes("[...")
+        ? specPaths.some(s => s.method === method && s.path.startsWith(base + "/"))
+        : specPaths.some(s => s.method === method && s.path === file.path);
+      assert.ok(found, `${method} ${file.path} has no spec entry`);
+    }
+  }
+});
+
+test("body field types match the handlers for adb/upload, webhooks, settings and app-installs", () => {
+  const upload = findRoute("POST /v1/phones/{id}/adb/upload")!;
+  assert.equal(upload.consumes, undefined, "adb/upload reads JSON (adbUpload in lib/phone/phone-agent-api.ts)");
+  assert.deepEqual(upload.body!.map(f => f.name).sort(), ["args", "files", "timeout_s"]);
+  for (const key of ["POST /v1/webhooks", "PATCH /v1/webhooks/{id}"]) {
+    assert.deepEqual(findRoute(key)!.body!.find(f => f.name === "events")!.type, ["string", "array"], key);
+  }
+  const settings = readFileSync("lib/data/settings.ts", "utf8").match(/const keys = \[([^\]]+)\]/)![1].match(/"(\w+)"/g)!.map(k => k.slice(1, -1));
+  assert.deepEqual(findRoute("PATCH /v1/settings")!.body!.map(f => f.name).sort(), settings.sort());
+  assert.ok(findRoute("POST /v1/phones/{id}/app-installs")!.body!.some(f => f.name === "allowDowngrade"));
+});
+
+test("the CLI's copies of server values stay equal", async () => {
+  const cli = readFileSync("bin/emuly.mjs", "utf8");
+  const { DIRECT_PUT_MAX_BYTES } = await import("./phone/phone-agent-api.ts");
+  const product = cli.match(/const DIRECT_PUT_MAX = ([\d\s*]+);/)![1].split("*").reduce((n, part) => n * Number(part.trim()), 1);
+  assert.equal(product, DIRECT_PUT_MAX_BYTES);
+  const { TALKBACK_ACTIONS } = await import("../phone/runner/contracts.mjs");
+  const usage = cli.match(/Usage: emuly talkback <phone> ([\w|]+)/)![1].split("|");
+  assert.deepEqual(usage, [...TALKBACK_ACTIONS]);
+});
