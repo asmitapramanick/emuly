@@ -23,6 +23,20 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    date: "2026-12-06", version: "2.0",
+    title: "TalkBack, natural voice and API discovery",
+    tags: ["Agents", "CLI", "Accessibility"],
+    summary: "Agents can now drive TalkBack and hear what it says, with a natural voice. Agents can also find every API route by themselves.",
+    highlights: [
+      ["TalkBack for agents", "with emuly talkback <phone> on|off|next|activate move focus, tap and scroll, and get back the text TalkBack spoke"],
+      ["Natural voice", "with Piper is now the default TalkBack voice, installed on first use, so phones without TalkBack pay nothing"],
+      ["Speech rate", "with emuly talkback <phone> rate 1.5 sets how fast TalkBack speaks, from 0.5 to 4"],
+      ["Spoken subtitles", "keep each TalkBack line with its time in a recording, as JSON or an SRT file"],
+      ["Voice in sync", "keeps recorded speech within 30 ms of the screen"],
+      ["API discovery", "with GET /v1, /v1/openapi.json and emuly api lists every route, and wrong calls point to the index"],
+    ],
+  },
+  {
     date: "2026-12-05", version: "1.9",
     title: "Faster APK installs, writable system and CA certificates",
     tags: ["Speed", "CLI", "Agents"],
@@ -38,9 +52,9 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-11-29", version: "1.8",
     video: `${MEDIA}/2026-11-29.mp4`, poster: `${MEDIA}/2026-11-29.jpg`,
-    title: "Live pushes from the phone",
+    title: "Live install progress, live Links panel and one events stream",
     tags: ["Speed", "Dashboard", "Agents"],
-    summary: "The phone now tells Emuly about changes the moment they happen. The dashboard no longer has to ask.",
+    summary: "The phone now pushes install progress and link changes to the dashboard at once. Agent actions move into the main events stream.",
     highlights: [
       ["Install push", "shows app install progress on the dashboard at once"],
       ["Links push", "keeps the Links panel current without a runner call"],
@@ -56,7 +70,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-11-28", version: "1.7",
     video: `${MEDIA}/2026-11-28.mp4`, poster: `${MEDIA}/2026-11-28.jpg`,
-    title: "Agent errors that say what to do next",
+    title: "Actionable API errors with fixes, retry limits and docs links",
     tags: ["Agents", "API"],
     summary: "Every /v1 error now tells the agent how to fix it, when to retry, or when to ask the user.",
     highlights: [
@@ -69,9 +83,9 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-11-26", version: "1.6",
     video: `${MEDIA}/2026-11-26.mp4`, poster: `${MEDIA}/2026-11-26.jpg`,
-    title: "Security and speed hardening",
+    title: "Streamed downloads, safe CLI self-update and security fixes",
     tags: ["Security", "Speed", "CLI"],
-    summary: "A large review pass across the CLI, the runner and the agent API.",
+    summary: "adb pull and bugreport now stream files of any size. The CLI updates itself only over HTTPS. Five security and race bugs are fixed.",
     highlights: [
       ["Streamed downloads", "let adb pull and bugreport return files of any size",
         "Try a streamed download from my running Emuly phone. Ask me for a file larger than 5 MB on the phone. Use the Emuly adb pull route to download it, then tell me where you saved it and how large it is."],
@@ -94,7 +108,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-11-24", version: "1.5",
     video: `${MEDIA}/2026-11-24.mp4`, poster: `${MEDIA}/2026-11-24.jpg`,
-    title: "Smarter APK installs and helpful 404s",
+    title: "Size-aware APK installs and 404s that list the right route",
     tags: ["CLI", "API"],
     summary: "emuly install picks the best upload route by file size. Unknown API paths point to the right one.",
     highlights: [
@@ -107,7 +121,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-11-22", version: "1.4",
     video: `${MEDIA}/2026-11-22.mp4`, poster: `${MEDIA}/2026-11-22.jpg`,
-    title: "Phones near you",
+    title: "Nearest region for new phones and a cloud emulator comparison",
     tags: ["Speed", "Website"],
     summary: "Each new phone starts in the region closest to you. A new page compares free cloud Android emulators.",
     highlights: [
@@ -118,9 +132,9 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-11-21", version: "1.3",
     video: `${MEDIA}/2026-11-21.mp4`, poster: `${MEDIA}/2026-11-21.jpg`,
-    title: "macOS support for agents",
+    title: "macOS agent setup, full-size recordings and a first-phone tour",
     tags: ["Agents", "Recording"],
-    summary: "Agents on macOS can now set up and drive Emuly phones.",
+    summary: "Agents on macOS can now set up and drive Emuly phones. Recordings keep the full screen size.",
     highlights: [
       ["macOS setup", "in the agent prompt and the playbook"],
       ["Native-quality recordings", "at full screen size"],
@@ -131,9 +145,9 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-11-20", version: "1.2",
     video: `${MEDIA}/2026-11-20.mp4`, poster: `${MEDIA}/2026-11-20.jpg`,
-    title: "Activity log, file fetch and frame grids",
+    title: "Activity log, file fetch, frame grids and idle warnings",
     tags: ["Agents", "Recording", "Dashboard"],
-    summary: "See what each agent did, and give agents better ways to inspect a run.",
+    summary: "The dashboard shows a note for each agent call. Agents can fetch files onto the phone and read a recording as one image.",
     highlights: [
       ["Activity log", "shows a short note from the agent for each call"],
       ["File fetch", "downloads a public HTTPS file straight onto the phone",
@@ -151,7 +165,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-11-19", version: "1.1",
     video: `${MEDIA}/2026-11-19.mp4`, poster: `${MEDIA}/2026-11-19.jpg`,
-    title: "Video straight from the phone",
+    title: "Direct phone-to-browser video with blocked-network detection",
     tags: ["Speed", "Video"],
     summary: "Video can go straight from the phone to your browser. Emuly detects networks that block it.",
     highlights: [
@@ -164,9 +178,9 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-11-18", version: "1.0",
     video: `${MEDIA}/2026-11-18.mp4`, poster: `${MEDIA}/2026-11-18.jpg`,
-    title: "Phone recording with sound",
+    title: "MP4 recording, phone sound and Unicode typing",
     tags: ["Recording", "Audio", "Video"],
-    summary: "Record the phone screen as MP4 and hear the phone in your browser.",
+    summary: "Record the phone screen as MP4 and hear the phone in your browser. Agents can type any Unicode text.",
     highlights: [
       ["MP4 recording", "from the shared H.264 stream, for agents and the browser",
         "Make a short Emuly screen recording with phone audio. Ask which running phone and app to use. Start the recording when I am ready to play the app audio. Record for about 10 seconds and give me the MP4."],
@@ -180,7 +194,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-11-17", version: "0.9",
     video: `${MEDIA}/2026-11-17.mp4`, poster: `${MEDIA}/2026-11-17.jpg`,
-    title: "Links and self-updates",
+    title: "emuly link, skill and CLI self-updates and instant stop",
     tags: ["CLI", "Agents"],
     summary: "Open servers from your laptop on the phone. The skill and the CLI keep themselves up to date.",
     highlights: [
@@ -193,7 +207,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-11-15", version: "0.8",
     video: `${MEDIA}/2026-11-15.mp4`, poster: `${MEDIA}/2026-11-15.jpg`,
-    title: "Self-host, phone types and agent tools",
+    title: "Docker self-host, emuly CLI, phone types and WebMCP",
     tags: ["Self-host", "CLI", "Phones", "Agents"],
     summary: "Run Emuly yourself with Docker and the new emuly CLI. Pick a phone type, and let browser agents and T3 Code use your phones.",
     highlights: [
@@ -214,7 +228,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-11-14", version: "0.7",
     video: `${MEDIA}/2026-11-14.mp4`, poster: `${MEDIA}/2026-11-14.jpg`,
-    title: "Faster boots and native windows",
+    title: "Prebuilt Android, native phone windows and smarter idle stop",
     tags: ["Phones", "Website"],
     summary: "Android installs in the codespace prebuild, so phones boot faster. One command opens a phone in its own window, straight from your codespace.",
     highlights: [
@@ -237,9 +251,9 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-11-13", version: "0.6",
     video: `${MEDIA}/2026-11-13.mp4`, poster: `${MEDIA}/2026-11-13.jpg`,
-    title: "Encryption and sharing",
+    title: "Row-bound encryption, sign-in rate limits and share images",
     tags: ["Security", "Website"],
-    summary: "Stronger protection for stored secrets, and share images for social posts.",
+    summary: "Stored secrets are bound to their row and keys can rotate. Agent sign-in is rate-limited. Pages get share images.",
     highlights: [
       ["Row-bound encryption", "with support for key rotation"],
       ["Rate limits", "on agent sign-in by the real client IP"],
@@ -249,7 +263,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-11-11", version: "0.5",
     video: `${MEDIA}/2026-11-11.mp4`, poster: `${MEDIA}/2026-11-11.jpg`,
-    title: "Agents on remote machines",
+    title: "Remote Linux agents over SSH or Tailscale, and Codex support",
     tags: ["Agents"],
     summary: "Connect agents that run on remote Linux machines and in Codex.",
     highlights: [
@@ -260,7 +274,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-11-10", version: "0.4",
     video: `${MEDIA}/2026-11-10.mp4`, poster: `${MEDIA}/2026-11-10.jpg`,
-    title: "See what the agent does",
+    title: "Live agent cursor, agent-device and screen as text",
     tags: ["Agents", "Video"],
     summary: "Agent taps and swipes show live over the phone screen.",
     highlights: [
@@ -278,7 +292,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-11-09", version: "0.3",
     video: `${MEDIA}/2026-11-09.mp4`, poster: `${MEDIA}/2026-11-09.jpg`,
-    title: "The agent API",
+    title: "Agent API with scoped keys, allowlisted adb and delete requests",
     tags: ["Agents", "API", "Security"],
     summary: "AI agents can now list, start, stop and drive phones.",
     highlights: [
@@ -295,7 +309,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-11-08", version: "0.2",
     video: `${MEDIA}/2026-11-08.mp4`, poster: `${MEDIA}/2026-11-08.jpg`,
-    title: "APK installs and stream quality",
+    title: "APK install from the phone page and stream quality setting",
     tags: ["Phones", "Video"],
     summary: "Install apps on your phone and choose the stream quality.",
     highlights: [
@@ -310,7 +324,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     date: "2026-11-07", version: "0.1",
     video: `${MEDIA}/2026-11-07.mp4`, poster: `${MEDIA}/2026-11-07.jpg`,
-    title: "Emuly launches",
+    title: "Launch: Android phones in your own GitHub Codespaces",
     tags: ["Launch", "Phones"],
     summary: "Android phones that run in your own GitHub Codespaces and open in the browser.",
     highlights: [

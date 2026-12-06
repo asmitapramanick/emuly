@@ -4,11 +4,12 @@ import { ThemeToggle } from "@/components/shell/theme-toggle";
 import { Brand } from "@/components/shell/topbar";
 import { CopyButton } from "@/components/ui/copy-button";
 import { SELF_HOST_SETUP_PROMPT } from "../../../lib/selfhost-setup-prompt";
+import { SELF_HOST_ANSWER, SELF_HOST_DESCRIPTION, SELF_HOST_FAQS, SELF_HOST_STEPS, SELF_HOST_TITLE } from "../../../lib/site-content";
 import s from "./self-host.module.css";
 
 export const metadata: Metadata = {
-  title: "Self-host Emuly",
-  description: "Run Emuly on your own machine. Your coding agent does the setup.",
+  title: SELF_HOST_TITLE,
+  description: SELF_HOST_DESCRIPTION,
   alternates: { canonical: "/self-host", types: { "text/markdown": "/self-host.md" } },
 };
 
@@ -21,12 +22,22 @@ const ICONS = {
   phone: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><rect x="6" y="2.5" width="12" height="19" rx="2.5" /><path d="M9.5 12l2 2 3.5-3.5" /></svg>,
 };
 
-const STEPS = [
-  { who: "You", title: "Paste the prompt", icon: ICONS.prompt },
-  { who: "Agent", title: "Runs Docker", icon: ICONS.docker },
-  { who: "You", title: "Sign in to GitHub", icon: ICONS.github },
-  { who: "Agent", title: "Phones ready", icon: ICONS.phone },
+const STEP_ICONS = [ICONS.prompt, ICONS.docker, ICONS.github, ICONS.phone];
+const STEPS = SELF_HOST_STEPS.map(([who, title], i) => ({ who, title, icon: STEP_ICONS[i] }));
+
+const BASE = "https://emuly.xyz";
+const plain = (t: string) => t.replace(/`/g, "");
+const JSON_LD = [
+  { "@context": "https://schema.org", "@type": "HowTo", name: "Self-host Emuly", description: SELF_HOST_DESCRIPTION, url: `${BASE}/self-host`,
+    step: SELF_HOST_STEPS.map(([who, what], i) => ({ "@type": "HowToStep", position: i + 1, name: `${who}: ${what}` })) },
+  { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: SELF_HOST_FAQS.map(([q, a]) => ({
+    "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: plain(a) } })) },
+  { "@context": "https://schema.org", "@type": "BreadcrumbList", itemListElement: [
+    { "@type": "ListItem", position: 1, name: "Emuly", item: BASE },
+    { "@type": "ListItem", position: 2, name: "Self-host", item: `${BASE}/self-host` } ] },
 ];
+/** Inline `code` in an answer. */
+const withCode = (t: string) => t.split(/`([^`]+)`/).map((part, i) => i % 2 ? <code key={i}>{part}</code> : part);
 
 export default function SelfHostPage() {
   return <div className={s.root}>
@@ -44,7 +55,15 @@ export default function SelfHostPage() {
         </li>)}
       </ol>
 
+      <p className={s.answer}>{SELF_HOST_ANSWER}</p>
+
+      <section className={s.faq} aria-labelledby="self-host-faq">
+        <h2 id="self-host-faq">Questions</h2>
+        {SELF_HOST_FAQS.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{withCode(a)}</p></details>)}
+      </section>
+
       <p className={s.more}><a href="https://github.com/codewarnab/emuly/blob/main/docs/SELF-HOST.md" target="_blank" rel="noopener noreferrer">Manual guide</a></p>
     </main>
+    <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD).replace(/</g, "\\u003c") }} />
   </div>;
 }

@@ -2,12 +2,13 @@ import type { Article } from "./article";
 
 export const CODESPACES: Article = {
   path: "/android-emulator-in-github-codespaces",
-  title: "Run Android Studio's emulator in GitHub Codespaces",
+  title: "Run the Android emulator in GitHub Codespaces",
   description: "How to run the Android emulator in a GitHub Codespace: the machine size, KVM, the SDK packages, the headless flags and how to see the screen. Or let Emuly do every step for you.",
   answer: "Yes, the Android emulator runs in GitHub Codespaces. Use a 4-core machine, check that `/dev/kvm` exists, install the SDK command-line tools and an x86_64 system image, and start the emulator headless. Then stream the screen with scrcpy. [Emuly](/) does all of this for you in one prompt, for free.",
-  checked: "November 2026",
+  published: "2026-11-29",
+  updated: "2026-12-06",
   readMin: 7,
-  keywords: ["Android emulator GitHub Codespaces", "Android Studio emulator Codespaces", "Codespaces KVM", "headless Android emulator", "Android emulator in the cloud free", "Android emulator devcontainer"],
+  keywords: ["Android emulator GitHub Codespaces", "Android emulator Codespaces scrcpy", "Codespaces KVM", "headless Android emulator", "Android emulator in the cloud free", "Android emulator devcontainer"],
   sections: [
     { id: "short", title: "The short version", blocks: [
       { list: [
@@ -15,12 +16,20 @@ export const CODESPACES: Article = {
         ["Acceleration", "KVM. Check that `/dev/kvm` exists in the codespace."],
         ["Image", "`system-images;android-36;google_apis;x86_64` (Android 16)"],
         ["Mode", "Headless: no window. You see the screen through scrcpy or a video stream."],
-        ["Cold boot", "About 30 to 60 seconds after the first setup"],
+        ["Cold boot", "About 1 minute after the first setup"],
         ["Cost", "Free within the Codespaces hours of your GitHub plan"],
       ] },
     ] },
     { id: "machine", title: "1. Pick the machine and check KVM", blocks: [
       { p: "Create the codespace on the 4-core machine. On 2 cores, Android boots, but apps respond too slowly to test. The 4-core machine also has 16 GB of RAM, so Android can get 8 GB." },
+      { p: "We measured both machines with the same Android 16 emulator and KVM:" },
+      { table: { head: ["", "4-core, 16 GB", "2-core, 8 GB"], rows: [
+        ["Cold boot", "63 s", "79 s, or 157 s on a new codespace"],
+        ["One screenshot", "0.42 s", "1.5 to 2.5 s"],
+        ["Disk write", "530 MB/s", "230 MB/s"],
+        ["CPUs that Android gets", "2", "1"],
+      ] } },
+      { p: "The 2-core machine costs half the hours, but the screen updates about 4 times slower. The emulator uses about 2 cores by itself, so 2 cores leave nothing for adb and the video stream." },
       { p: "Then check for KVM. Without it, the emulator cannot use hardware acceleration." },
       { title: "Check KVM", code: "ls -l /dev/kvm\n# If your user cannot open it, give your group access:\nsudo chgrp \"$(id -gn)\" /dev/kvm && sudo chmod 660 /dev/kvm" },
     ] },
@@ -41,16 +50,18 @@ export const CODESPACES: Article = {
     { id: "screen", title: "4. See and use the screen", blocks: [
       { p: "The emulator runs headless, so you need a way to see it. You have two choices:" },
       { list: [
-        ["scrcpy from your computer", "Forward the adb port from the codespace to your computer, then run `scrcpy`. You need adb and scrcpy installed locally."],
+        ["scrcpy from your computer", "Forward the emulator's adb port to your computer, then run `scrcpy`. You need the GitHub CLI, adb and scrcpy on your computer. The commands are below."],
         ["A browser stream", "Stream the screen as video to a web page. This needs no install on your computer, but you must build or host the streaming server."],
       ] },
+      { title: "scrcpy from your computer", code: "# Find the codespace name\ngh codespace list\n\n# Forward the emulator's adb port (5555) to port 15555 on your computer.\n# Keep this terminal open.\ngh codespace ports forward 15555:5555 -c <codespace-name>\n\n# In a second terminal\nadb connect localhost:15555\nscrcpy -s localhost:15555" },
+      { note: "Use a local port outside 5555 to 5585. A local emulator scans those ports, and adb can then show the same phone twice." },
     ] },
     { id: "problems", title: "Common problems", blocks: [
       { list: [
         ["/dev/kvm is missing", "The machine type has no KVM. Pick the 4-core machine, or create a new codespace."],
         ["The emulator exits with library errors", "A system library is missing. Install the packages from step 2."],
         ["Boot takes many minutes", "Check KVM, and check that the machine has 4 cores."],
-        ["The codespace stops", "GitHub stops an idle codespace after its idle timeout. Raise it to up to 4 hours in your GitHub settings."],
+        ["The codespace stops", "GitHub stops an idle codespace after its idle timeout. Raise it to up to 4 hours in your GitHub settings. Emuly phones are different: Emuly keeps the codespace awake and stops it after your own idle time, from 1 minute to 24 hours."],
         ["The SDK is gone after a stop", "It was in `/tmp`. Install it in your home folder or the workspace."],
       ] },
     ] },

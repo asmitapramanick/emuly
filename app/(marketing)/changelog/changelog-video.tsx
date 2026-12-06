@@ -1,7 +1,6 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import Image from "next/image";
 import { useCallback, useRef, useState } from "react";
 import s from "./changelog.module.css";
 
@@ -55,26 +54,18 @@ export function ChangelogVideo({ src, poster, title }: { src: string; poster?: s
   }
 
   return <div className={s.media}>
-    <div className={s.preview}>
-      {poster && <Image className={s.poster} src={poster} alt="" fill unoptimized />}
-      <button
-        className={s.play}
-        type="button"
-        aria-label={`Play ${title}`}
-        aria-haspopup="dialog"
-        aria-disabled={phase === "loading"}
-        onClick={() => { if (phase === "idle") setPhase("loading"); }}
-        ref={trigger}
-      >
-        <span className={s.playIcon} aria-hidden="true" />
-      </button>
-      <div className={s.videoLoading} role="status">
-        {phase === "loading" && <>
-          <span className={s.playIcon} aria-hidden="true" />
-          <span className={s.loadingText}>Loading video</span>
-        </>}
-      </div>
-    </div>
+    <button
+      className={s.watch}
+      type="button"
+      aria-label={`Watch video: ${title}`}
+      aria-haspopup="dialog"
+      aria-busy={phase === "loading" || undefined}
+      onClick={() => { if (phase === "idle") setPhase("loading"); }}
+      ref={trigger}
+    >
+      <svg viewBox="0 0 24 24" width="10" height="10" aria-hidden="true" fill="currentColor"><path d="M7 4.5v15l13-7.5z" /></svg>
+      <span aria-live="polite">{phase === "loading" ? "Loading…" : "Watch the demo"}</span>
+    </button>
     <dialog
       className={s.theater}
       aria-label={title}

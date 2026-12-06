@@ -70,6 +70,17 @@
 .bullets li { margin: 0 0 8px; padding-left: 4px; }
 .bullets li::marker { color: var(--dim); }
 .article .note { font-size: 14px; color: var(--dim); line-height: 1.6; }
+.article .byline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 0; font-size: 14px; color: var(--dim); }
+.byline img { border-radius: 50%; }
+.article .byline a { color: var(--text); font-weight: 500; text-decoration: none; }
+.article .tested { margin: 10px 0 0; font: 13px var(--mono); color: var(--dim); letter-spacing: -.02em; }
+.article .midCta { margin: 24px 0 0; padding: 14px 18px; border: 1px solid var(--line2); border-radius: 10px; font-size: 15px; }
+.author { display: flex; gap: 16px; margin-top: 48px; padding: 20px; border: 1px solid var(--line2); border-radius: 12px; }
+.author img { border-radius: 50%; flex: none; }
+.article .author p { margin: 0 0 4px; font-size: 15px; line-height: 1.6; color: var(--dim); }
+.article .author p:first-child a { color: var(--text); font-weight: 600; text-decoration: none; }
+.article .author .dates { font: 13px var(--mono); letter-spacing: -.02em; margin: 8px 0 0; }
+.article .end p { margin: 0 0 12px; }
 .article .end { margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--line2); color: var(--dim); }
 
 @media (max-width: 600px) {

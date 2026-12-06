@@ -14,6 +14,7 @@ export type Faq = { q: string; a: string; date: string; article?: string; link?:
 export const FAQS: Faq[] = [
   { q: "How do I run an Android emulator in the cloud for free?", date: "2026-11-28", article: "/run-android-emulator-in-the-cloud-free", a: "Copy the Emuly prompt and paste it into your coding agent, such as Claude Code, Codex or Cursor. The agent asks you to sign in to GitHub once. Then it starts an Android emulator in your own GitHub Codespace, on the free hours your GitHub plan includes." },
   { q: "How does it compare to BrowserStack, Appetize or Genymotion?", article: "/compare", date: "2026-10-14", a: "Those services give a one-time trial or a few free minutes a month. Emuly gives about 30 hours a month on GitHub Free, because it uses your own Codespaces hours. They do more in other areas, such as real phones or iOS.", link: { href: "/compare", text: "See the full comparison" } },
+  { q: "Is Emuly the same as Emulo?", date: "2026-12-06", a: "No. Emuly (not Emulo) runs Android emulators in your own GitHub Codespaces. Emulo is a different tool for session logs." },
   { q: "Can I host it myself?", date: "2026-10-02", article: "/self-host", a: "Yes. One Docker container runs the whole app on your machine, with your own GitHub account. Your agent does the setup from one prompt. You only sign in to GitHub.", link: { href: "/self-host", text: "See how self-hosting works" } },
   { q: "Is there a free cloud Android emulator for AI agents?", date: "2026-11-29", article: "/free-cloud-android-emulator-for-ai-agents", a: "Yes. Emuly is a free cloud Android emulator that Claude Code, Codex, Cursor and other agents control through an HTTP API, with no install." },
   { q: "How do I run Android Studio's emulator in GitHub Codespaces?", date: "2026-11-29", article: "/android-emulator-in-github-codespaces", a: "Use a 4-core codespace with /dev/kvm, install the SDK command-line tools and an x86_64 image, and boot the emulator headless. Emuly does every step for you." },
@@ -105,31 +106,66 @@ ${faqMarkdown(b)}
 `;
 }
 
+export const SELF_HOST_TITLE = "Self-host Emuly: Android emulators with Docker and your own GitHub Codespaces";
+export const SELF_HOST_DESCRIPTION = "Run Emuly on your own machine in one Docker container. Paste one prompt into your coding agent. It does the setup; you only sign in to GitHub.";
+/** The direct answer under the steps. AI engines quote this line. */
+export const SELF_HOST_ANSWER = "Free and open source. You need Docker (or Node 26) and a GitHub account. Phones run in your own GitHub Codespaces. The server listens on localhost only.";
+export const SELF_HOST_STEPS: [string, string][] = [
+  ["You", "Paste the prompt"],
+  ["Agent", "Runs Docker"],
+  ["You", "Sign in to GitHub"],
+  ["Agent", "Phones ready"],
+];
+export const SELF_HOST_FAQS: [string, string][] = [
+  ["Is self-hosted Emuly free?", "Yes. Emuly is open source under the MIT license. Phones use the Codespaces hours in your GitHub plan: about 30 hours a month on GitHub Free."],
+  ["What do I need?", "Docker or Podman with Compose. Without Docker, you need Node 26, pnpm and the gh CLI 2.103 or newer. You also need a GitHub account."],
+  ["Where do the phones run?", "In your own GitHub Codespaces, the same as on the hosted site. Your machine runs only the Emuly server (one container, port 4321)."],
+  ["Can other people reach my server?", "No. The port opens on 127.0.0.1 only, because the self-host API has no login. To use it from another device, put Tailscale Serve in front of it."],
+  ["Can I use it with Tailscale?", "Yes. Keep Emuly on localhost and run `tailscale serve 4321` to get an HTTPS address on your tailnet. Then set `EMULY_BASE_URL` to that address, or Emuly rejects it as a different origin. Your setup prompt tells the agent how."],
+  ["How do I check that it works?", "Run `docker compose run --rm emuly node bin/emuly.mjs doctor` (or `pnpm emuly doctor`). It checks gh, the token, the codespace scope and the data folder."],
+  ["Does Emuly store my GitHub token?", "No. The gh CLI in the container keeps it. Emuly asks gh for it on each request and asks GitHub for the codespace scope only."],
+];
+
 export function selfHostMarkdown(base: string, setupPrompt: string) {
-  return `# Self-host Emuly
+  return `# ${SELF_HOST_TITLE}
 
-Run Emuly on your own machine. Your coding agent does the setup. You sign in.
+${SELF_HOST_ANSWER}
 
-1. You: paste the prompt below into your coding agent.
-2. Agent: runs the Docker container.
-3. You: sign in to GitHub.
-4. Agent: phones are ready.
+${SELF_HOST_STEPS.map(([who, what], i) => `${i + 1}. ${who}: ${what}.`).join("\n")}
 
 ## Setup prompt
+
+Paste this into your coding agent:
 
 \`\`\`text
 ${setupPrompt}
 \`\`\`
 
-Manual guide: ${REPO_URL}/blob/main/docs/SELF-HOST.md
+## Manual setup with Docker
+
+From \`deploy/selfhost/\` in ${REPO_URL}:
+
+\`\`\`sh
+docker compose build
+docker compose run --rm emuly gh auth login -h github.com -s codespace
+docker compose up -d
+docker compose run --rm emuly node bin/emuly.mjs doctor
+\`\`\`
+
+Then open http://localhost:4321. Full guide, with the no-Docker option and backups: ${REPO_URL}/blob/main/docs/SELF-HOST.md
+
+## FAQ
+
+${SELF_HOST_FAQS.map(([q, a]) => `### ${q}\n\n${a}`).join("\n\n")}
 
 Back to home: ${trim(base)}/index.md
 `;
 }
 
 /** GET /llms.txt, in the llmstxt.org format. */
-export function llmsTxt(base: string, skillUrl: string) {
+export function llmsTxt(base: string, skillUrl: string, guides: { path: string; title: string; description: string }[]) {
   const b = trim(base);
+  const guideLines = guides.map(g => `- [${g.title}](${b}${g.path}.md): ${g.description}`).join("\n");
   return `# ${SITE_NAME}
 
 > ${SITE_DESCRIPTION}
@@ -141,11 +177,7 @@ Emuly gives you and your AI agents a free Android emulator in the cloud. Each ph
 - [Home](${b}/index.md): what Emuly is, and common questions
 - [Agent setup prompt](${b}/agent.md): paste this into a coding agent to get a phone
 - [Agent playbook](${skillUrl}): how an agent starts, drives and stops phones over the API
-- [Free cloud Android emulator for AI agents](${b}/free-cloud-android-emulator-for-ai-agents.md): what an agent can do, example API calls, other options
-- [Run Android Studio's emulator in GitHub Codespaces](${b}/android-emulator-in-github-codespaces.md): machine size, KVM, SDK packages, headless flags
-- [Install and test an APK online](${b}/test-apk-online.md): run an APK in the browser with no phone
-- [Android emulator for a low-RAM laptop](${b}/android-emulator-for-low-ram-laptop.md): options for 4 GB and 8 GB laptops
-- [Android emulator without VT-x](${b}/android-emulator-without-vt-x.md): what to do without hardware virtualization
+${guideLines}
 - [FAQ](${b}/faq.md): every question about cost, limits, GitHub permissions and agents
 - [Self-host](${b}/self-host.md): run Emuly on your own machine with Docker
 - [Free Android emulators online, compared](${b}/compare.md): Emuly vs Revyl, Ramus, Phonebox, Appetize, BrowserStack, Genymotion Cloud and others
