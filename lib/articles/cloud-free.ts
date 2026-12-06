@@ -5,7 +5,8 @@ export const CLOUD_FREE: Article = {
   title: "How to run an Android emulator in the cloud for free",
   description: "Run a full Android 16 emulator in the cloud for free, with no install and no card. Emuly starts it in your own GitHub Codespace and shows it in your browser. Steps, costs and limits.",
   answer: "Copy the [Emuly](/) prompt and paste it into your coding agent, such as Claude Code, Codex or Cursor. Sign in to GitHub once. The agent starts an Android 16 emulator in your own GitHub Codespace, on the free hours your GitHub plan includes, and gives you a link to use it in your browser.",
-  checked: "November 2026",
+  published: "2026-11-29",
+  updated: "2026-11-29",
   readMin: 4,
   keywords: ["free Android emulator in the cloud", "run Android emulator online free", "cloud Android emulator free", "Android emulator in browser", "online Android emulator no install", "free Android emulator online"],
   sections: [

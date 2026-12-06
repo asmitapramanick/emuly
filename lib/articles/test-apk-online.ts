@@ -5,7 +5,8 @@ export const APK_ONLINE: Article = {
   title: "Install and test an APK online, without a phone",
   description: "How to install and run an Android APK in your browser with no phone and no install: a free cloud emulator, what to check before you upload, and how it compares with other online tools.",
   answer: "To test an APK without a phone, run it on a cloud Android emulator. [Emuly](/) starts a free Android 16 emulator in your own GitHub Codespace and shows it in your browser. You drag in the APK, or your AI agent installs it, and you use the app like on a real phone.",
-  checked: "November 2026",
+  published: "2026-11-29",
+  updated: "2026-11-29",
   readMin: 4,
   keywords: ["test APK online", "run APK online", "install APK online", "APK emulator online free", "run Android app in browser", "ApkOnline alternative", "test Android app without phone"],
   sections: [

@@ -5,7 +5,8 @@ export const LOW_RAM: Article = {
   title: "Android emulator for a low-RAM laptop (4 GB or 8 GB)",
   description: "How to test Android apps on a laptop with 4 GB or 8 GB of RAM: lighter emulator settings, a real phone over USB, or a free cloud emulator that runs in your browser.",
   answer: "On a 4 GB laptop, do not run the Android emulator locally. Use a real phone over USB, or a cloud emulator such as [Emuly](/), which runs Android on a remote machine and only shows the screen in your browser. On an 8 GB laptop, a local emulator can work if you close Android Studio and use small settings, but it will be slow.",
-  checked: "November 2026",
+  published: "2026-11-29",
+  updated: "2026-11-29",
   readMin: 5,
   keywords: ["Android emulator low RAM", "Android emulator 4GB RAM", "Android emulator 8GB RAM", "lightweight Android emulator", "Android emulator for low end PC", "Android emulator without Android Studio"],
   sections: [

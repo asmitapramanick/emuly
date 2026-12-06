@@ -5,7 +5,8 @@ export const NO_VTX: Article = {
   title: "Run an Android emulator without VT-x or virtualization",
   description: "Why the Android emulator needs VT-x or AMD-V, how to check and turn it on, and what to use when your computer cannot: a real phone or a free cloud emulator.",
   answer: "The modern Android emulator needs hardware virtualization: Intel VT-x or AMD-V on x86 computers. Without it, the emulator does not start, or it is far too slow to use. First check if your CPU has it and turn it on in the BIOS. If you cannot, use a real phone or a cloud emulator such as [Emuly](/), where the virtualization runs on a remote machine.",
-  checked: "November 2026",
+  published: "2026-11-29",
+  updated: "2026-11-29",
   readMin: 5,
   keywords: ["Android emulator without VT-x", "Android emulator without virtualization", "VT-x not available Android emulator", "AMD-V Android emulator", "HAXM alternative", "Android emulator no hardware acceleration"],
   sections: [

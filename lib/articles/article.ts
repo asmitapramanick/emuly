@@ -8,10 +8,22 @@ export type Block =
   | { p: string }
   | { list: [string, string][] }
   | { steps: string[] }
-  | { table: { head: string[]; rows: string[][]; us?: string } }
+  | { table: { head: string[]; rows: string[][]; us?: string; /** ISO date the numbers were checked. Link each number to its source in the cell. */ checked?: string } }
   | { code: string; title?: string }
   | { note: string }
   | { facts: true };
+
+/** The person who writes and tests the guides. */
+export const AUTHOR = {
+  name: "codewarnab",
+  url: "https://github.com/codewarnab",
+  image: "https://github.com/codewarnab.png?size=96",
+  bio: "Builds Emuly. Runs every step in these guides on a real codespace before publishing.",
+};
+
+/** "2026-11-29" to "29 Nov 2026". Fixed to UTC so the server and the browser agree. */
+export const formatDate = (iso: string) =>
+  new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
 export type Section = { id: string; title: string; blocks: Block[] };
 
@@ -21,13 +33,18 @@ export type Article = {
   description: string;
   /** The first paragraph: the direct answer that people and agents read first. */
   answer: string;
-  checked: string;
+  /** ISO date the guide first went live. */
+  published: string;
+  /** ISO date of the last real change. Shown on the page, used for the sitemap lastmod and the schema. */
+  updated: string;
+  /** What the author ran the steps on, for example "Android 16 on a 4-core codespace". Shown as "Tested on <date>, <this>". */
+  tested?: string;
   readMin: number;
   keywords: string[];
   sections: Section[];
   related: { href: string; title: string }[];
-  /** ISO date of the last real change, for the sitemap lastmod. */
-  updated?: string;
+  /** When Emuly is the wrong tool: [case, what to use instead]. Rendered as "Pick something else if". */
+  notFor?: [string, string][];
   /** Questions and answers. Rendered as a section and as FAQPage schema. */
   faq?: [string, string][];
 };
@@ -43,8 +60,9 @@ function blockMarkdown(block: Block, b: string): string {
   if ("steps" in block) return block.steps.map((s, i) => `${i + 1}. ${mdLinks(s, b)}`).join("\n");
   if ("code" in block) return "```sh\n" + block.code + "\n```";
   if ("facts" in block) return factsMarkdown();
-  const { head, rows } = block.table;
-  return [`| ${head.join(" | ")} |`, `|${head.map(() => "---").join("|")}|`, ...rows.map(r => `| ${r.join(" | ")} |`)].join("\n");
+  const { head, rows, checked } = block.table;
+  return [`| ${head.join(" | ")} |`, `|${head.map(() => "---").join("|")}|`, ...rows.map(r => `| ${r.join(" | ")} |`)].join("\n")
+    + (checked ? `\n\nChecked ${formatDate(checked)} on each service's own page.` : "");
 }
 
 export function articleMarkdown(a: Article, base: string) {
@@ -53,10 +71,10 @@ export function articleMarkdown(a: Article, base: string) {
 
 ${mdLinks(a.answer, b)}
 
-Updated ${a.checked}.
+By ${AUTHOR.name} (${AUTHOR.url}). Published ${formatDate(a.published)}. Updated ${formatDate(a.updated)}.${a.tested ? ` Tested on ${formatDate(a.updated)}, ${a.tested}.` : ""}
 
 ${a.sections.map(s => `## ${s.title}\n\n${s.blocks.map(x => blockMarkdown(x, b)).join("\n\n")}`).join("\n\n")}
-
+${a.notFor ? `\n## Pick something else if\n\n${a.notFor.map(([k, v]) => `- **${k}:** ${mdLinks(v, b)}`).join("\n")}\n` : ""}${a.faq ? `\n## FAQ\n\n${a.faq.map(([q, x]) => `### ${q}\n\n${mdLinks(x, b)}`).join("\n\n")}\n` : ""}
 ## Related
 
 ${a.related.map(r => `- [${r.title}](${b}${r.href}.md)`).join("\n")}
@@ -68,7 +86,9 @@ export function articleJsonLd(a: Article, base = "https://emuly.xyz") {
   const b = trim(base);
   return [
     { "@context": "https://schema.org", "@type": "TechArticle", headline: a.title, description: a.description,
-      url: `${b}${a.path}`, author: { "@type": "Organization", name: "Emuly", url: b } },
+      url: `${b}${a.path}`, datePublished: a.published, dateModified: a.updated,
+      author: { "@type": "Person", name: AUTHOR.name, url: AUTHOR.url, image: AUTHOR.image },
+      publisher: { "@type": "Organization", name: "Emuly", url: b } },
     { "@context": "https://schema.org", "@type": "BreadcrumbList", itemListElement: [
       { "@type": "ListItem", position: 1, name: "Emuly", item: b },
       { "@type": "ListItem", position: 2, name: a.title, item: `${b}${a.path}` } ] },

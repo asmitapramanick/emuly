@@ -5,7 +5,8 @@ export const CODESPACES: Article = {
   title: "Run Android Studio's emulator in GitHub Codespaces",
   description: "How to run the Android emulator in a GitHub Codespace: the machine size, KVM, the SDK packages, the headless flags and how to see the screen. Or let Emuly do every step for you.",
   answer: "Yes, the Android emulator runs in GitHub Codespaces. Use a 4-core machine, check that `/dev/kvm` exists, install the SDK command-line tools and an x86_64 system image, and start the emulator headless. Then stream the screen with scrcpy. [Emuly](/) does all of this for you in one prompt, for free.",
-  checked: "November 2026",
+  published: "2026-11-29",
+  updated: "2026-12-01",
   readMin: 7,
   keywords: ["Android emulator GitHub Codespaces", "Android Studio emulator Codespaces", "Codespaces KVM", "headless Android emulator", "Android emulator in the cloud free", "Android emulator devcontainer"],
   sections: [

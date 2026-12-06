@@ -20,7 +20,8 @@ export const AI_AGENTS: Article = {
   title: "Free cloud Android emulator for AI agents",
   description: "Emuly is a free cloud Android emulator that Claude Code, Codex, Cursor and other AI coding agents control through an HTTP API. No install, no card. It runs in your own GitHub Codespace.",
   answer: "Emuly is a free cloud Android emulator that Claude Code, Codex, Cursor and other AI coding agents control through an HTTP API. There is nothing to install and no card. The phone runs in your own GitHub Codespace, on the hours your GitHub plan includes.",
-  checked: "November 2026",
+  published: "2026-11-29",
+  updated: "2026-11-29",
   readMin: 4,
   keywords: ["free cloud Android emulator for AI agents", "Android emulator API", "Android emulator for Claude Code", "Android emulator for Codex", "Android emulator for Cursor", "hosted Android emulator no install", "Ramus alternative", "Phonebox alternative"],
   sections: [
