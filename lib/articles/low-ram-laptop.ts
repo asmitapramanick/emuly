@@ -69,7 +69,7 @@ export const LOW_RAM: Article = {
   ],
   related: [
     { href: "/android-emulator-without-vt-x", title: "Run an Android emulator without VT-x or virtualization" },
-    { href: "/android-emulator-in-github-codespaces", title: "Run Android Studio's emulator in GitHub Codespaces" },
+    { href: "/android-emulator-in-github-codespaces", title: "Run the Android emulator in GitHub Codespaces" },
     { href: "/compare", title: "Free Android emulators online, compared" },
   ],
 };

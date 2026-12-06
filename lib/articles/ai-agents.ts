@@ -65,7 +65,7 @@ export const AI_AGENTS: Article = {
     ] },
   ],
   related: [
-    { href: "/android-emulator-in-github-codespaces", title: "Run Android Studio's emulator in GitHub Codespaces" },
+    { href: "/android-emulator-in-github-codespaces", title: "Run the Android emulator in GitHub Codespaces" },
     { href: "/test-apk-online", title: "Install and test an APK online, without a phone" },
     { href: "/compare", title: "Free Android emulators online, compared" },
   ],

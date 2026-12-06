@@ -176,7 +176,7 @@ Emuly gives you and your AI agents a free Android emulator in the cloud. Each ph
 - [Agent setup prompt](${b}/agent.md): paste this into a coding agent to get a phone
 - [Agent playbook](${skillUrl}): how an agent starts, drives and stops phones over the API
 - [Free cloud Android emulator for AI agents](${b}/free-cloud-android-emulator-for-ai-agents.md): what an agent can do, example API calls, other options
-- [Run Android Studio's emulator in GitHub Codespaces](${b}/android-emulator-in-github-codespaces.md): machine size, KVM, SDK packages, headless flags
+- [Run the Android emulator in GitHub Codespaces](${b}/android-emulator-in-github-codespaces.md): machine size, KVM, SDK packages, headless flags
 - [Install and test an APK online](${b}/test-apk-online.md): run an APK in the browser with no phone
 - [Android emulator for a low-RAM laptop](${b}/android-emulator-for-low-ram-laptop.md): options for 4 GB and 8 GB laptops
 - [Android emulator without VT-x](${b}/android-emulator-without-vt-x.md): what to do without hardware virtualization

@@ -79,7 +79,7 @@ export const NO_VTX: Article = {
   ],
   related: [
     { href: "/android-emulator-for-low-ram-laptop", title: "Android emulator for a low-RAM laptop (4 GB or 8 GB)" },
-    { href: "/android-emulator-in-github-codespaces", title: "Run Android Studio's emulator in GitHub Codespaces" },
+    { href: "/android-emulator-in-github-codespaces", title: "Run the Android emulator in GitHub Codespaces" },
     { href: "/compare", title: "Free Android emulators online, compared" },
   ],
 };
