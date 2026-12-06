@@ -13,6 +13,8 @@ export const SYNC_TIERS = {
   stoppedMs: 30 * 60_000,
 } as const;
 
+/** Floor of the sync sleep, so a user who stays due (a failed write of synced_at) cannot spin the loop. */
+const MIN_SYNC_WAIT_MS = 250;
 export const LOOP_MS = { fast: 5_000, sync: 5_000, minute: 60_000, runner: 60_000, hourly: 60 * 60_000 } as const;
 /** The lease of /api/cron, so the old cron and this scheduler never run at the same time. */
 export const SCHEDULER_LEASE = "scheduled:reconcile";
@@ -34,6 +36,11 @@ export function dueUsers(users: { userId: number; phones: PhoneState[]; syncedAt
     .filter(user => user.syncedAt === null || now - user.syncedAt >= user.interval)
     .sort((a, b) => a.interval - b.interval || (a.syncedAt ?? 0) - (b.syncedAt ?? 0))
     .map(user => user.userId);
+}
+
+/** Shortest wait before the next sync check: 0 when a user is due now, never more than LOOP_MS.sync. */
+export function nextSyncWaitMs(waits: number[], now = 0) {
+  return Math.max(now, Math.min(LOOP_MS.sync, ...waits));
 }
 
 /** Run work for each item, at most `limit` at a time. One failure does not stop the others. */
@@ -69,7 +76,7 @@ type Log = (message: string) => void;
 /**
  * The long-running scheduler for a private VM. It replaces the 60 s /api/cron call:
  * - fast (5 s): webhook delivery;
- * - sync (5 s check): GitHub sync for each due user, by SYNC_TIERS;
+ * - sync: GitHub sync for each due user, by SYNC_TIERS. It sleeps until the next user is due (at most 5 s);
  * - minute: idle warning and idle stop, budget, diagnostics, and the heartbeat row;
  * - runner (1 min): in-place runner update of quiet running phones;
  * - hourly: retention warnings and auto-keep.
@@ -113,15 +120,30 @@ export function createScheduler({ database, parts, clock = Date.now, limit = 8, 
     return [...byUser.values()];
   }
 
+  /** Sync each due user, then return how long to sleep: until the next user is due, at most LOOP_MS.sync. */
   async function syncDue() {
-    const due = dueUsers(await users(), clock()).filter(id => !syncing.has(id));
+    const list = await users();
+    const now = clock();
+    const waits: number[] = [];
+    for (const user of list) {
+      if (syncing.has(user.userId) || user.syncedAt === null) continue;
+      const left = user.syncedAt + syncIntervalFor(user.phones) - now;
+      if (left > 0) waits.push(left);
+    }
+    const due = dueUsers(list, now).filter(id => !syncing.has(id));
+    const byId = new Map(list.map(user => [user.userId, user]));
     await eachLimited(due, limit, async userId => {
-      if (await parts.backoffLeft(userId)) return;
+      const backoff = await parts.backoffLeft(userId);
+      if (backoff) { waits.push(backoff); return; }
       syncing.add(userId);
       try { await parts.sync(userId); await parts.clearBackoff(userId); }
       catch (error) { await parts.backOff(userId, error); }
       finally { syncing.delete(userId); }
+      // The sync wrote synced_at now. A changed phone state can only shorten this, and the cap covers that.
+      waits.push(syncIntervalFor(byId.get(userId)!.phones));
     });
+    const took = clock() - now;
+    return nextSyncWaitMs(waits.map(ms => ms - took), MIN_SYNC_WAIT_MS);
   }
 
   async function minute() {
@@ -137,15 +159,16 @@ export function createScheduler({ database, parts, clock = Date.now, limit = 8, 
     await eachLimited(ids, limit, async userId => { if (!(await parts.backoffLeft(userId))) await parts.protectRetention(userId); });
   }
 
-  /** Run work, then wait `ms` after it ends, so one loop never overlaps itself. */
-  async function loop(name: string, ms: number, work: () => Promise<void>) {
+  /** Run work, then wait `ms` after it ends, so one loop never overlaps itself. Work that returns a number sets the next wait. */
+  async function loop(name: string, ms: number, work: () => Promise<void | number>) {
     const mine = generation;
     while (!stopping && leader && generation === mine) {
       const started = clock();
-      const run = work().catch(error => log(`[scheduler] ${name} failed: ${error instanceof Error ? error.name : "unknown"}`));
+      const run = work().catch(error => { log(`[scheduler] ${name} failed: ${error instanceof Error ? error.name : "unknown"}`); });
       inFlight.add(run);
-      await run;
+      const next = await run;
       inFlight.delete(run);
+      if (typeof next === "number") { await pause(next); continue; }
       const took = clock() - started;
       if (took > ms) log(`[scheduler] ${name} took ${took} ms, more than its ${ms} ms interval`);
       await pause(Math.max(0, ms - took));

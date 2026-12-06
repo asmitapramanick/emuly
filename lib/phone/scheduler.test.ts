@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { createClient } from "../data/async-database.ts";
 import { migrateHosted } from "../data/hosted-migrations.ts";
 import { withLease, CoordinationBusyError } from "../data/coordination.ts";
-import { createScheduler, dueUsers, eachLimited, syncIntervalFor, SYNC_TIERS, type SchedulerParts } from "./scheduler.ts";
+import { createScheduler, dueUsers, nextSyncWaitMs, eachLimited, syncIntervalFor, SYNC_TIERS, type SchedulerParts } from "./scheduler.ts";
 import { schedulerHealth } from "./scheduler-health.ts";
 
 const NOW = Date.parse("2026-11-20T12:00:00Z");
@@ -36,6 +36,22 @@ test("due users: only users past their tier interval, most urgent first; a user 
     { userId: 7, phones: [{ state: "stopped", android_state: null }], syncedAt: null },
   ];
   assert.deepEqual(dueUsers(users, NOW), [5, 4, 7, 2]);
+});
+
+test("sync wait: sleep until the next user is due, at most 5 s, never below the floor", () => {
+  assert.equal(nextSyncWaitMs([], 250), 5_000, "no user: check again in 5 s, as before");
+  assert.equal(nextSyncWaitMs([60_000, 3_000], 250), 3_000, "wake exactly when the next user is due");
+  assert.equal(nextSyncWaitMs([-40], 250), 250);
+});
+
+test("syncDue returns the time until the booting user is due again", async () => {
+  const { client } = await database();
+  try {
+    const now = NOW;
+    const scheduler = createScheduler({ database: client, parts: fakeParts([], {}), clock: () => now, log: () => {} });
+    for (const id of [1, 2, 3]) await client.execute({ sql: "INSERT INTO user_syncs (user_id, next_at, synced_at) VALUES (?, 0, ?)", args: [id, now - 7_000] });
+    assert.equal(await scheduler.syncDue(), 3_000, "the booting user synced 7 s ago; its 10 s tier is due in 3 s");
+  } finally { client.close(); }
 });
 
 test("eachLimited runs at most `limit` at a time and runs every item even after a failure", async () => {
