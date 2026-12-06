@@ -6,18 +6,40 @@ export const APK_ONLINE: Article = {
   description: "How to install and run an Android APK in your browser with no phone and no install: a free cloud emulator, what to check before you upload, and how it compares with other online tools.",
   answer: "To test an APK without a phone, run it on a cloud Android emulator. [Emuly](/) starts a free Android 16 emulator in your own GitHub Codespace and shows it in your browser. You drag in the APK, or your AI agent installs it, and you use the app like on a real phone.",
   published: "2026-11-29",
-  updated: "2026-11-29",
-  readMin: 4,
+  updated: "2026-12-06",
+  readMin: 5,
   keywords: ["test APK online", "run APK online", "install APK online", "APK emulator online free", "run Android app in browser", "ApkOnline alternative", "test Android app without phone"],
   sections: [
-    { id: "steps", title: "Test an APK in 4 steps", blocks: [
+    { id: "steps", title: "Test an APK in 3 steps", blocks: [
       { steps: [
-        "Open [emuly.xyz](/) and click **Copy prompt**. Paste it into your coding agent, and sign in to GitHub once.",
-        "Wait about 2 minutes while Android boots. The phone opens in your browser.",
-        "Give the APK to the phone. Ask your agent to install it from a file or a URL, or use `adb install app.apk` from your computer.",
-        "Open the app and test it. Tap, type, rotate and take screenshots, like on a real phone.",
+        "Open [emuly.xyz](/) and click **Copy prompt**. Paste it into your coding agent, and sign in to GitHub once. Your agent starts the phone.",
+        "Wait about 2 minutes while Android boots. Open the phone in your browser.",
+        "Drag the APK onto the **Drop an APK here** box under the phone, or paste a direct link. The app installs and you use it like on a real phone.",
       ] },
       { facts: true },
+    ] },
+    { id: "ways", title: "Other ways to install the APK", blocks: [
+      { p: "Pick the way that fits how you work. All of them install on the same phone." },
+      { list: [
+        ["Drag and drop", "Drop one APK, up to 1 GiB, on the phone page. Or paste a direct URL, so the phone downloads the file itself."],
+        ["Ask your agent", "On the phone page, click **Test my app** or **Install an APK** under \"Copy a prompt for your agent\". Paste the prompt into your agent. It builds or installs the app, tests the main flows and sends you screenshots of each problem."],
+        ["The agent skill", "Run `npx skills add https://emuly.xyz -g -y` once. After that, tell your agent \"test this APK on Emuly\" in any chat."],
+        ["The emuly CLI", "Run `emuly install <phone> app.apk`. It sends large files in parts and accepts the `-r`, `-t`, `-g` and `-d` flags of `adb install`."],
+        ["The API", "Send `POST /v1/phones/{id}/app-installs` with an HTTPS URL or an upload, then poll the job until it is done. This fits CI."],
+        ["adb", "Run `emuly dev <phone>` to connect your local `adb` to the phone. Then use `adb install app.apk` as usual."],
+      ] },
+    ] },
+    { id: "errors", title: "Common install errors and fixes", blocks: [
+      { table: { head: ["Error", "What it means", "Fix"], rows: [
+        ["`INSTALL_FAILED_UPDATE_INCOMPATIBLE`", "An app with the same package name but a different signing key is already on the phone.", "Uninstall the old app, then install again."],
+        ["`INSTALL_FAILED_VERSION_DOWNGRADE`", "The APK has a lower version code than the installed app.", "Install with `-d`, or uninstall first."],
+        ["`INSTALL_FAILED_OLDER_SDK`", "The app needs a newer Android than the phone has.", "Lower `minSdk`, or create a phone with a newer Android."],
+        ["`INSTALL_FAILED_NO_MATCHING_ABIS`", "The APK has native code only for ARM, and the phone is x86_64.", "Build with an `x86_64` ABI, or use a universal APK."],
+        ["`INSTALL_FAILED_TEST_ONLY`", "The APK is marked test-only, as Android Studio does for Run builds.", "Install with `-t`."],
+        ["`INSTALL_PARSE_FAILED_NO_CERTIFICATES`", "The APK is not signed.", "Sign it, or build a debug APK, which is signed for you."],
+        ["`INSTALL_FAILED_INSUFFICIENT_STORAGE`", "The phone is out of space.", "Uninstall apps you do not need, or wipe the phone."],
+      ] } },
+      { p: "An `.aab` file does not install directly. Convert it to an APK with `bundletool build-apks --mode=universal` first." },
     ] },
     { id: "what", title: "What you can test", blocks: [
       { list: [
@@ -30,6 +52,12 @@ export const APK_ONLINE: Article = {
     ] },
     { id: "safe", title: "Is it safe to upload an APK?", blocks: [
       { p: "The emulator runs in a codespace on your own GitHub account, not on a shared server. Nobody else can see the phone or the files on it. When you delete the phone, GitHub deletes the codespace and everything in it." },
+      { list: [
+        ["Smallest GitHub access", "Emuly asks GitHub only for the `codespace` scope. It cannot read your code or your other repos."],
+        ["Encrypted tokens", "Emuly stores your GitHub token encrypted with AES-256-GCM, never in plain text."],
+        ["Short-lived access", "The browser gets a short-lived ticket to view the phone. Agent keys can be revoked at any time in the console."],
+        ["Open source", "You can read all the code on [GitHub](https://github.com/codewarnab/emuly), or [host it yourself](/self-host)."],
+      ] },
       { note: "Only install APKs from sources you trust. An emulator keeps a bad app away from your own phone, but the app can still reach the internet and any account you sign in to on the emulator." },
     ] },
     { id: "limits", title: "What does not work", blocks: [
@@ -45,9 +73,17 @@ export const APK_ONLINE: Article = {
         ["Emuly", "About 30 h a month", "Android 16, your own codespace, API for agents."],
         ["Appetize", "0.5 h a month", "3-minute sessions. Good for short demos."],
         ["BrowserStack App Live", "0.5 h, once", "Real phones. One-time trial."],
-        ["ApkOnline", "None", "The service is no longer available."],
+        ["ApkOnline", "None", "The site no longer loads (checked 6 Dec 2026)."],
       ] } },
       { p: "See the [full comparison of free cloud emulators](/compare)." },
+    ] },
+    { id: "advanced", title: "Advanced testing: CA certificates and a writable system", blocks: [
+      { p: "Some tests need more control of the phone. Ask your agent to turn these on, or use the API." },
+      { list: [
+        ["Trust a CA certificate", "Add your proxy's CA, for example from mitmproxy, Charles or Burp, to inspect your app's HTTPS traffic. No restart. `POST /v1/phones/{id}/system/cert`."],
+        ["Writable /system", "Boot Android with a writable `/system` partition to change system files. The phone restarts. `POST /v1/phones/{id}/system/writable`, and `DELETE` to go back to read-only."],
+      ] },
+      { note: "Turn these off when you finish. A trusted CA lets the proxy read all HTTPS traffic on the phone." },
     ] },
   ],
   related: [
