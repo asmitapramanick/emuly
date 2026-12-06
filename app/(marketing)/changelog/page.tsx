@@ -49,7 +49,6 @@ export default function ChangelogPage() {
           <span className={s.dot} aria-hidden="true" />
           <h2 id={`t-${e.date}`}>{e.title}</h2>
           <ul className={s.tags} aria-label="Tags">{e.tags.map(t => <li key={t}>{t}</li>)}</ul>
-          {e.video && <ChangelogVideo src={e.video} poster={e.poster} title={e.title} />}
           <p className={s.summary}>{e.summary}</p>
           <ul className={s.points}>
             {e.highlights.map(([lead, rest, tryPrompt]) => <li key={lead}><div className={s.point}>
@@ -57,11 +56,12 @@ export default function ChangelogPage() {
               {tryPrompt && <CopyButton
                 className={s.tryButton}
                 text={`${PROMPT_INTRO}\n\n${tryPrompt}`}
-                label="Copy prompt"
-                description={`Copy prompt for ${lead}`}
+                label="Try now"
+                description={`Try ${lead} now: copy a prompt for your agent`}
               />}
             </div></li>)}
           </ul>
+          {e.video && <ChangelogVideo src={e.video} poster={e.poster} title={e.title} />}
           {(e.features?.length || e.fixes?.length) ? <div className={s.accs}>
             <Section label="Features" items={e.features} />
             <Section label="Bug fixes" items={e.fixes} />
