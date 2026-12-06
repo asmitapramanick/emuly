@@ -6,7 +6,7 @@ export const CLOUD_FREE: Article = {
   description: "Run a full Android 16 emulator in the cloud for free, with no install and no card. Emuly starts it in your own GitHub Codespace and shows it in your browser. Steps, costs and limits.",
   answer: "Copy the [Emuly](/) prompt and paste it into your coding agent, such as Claude Code, Codex or Cursor. Sign in to GitHub once. The agent starts an Android 16 emulator in your own GitHub Codespace, on the free hours your GitHub plan includes, and gives you a link to use it in your browser.",
   published: "2026-11-29",
-  updated: "2026-11-29",
+  updated: "2026-12-06",
   readMin: 4,
   keywords: ["free Android emulator in the cloud", "run Android emulator online free", "cloud Android emulator free", "Android emulator in browser", "online Android emulator no install", "free Android emulator online"],
   sections: [
@@ -40,7 +40,7 @@ export const CLOUD_FREE: Article = {
     { id: "save-hours", title: "Make your hours last", blocks: [
       { list: [
         ["Stop the phone", "A stopped phone uses no compute hours. It keeps your apps and data."],
-        ["Pick a short idle timeout", "GitHub stops an idle phone after 30 minutes or 4 hours, as you choose. 30 minutes saves the most."],
+        ["Pick a short idle timeout", "Emuly stops an idle phone after the time you set, from 1 minute to 24 hours. A short time saves your hours."],
         ["Delete phones you do not need", "Storage of a stopped phone also counts against your free storage."],
       ] },
     ] },

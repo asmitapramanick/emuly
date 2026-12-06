@@ -6,7 +6,7 @@ export const CODESPACES: Article = {
   description: "How to run the Android emulator in a GitHub Codespace: the machine size, KVM, the SDK packages, the headless flags and how to see the screen. Or let Emuly do every step for you.",
   answer: "Yes, the Android emulator runs in GitHub Codespaces. Use a 4-core machine, check that `/dev/kvm` exists, install the SDK command-line tools and an x86_64 system image, and start the emulator headless. Then stream the screen with scrcpy. [Emuly](/) does all of this for you in one prompt, for free.",
   published: "2026-11-29",
-  updated: "2026-12-01",
+  updated: "2026-12-06",
   readMin: 7,
   keywords: ["Android emulator GitHub Codespaces", "Android Studio emulator Codespaces", "Codespaces KVM", "headless Android emulator", "Android emulator in the cloud free", "Android emulator devcontainer"],
   sections: [
@@ -51,7 +51,7 @@ export const CODESPACES: Article = {
         ["/dev/kvm is missing", "The machine type has no KVM. Pick the 4-core machine, or create a new codespace."],
         ["The emulator exits with library errors", "A system library is missing. Install the packages from step 2."],
         ["Boot takes many minutes", "Check KVM, and check that the machine has 4 cores."],
-        ["The codespace stops", "GitHub stops an idle codespace after its idle timeout. Raise it to up to 4 hours in your GitHub settings."],
+        ["The codespace stops", "GitHub stops an idle codespace after its idle timeout. Raise it to up to 4 hours in your GitHub settings. Emuly phones are different: Emuly keeps the codespace awake and stops it after your own idle time, from 1 minute to 24 hours."],
         ["The SDK is gone after a stop", "It was in `/tmp`. Install it in your home folder or the workspace."],
       ] },
     ] },
