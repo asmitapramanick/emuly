@@ -69,6 +69,10 @@ export function ArticlePage({ article: a }: { article: Article }) {
         <h2 id={x.id}>{x.title}</h2>
         {x.blocks.map((b, i) => <BlockView key={i} block={b} />)}
       </section>)}
+      {a.faq && <section aria-labelledby="faq">
+        <h2 id="faq">FAQ</h2>
+        <dl>{a.faq.map(([q, x]) => <div key={q}><dt><strong>{q}</strong></dt><dd>{inline(x)}</dd></div>)}</dl>
+      </section>}
       <aside className={s.related} aria-label="Related guides">
         <p className={s.relatedTitle}>Related</p>
         <ul>{a.related.map(r => <li key={r.href}><Link href={r.href}>{r.title}</Link></li>)}</ul>

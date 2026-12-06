@@ -26,6 +26,10 @@ export type Article = {
   keywords: string[];
   sections: Section[];
   related: { href: string; title: string }[];
+  /** ISO date of the last real change, for the sitemap lastmod. */
+  updated?: string;
+  /** Questions and answers. Rendered as a section and as FAQPage schema. */
+  faq?: [string, string][];
 };
 
 const trim = (base: string) => base.replace(/\/$/, "");
@@ -68,5 +72,7 @@ export function articleJsonLd(a: Article, base = "https://emuly.xyz") {
     { "@context": "https://schema.org", "@type": "BreadcrumbList", itemListElement: [
       { "@type": "ListItem", position: 1, name: "Emuly", item: b },
       { "@type": "ListItem", position: 2, name: a.title, item: `${b}${a.path}` } ] },
+    ...(a.faq ? [{ "@context": "https://schema.org", "@type": "FAQPage", mainEntity: a.faq.map(([q, x]) => ({
+      "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: x.replace(/\*\*|\[|\]\([^)]*\)/g, "") } })) }] : []),
   ];
 }

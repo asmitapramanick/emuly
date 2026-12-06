@@ -84,6 +84,8 @@ export default function ComparePage() {
       <p>Emuly only starts the codespace and streams the screen to your browser. Emuly never bills you. If you use up the hours, GitHub stops the codespace until next month. The code is open source under the MIT license.</p>
 
 
+      <p>More comparisons: <Link href="/alternatives/genymotion-cloud">Genymotion Cloud alternatives</Link> and <Link href="/vs/genymotion-cloud">Emuly vs Genymotion Cloud</Link>.</p>
+
       <p className={s.end}>Want to try it? <Link href="/">Start a free phone</Link>. It takes one prompt and a GitHub sign-in.</p>
     </main>
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(compareJsonLd()).replace(/</g, "\\u003c") }} />
