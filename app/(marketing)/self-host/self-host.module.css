@@ -27,3 +27,13 @@
   .nav { padding: 16px 20px; } .wrap { padding: 40px 20px 64px; }
   .steps { grid-template-columns: 1fr 1fr; row-gap: 32px; } .steps::before { display: none; }
 }
+
+.answer { max-width: 620px; margin: 0 auto 40px; font-size: 15px; line-height: 1.6; color: var(--dim); }
+.faq { max-width: 620px; margin: 0 auto 32px; text-align: left; }
+.faq h2 { font-size: 14px; font-weight: 600; color: var(--dim); margin: 0 0 8px; text-align: center; }
+.faq details { border-top: 1px solid var(--line); }
+.faq details:last-child { border-bottom: 1px solid var(--line); }
+.faq summary { cursor: pointer; padding: 12px 4px; font-size: 15px; }
+.faq summary:hover { color: var(--accent); }
+.faq p { margin: 0 4px 14px; font-size: 14px; line-height: 1.6; color: var(--dim); }
+.faq code { font-size: 13px; }
