@@ -8,6 +8,8 @@ import { CLOUD_FREE } from "./cloud-free";
 import { GENYMOTION_ALTERNATIVES, VS_GENYMOTION } from "./genymotion";
 import { PRICING } from "./pricing";
 import { AGENT_MCP } from "./agent-mcp";
+import { APPETIZE_ALTERNATIVES, VS_APPETIZE } from "./appetize";
+import { BROWSERSTACK_ALTERNATIVES, VS_BROWSERSTACK } from "./browserstack";
 
 /** Every guide. Add a new one here, then add its page and .md route (see any guide folder). */
-export const ARTICLES: Article[] = [CLOUD_FREE, AI_AGENTS, CODESPACES, APK_ONLINE, LOW_RAM, NO_VTX, GENYMOTION_ALTERNATIVES, VS_GENYMOTION, PRICING, AGENT_MCP];
+export const ARTICLES: Article[] = [CLOUD_FREE, AI_AGENTS, CODESPACES, APK_ONLINE, LOW_RAM, NO_VTX, GENYMOTION_ALTERNATIVES, VS_GENYMOTION, PRICING, AGENT_MCP, APPETIZE_ALTERNATIVES, VS_APPETIZE, BROWSERSTACK_ALTERNATIVES, VS_BROWSERSTACK];
