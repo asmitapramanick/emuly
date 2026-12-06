@@ -33,6 +33,7 @@ test("a wrong path names the nearest real routes", () => {
   const body = unknownRouteBody("POST", "/v1/nope");
   assert.equal(body.error, "not_found");
   assert.equal(body.routes, V1_ROUTES);
+  assert.equal(body.index, "/v1");
 });
 
 test("a wrong method gets the methods that V1_ROUTES lists, with ids and fixed choices matched", () => {
@@ -52,6 +53,7 @@ test("v1Refusal answers JSON where Next would send HTML or an empty body, and no
   assert.equal(method.status, 405);
   assert.deepEqual(method.body.allowed, ["GET"]);
   assert.equal(method.headers?.Allow, "GET");
+  assert.equal(method.body.index, "/v1", "a wrong method points to the index");
   assert.equal(v1Refusal("GET", "/v1/me"), null);
   assert.equal(v1Refusal("HEAD", "/v1/me"), null, "Next answers HEAD itself");
   assert.equal(v1Refusal("POST", "/v1/nowhere"), null, "an unknown path goes on to the JSON 404");

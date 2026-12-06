@@ -32,10 +32,13 @@ first file. The runner picks a temporary path, uses it for one command, and dele
 Limits: 4 MB of files on this route, 100 MB per pull or bugreport. A `@fileN` that was not
 uploaded, or an uploaded file that args never references, is rejected before adb runs.
 
-## Large files (over 4 MB, up to 1 GiB)
+## Large files (over 4 MB, up to 16 MB)
 
 The `/adb` route cannot take more than 4 MB: the host refuses a larger body with an HTML page.
-Check the file size first. For a larger `install`, `install-multiple` or `push`, use two steps:
+Check the file size first. For a larger `install`, `install-multiple` or `push`, use two steps.
+The PUT goes through GitHub's port proxy, which refuses one body over 16 MiB. So for more than
+16 MiB in total, step 1 answers `413 upload_too_large` with the route to use:
+an APK goes to the Apps endpoint with `?direct=1` (below), and a large push uses `file-fetches`.
 
 1. `POST /v1/phones/<id>/adb/upload` with JSON
    `{"args":["push","@file0","/sdcard/Download/x.zip"],"files":[{"name":"x.zip","size":N,"sha256":"<hex>"}]}`.
@@ -81,9 +84,15 @@ Error codes in `error_code`: `invalid_url`, `private_url`, `redirect_limit`, `do
 ## Install an APK with the Apps endpoint (alternative)
 
 Use this endpoint for an APK at a public HTTPS URL: the codespace downloads it. For a local APK,
-use the CLI or `/adb/upload` (above). They send the bytes straight to the phone and are faster.
-Send a local APK here only when `/adb/upload` returns `503 direct_upload_unavailable` or the PUT
+use the CLI. Without the CLI, use `/adb/upload` (above) up to 16 MB. Send a local APK here when it
+is over 16 MB, when `/adb/upload` returns `503 direct_upload_unavailable`, or when the PUT
 cannot reach `app.github.dev`. Every operation needs a fresh UUID in `key`.
+
+**Straight to the phone:** create the upload with `POST /v1/phones/<id>/app-installs?direct=1`.
+If the answer has `direct: {url, ticket, exp}`, send each chunk to
+`PUT <direct.url>/app-installs/<operation-id>/content` with `Authorization: Emuly-Chunk <direct.ticket>`
+and the same chunk headers as below. Send no `Origin` header. The ticket is valid for 10 min.
+If a direct chunk fails, send that chunk and the rest to the Emuly URL below. Then call `complete` on Emuly.
 
 - **Direct HTTPS URL:** body `{"source":"url","key":"<uuid>","url":"https://..."}`. Then poll
   `GET /v1/phones/<id>/app-installs/<operation-id>`.
@@ -114,8 +123,9 @@ the app first, or `"clear_data": true` to wipe its data first (like `pm clear`).
 
 ## Chunked APK upload (no CLI)
 
-Prefer `node emuly.mjs install`, then `/adb/upload`. Use these calls only when both fail: each
-chunk passes through Emuly's server, so this route is the slowest.
+Prefer `node emuly.mjs install`, then `/adb/upload` up to 16 MB, then the direct chunks above
+(`?direct=1`). Send chunks to Emuly only when those fail: each chunk passes through Emuly's server,
+so this route is the slowest.
 
 Create an `upload` operation with `sha256`. If the answer has `"cached": true`, skip the chunks and
 call `complete`. If `complete` returns `409 cache_missing`, send the chunks and call `complete` again.

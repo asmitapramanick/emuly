@@ -53,6 +53,7 @@ Only when the task needs it:
 | Run adb, or read the UI tree | `references/tasks/adb.md` |
 | Install an APK, push or pull a file | `references/tasks/apps.md` |
 | Take a screenshot, or record the screen | `references/tasks/screenshots.md` |
+| Test an app with TalkBack (the screen reader) | `references/tasks/screenshots.md`, section "TalkBack" only |
 | Add captions to a video, or a before/after video for a PR | `references/tasks/annotate.md` |
 | Delete a phone | `references/tasks/delete-and-errors.md` |
 | An error code you do not know | `references/tasks/errors.md`, only that code's section |
@@ -101,6 +102,9 @@ Every error reply has `error` (a stable code) and `message`. Many also have:
 - `needs_user: true`: only the user can do this step. Ask them in one line, with `user_url` if there is one.
 - `use_cli`: how to get the Emuly CLI. If Node 22+ is installed, run `install`, then `then`. Otherwise ignore it.
 - `docs`: a link to the section for this code in `references/tasks/errors.md`. Read it only when `fix` is not enough.
+
+Not sure of a route or its fields? `GET <base>/v1` lists every route in one line each (no key
+needed). `GET <base>/v1?route=<METHOD /path>` gives one route in full, with an example body.
 
 ## How to talk to the user
 

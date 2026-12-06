@@ -1,7 +1,7 @@
 import { parsePhoneError } from "./phone-response.ts";
 import "server-only";
 import { NO_STORE, InputError, bad, errorResponse, inputReply, json, withField } from "../http.ts";
-import { INLINE_MAX } from "../../phone/runner/contracts.mjs";
+import { INLINE_MAX, TALKBACK_ACTIONS, TALKBACK_RATE, talkbackRatePercent } from "../../phone/runner/contracts.mjs";
 import { idleStopAt } from "./idle-stop.ts";
 import { crossOrigin } from "../auth/origin.ts";
 import { CoordinationBusyError } from "../data/coordination.ts";
@@ -15,7 +15,7 @@ import { RunnerTimeoutError } from "./runner-errors.ts";
 import { agentDeviceBaseUrl, agentDeviceInfo, agentDeviceSession, agentDeviceUnavailable } from "./agent-device.ts";
 import type { Phone } from "./phones.ts";
 import type { RecordingAction } from "./phone-link.ts";
-import { notesVtt, type RecordingNote } from "./recording-notes.ts";
+import { notesVtt, spokenSrt, type RecordingNote } from "./recording-notes.ts";
 import { runnerUpdateMessage } from "./phone-response.ts";
 import { bootProgress } from "./boot-progress.ts";
 import { browserUrl, openPhone, tellUser } from "./open-phone.ts";
@@ -82,8 +82,14 @@ function adbInput(args: unknown, timeout: unknown, fileCount: number) {
 }
 class InlineLimitError extends Error {}
 const inlineLimitBody = (id: string) => ({ error: "upload_too_large", limit_bytes: ADB_INLINE_MAX_BYTES,
-  message: `This route takes at most ${ADB_INLINE_MAX_BYTES / (1024 * 1024)} MB of files. For larger files (up to ${ADB_UPLOAD_MAX_BYTES / (1024 * 1024)} MB), `
-    + `POST /v1/phones/${id}/adb/upload with JSON {args, timeout_s, files: [{name, size, sha256}]}, then PUT the file bytes to the returned url.` });
+  message: `This route takes at most ${ADB_INLINE_MAX_BYTES / (1024 * 1024)} MB of files. For files up to ${DIRECT_PUT_MAX_BYTES / (1024 * 1024)} MB in total, `
+    + `POST /v1/phones/${id}/adb/upload with JSON {args, timeout_s, files: [{name, size, sha256}]}, then PUT the file bytes to the returned url. `
+    + `For a larger APK, POST /v1/phones/${id}/app-installs?direct=1 and send 4 MiB chunks.` });
+/**
+ * GitHub's port proxy (app.github.dev) refuses a body over 16 MiB with an HTML 413 before the runner sees it
+ * (measured 6 Dec 2026: 16 MiB passes, 17 MiB fails). The /adb/upload PUT is one body, so it holds at most this.
+ */
+export const DIRECT_PUT_MAX_BYTES = 16 * 1024 * 1024;
 
 async function readJson(request: Request, limit: number): Promise<Record<string, unknown>> {
   if (!request.headers.get("content-type")?.startsWith("application/json")) bad(415, "Expected JSON.");
@@ -188,7 +194,7 @@ function gridQuery(query: URLSearchParams) {
   return body;
 }
 
-export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadTicket, agentDevice, recording, screenshot, ui, baseUrl, log, action, update, skillUpdate, networkHint, waitStepMs = 1_000, waitHoldS = WAIT_HOLD_S }: {
+export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadTicket, agentDevice, recording, screenshot, ui, talkback, baseUrl, log, action, update, skillUpdate, networkHint, waitStepMs = 1_000, waitHoldS = WAIT_HOLD_S }: {
   user: () => Promise<Identity | null>;
   phones: (userId: number) => Promise<PhoneView[]>;
   phone: (userId: number, id: string) => Promise<PhoneView | undefined>;
@@ -204,6 +210,8 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
   screenshot?: (userId: number, id: string, scale?: number, codespaceName?: string) => Promise<Response>;
   /** The UI tree as JSON from the runner (phone/runner/ui-tree.mjs). all: every node. Optional like recording. */
   ui?: (userId: number, id: string, all: boolean, codespaceName?: string) => Promise<Response>;
+  /** One TalkBack step on the runner (phone/runner/talkback.mjs). Optional like recording. */
+  talkback?: (userId: number, id: string, body: Record<string, unknown>, codespaceName?: string) => Promise<Response>;
   baseUrl: () => string;
   log?: (call: AdbCall) => void | Promise<void>;
   /** An activity row for an agent call that is not adb, such as a screenshot. Agent keys only. */
@@ -332,7 +340,7 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
     },
     /**
      * Screen recording: POST start ({quality?, max_s?}), POST stop, GET status, GET file (MP4), POST discard,
-     * POST mark ({text}) and GET notes (?format=vtt for WebVTT).
+     * POST mark ({text}) and GET notes (?format=vtt for WebVTT, ?format=srt for TalkBack speech subtitles).
      * The runner muxes the H.264 stream the viewers already get, so a recording starts no second encoder.
      */
     async recording(request: Request, id: string, action: string) {
@@ -399,6 +407,15 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
           const notes = Array.isArray(value.notes) ? value.notes as RecordingNote[] : [];
           return new Response(notesVtt(notes, typeof value.duration_ms === "number" ? value.duration_ms : undefined), {
             headers: { "Content-Type": "text/vtt; charset=utf-8", "Cache-Control": NO_STORE, "X-Content-Type-Options": "nosniff" } });
+        }
+        if (route.action === "notes" && query.get("format") === "srt") {
+          // Runner output: keep only well-formed lines, so an older or newer runner cannot break the SRT.
+          const spoken = (Array.isArray(value.spoken) ? value.spoken as unknown[] : []).filter((line): line is RecordingNote =>
+            !!line && typeof (line as RecordingNote).t_s === "number" && typeof (line as RecordingNote).text === "string");
+          const id = typeof value.id === "string" ? value.id.slice(0, 8).replace(/[^0-9a-f]/g, "") : "";
+          return new Response(spokenSrt(spoken, typeof value.duration_ms === "number" ? value.duration_ms : undefined), {
+            headers: { "Content-Type": "application/x-subrip; charset=utf-8", "Cache-Control": NO_STORE, "X-Content-Type-Options": "nosniff",
+              "Content-Disposition": `attachment; filename="emuly-recording-${id}.srt"` } });
         }
         return json(value);
       } catch (error) {
@@ -471,6 +488,55 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
         await act(identity, id, "Read the UI tree", `GET ui${all ? "?all=1" : ""}`, request);
         return json(value);
       } catch (error) { return fail(identity, error, "The UI tree could not be read. Retry, or use GET /screenshot."); }
+    },
+    /** POST talkback {action, x?, y?, rate?}: one TalkBack step. The reply says what TalkBack said. */
+    async talkback(request: Request, id: string) {
+      const identity = await user();
+      if (!identity) return json({ error: "unauthorized" }, 401);
+      if (crossOrigin(request, identity.authKind)) return json({ error: "forbidden", message: "This request is not allowed from this origin." }, 403);
+      if (!talkback) return json({ error: "not_available", message: "TalkBack is not available on this server." }, 503);
+      try {
+        const body = await readJson(request, 4 * 1024);
+        const action = body.action;
+        if (typeof action !== "string" || !(TALKBACK_ACTIONS as readonly string[]).includes(action)) {
+          return json({ error: "invalid_input", message: `action must be one of ${TALKBACK_ACTIONS.join(", ")}.`, field: "action", allowed: TALKBACK_ACTIONS }, 400);
+        }
+        const step: Record<string, unknown> = { action };
+        if (action === "focus") {
+          for (const name of ["x", "y"] as const) {
+            const value = body[name];
+            if (!Number.isInteger(value) || (value as number) < 0 || (value as number) > 10_000) {
+              return json({ error: "invalid_input", message: `focus needs ${name}: a whole number of screen pixels. GET /ui gives a tap point for each element.`, field: name }, 400);
+            }
+            step[name] = value;
+          }
+        }
+        if (action === "rate") {
+          if (talkbackRatePercent(body.rate) === undefined) {
+            return json({ error: "invalid_input", message: `rate needs a number from ${TALKBACK_RATE.min} to ${TALKBACK_RATE.max}. 1 is normal speed.`, field: "rate", allowed: TALKBACK_RATE }, 400);
+          }
+          step.rate = body.rate;
+        }
+        const stored = await phone(identity.id, id);
+        if (!stored) return json({ error: "not_found", message: "Phone not found." }, 404);
+        if (stored.state !== "running" || stored.android_state !== "ready") return notReady(id, stored);
+        const response = await talkback(identity.id, id, step, stored.codespace_name);
+        let value: Record<string, unknown> = {};
+        try { value = await response.json() as Record<string, unknown>; } catch {}
+        if (response.status === 404 && typeof value.errorCode !== "string" && value.message === undefined) {
+          return json({ error: "runner_update_required", message: runnerUpdateMessage(id, "TalkBack") }, 503);
+        }
+        if (!response.ok) {
+          // The runner sends {error: <message>, errorCode} (phone/runner/talkback-route.mjs).
+          const failure = runnerFailure(value);
+          if (response.status === 400 && failure) return json({ error: "invalid_input", message: failure.message }, 400);
+          if (response.status === 409) return json({ error: "talkback_off", message: "TalkBack is off. Turn it on first.", fix: { method: "POST", path: `/v1/phones/${id}/talkback`, body: { action: "on" } } }, 409);
+          return json({ error: "talkback_failed", message: failure?.message ?? "The TalkBack step failed. Retry." }, response.status === 503 ? 503 : 502);
+        }
+        // Never log the spoken text: it can hold user data.
+        await act(identity, id, `TalkBack ${action.replaceAll("_", " ")}`, `POST talkback ${action}`, request);
+        return json(value);
+      } catch (error) { return fail(identity, error, "The TalkBack step failed. Retry."); }
     },
     async adb(request: Request, id: string) {
       const note = readAgentNote(request);
@@ -564,7 +630,10 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
           const result = adbResult(payload);
           await record(identity, id, args, result.exit_code, note);
           // A header, so the agent hint can see it without reading a stdout of up to 5 MB.
-          return "binary_output" in result ? json(result, 200, { "X-Emuly-Output": "binary" }) : json(result);
+          const headers: Record<string, string> = {};
+          if ("binary_output" in result) headers["X-Emuly-Output"] = "binary";
+          if ("talkback_on" in result) headers["X-Emuly-Talkback"] = "on";
+          return json(result, 200, headers);
         } catch {
           await record(identity, id, args, -1, note);
           return json({ error: "invalid_response", message: "Invalid adb response. Retry the command." }, 502);
@@ -609,6 +678,16 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
             message: `Attach at most ${ADB_UPLOAD_MAX_BYTES / (1024 * 1024)} MB in total.` }, 413);
         }
         const { args, timeout_s } = adbInput(body.args, body.timeout_s, files.length);
+        if (total > DIRECT_PUT_MAX_BYTES) {
+          // A ticket here would only meet GitHub's HTML 413. Name the route that works instead.
+          const apk = args[0] === "install";
+          return json({ error: "upload_too_large", limit_bytes: DIRECT_PUT_MAX_BYTES,
+            message: `GitHub's port proxy takes at most ${DIRECT_PUT_MAX_BYTES / (1024 * 1024)} MB in one upload. `
+              + (apk ? `Install this APK with POST /v1/phones/${id}/app-installs?direct=1 ({"source":"upload",...}), then PUT 4 MiB chunks to the direct url in the answer, or run emuly install, which does this.`
+                : args[0] === "install-multiple" ? "Install the split APKs one at a time, or make each upload at most 16 MB."
+                : `Put the file at an HTTPS URL and use POST /v1/phones/${id}/file-fetches, or split it into parts of at most 16 MB.`),
+            ...(apk ? { fix: { method: "POST", path: `/v1/phones/${id}/app-installs?direct=1` } } : {}) }, 413);
+        }
         if (!FILE_COMMANDS.has(args[0])) bad(400, "adb/upload runs only install, install-multiple or push. Send other commands to /adb.", { field: "args", allowed: ["install", "install-multiple", "push"] });
         const stored = await phone(identity.id, id);
         if (!stored) return json({ error: "not_found", message: "Phone not found." }, 404);

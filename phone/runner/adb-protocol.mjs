@@ -399,6 +399,8 @@ export function adbResult(value) {
   const out = { exit_code: /** @type {number} */ (result.exit_code), stdout: /** @type {string} */ (result.stdout), stderr: /** @type {string} */ (result.stderr) };
   // The runner saw bytes that are not text (a binary file read with cat).
   if (result.binary_output === true) Object.assign(out, { binary_output: true });
+  // TalkBack was on when the command ran (talkback-route.mjs).
+  if (result.talkback_on === true) Object.assign(out, { talkback_on: true });
   // The runner's input text report (planInputText). Only known fields pass.
   const report = /** @type {Record<string, unknown> | undefined} */ (result.input_text);
   if (report && typeof report === "object" && typeof report.typed === "string" && Array.isArray(report.fixed)) {

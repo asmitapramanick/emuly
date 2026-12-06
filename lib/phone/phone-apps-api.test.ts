@@ -188,6 +188,26 @@ test("Apps gives a direct chunk ticket only to a signed-in browser upload, and a
   assert.equal((await (await make()(get("?direct=1", "cross-site"), "one", ["app-installs", operation.id])).json()).direct, undefined);
 });
 
+test("Apps gives an agent key (the CLI) a direct chunk ticket bound to no origin, only when it asks with ?direct=1", async () => {
+  const operation = { id: "11111111-1111-4111-8111-111111111111", source: "upload", filename: "app.apk",
+    stage: "uploading", bytesReceived: 0, totalBytes: 10, canCancel: true };
+  const ticket = { url: "https://cs-a-8791.app.github.dev", ticket: "t.s", exp: 1 };
+  const asked: { origin: string }[] = [];
+  const api = createPhoneAppsApi({ user: async () => ({ id: 3, authKind: "agent" }),
+    phone: () => ({ state: "running", android_state: "ready", codespace_name: "cs-a" }),
+    runner: async () => Response.json(operation), direct: async input => { asked.push(input); return ticket; } });
+  const body = JSON.stringify({ source: "upload", key: "22222222-2222-4222-8222-222222222222", filename: "app.apk", totalBytes: 10 });
+  const post = (query: string, origin?: string) => new Request(`https://emuly.test/v1/phones/one/app-installs${query}`,
+    { method: "POST", headers: { "content-type": "application/json", ...(origin ? { origin } : {}) }, body });
+
+  assert.deepEqual((await (await api(post("?direct=1"), "one", ["app-installs"])).json()).direct, ticket);
+  assert.equal(asked.at(-1)?.origin, "", "the runner accepts this ticket only from a request with no Origin header");
+  // Without ?direct=1 the agent waits for no port check. A request with an Origin is a page, not the CLI.
+  assert.equal((await (await api(post(""), "one", ["app-installs"])).json()).direct, undefined);
+  assert.equal((await (await api(post("?direct=1", "https://evil.example"), "one", ["app-installs"])).json()).direct, undefined);
+  assert.equal(asked.length, 1);
+});
+
 test("Apps input errors name the field the agent must fix", async () => {
   const api = createPhoneAppsApi({ user: async () => ({ id: 1, authKind: "agent" }),
     phone: () => ({ state: "running", android_state: "ready" }), runner: async () => Response.json({ ok: true }) });

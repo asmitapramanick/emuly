@@ -26,6 +26,9 @@ hide_anr_dialogs() {
   adb -s "emulator-$PORT" shell settings put global hide_error_dialogs 1 >/dev/null 2>&1 || true
 }
 
+# TalkBack speech is not set up at boot: the first TalkBack on installs Piper, or eSpeak NG when
+# Piper fails (runner/talkback-route.mjs). Phones without TalkBack pay nothing.
+
 # KVM access re-fix (resets on every codespace stop/start)
 kvm_fix || exit 1
 

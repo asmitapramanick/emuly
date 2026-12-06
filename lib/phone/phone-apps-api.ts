@@ -205,10 +205,15 @@ export function createPhoneAppsApi({ user, phone, runner, upgrade, sharedAdmissi
       const wantsDirect = (route === "app-installs" && request.method === "POST")
         || (resource && !resource[2] && request.method === "GET" && new URL(request.url).searchParams.get("direct") === "1");
       // A same-origin GET carries no Origin header. Then Sec-Fetch-Site proves the page origin.
+      // An agent key (the CLI) asks with ?direct=1 and sends no Origin: its ticket is bound to the empty origin, which
+      // the runner matches only for a request with no Origin header, so no web page can use it. GitHub's proxy refuses
+      // a body over 16 MiB, so large APKs go to the phone in 4 MiB direct chunks and skip the relay.
+      const agentDirect = identity.authKind === "agent" && !request.headers.get("origin") && new URL(request.url).searchParams.get("direct") === "1";
       const origin = request.headers.get("origin") && !crossOrigin(request, identity.authKind) ? request.headers.get("origin")
-        : request.method === "GET" && request.headers.get("sec-fetch-site") === "same-origin" ? new URL(request.url).origin : null;
+        : request.method === "GET" && request.headers.get("sec-fetch-site") === "same-origin" ? new URL(request.url).origin
+        : agentDirect ? "" : null;
       let ticket: DirectChunkTicket | undefined;
-      if (direct && wantsDirect && response.ok && identity.authKind !== "agent" && origin && stored.codespace_name
+      if (direct && wantsDirect && response.ok && (identity.authKind !== "agent" || agentDirect) && origin !== null && stored.codespace_name
         && "stage" in payload && payload.stage === "uploading" && "source" in payload && payload.source === "upload" && "id" in payload) {
         try { ticket = await direct({ userId: identity.id, phoneId: id, codespaceName: stored.codespace_name, operationId: String(payload.id), origin }); }
         catch { ticket = undefined; }

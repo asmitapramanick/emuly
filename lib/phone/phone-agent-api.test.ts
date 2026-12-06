@@ -416,7 +416,7 @@ test("adb/upload checks the files and args, then returns a direct PUT with the t
     return { url: "https://space-8791.app.github.dev/adb", ticket: "t.sig", exp: 1_800_000_060_000 }; } });
   const path = `/v1/phones/${stored.id}/adb/upload`;
   const up = (body: unknown) => post(path, body, { origin: "https://emuly.test" });
-  const file = { name: "a.apk", size: 50_000_000, sha256: "c".repeat(64) };
+  const file = { name: "a.apk", size: 16 * 1024 * 1024, sha256: "c".repeat(64) };
   const ok = await api.adbUpload(up({ args: ["install", "-r", "@file0"], files: [file] }), stored.id);
   assert.equal(ok.status, 200);
   const body = await ok.json();
@@ -429,6 +429,15 @@ test("adb/upload checks the files and args, then returns a direct PUT with the t
   assert.equal((await api.adbUpload(up({ args: ["install", "@file0"], files: [{ ...file, sha256: "x" }] }), stored.id)).status, 400);
   const huge = await api.adbUpload(up({ args: ["install", "@file0"], files: [{ ...file, size: 1024 * 1024 * 1024 + 1 }] }), stored.id);
   assert.equal(huge.status, 413);
+  // Over 16 MiB GitHub's proxy refuses the PUT, so no ticket: the answer names the route that works.
+  const big = await api.adbUpload(up({ args: ["install", "@file0"], files: [{ ...file, size: 16 * 1024 * 1024 + 1 }] }), stored.id);
+  assert.equal(big.status, 413);
+  const bigBody = await big.json();
+  assert.equal(bigBody.error, "upload_too_large");
+  assert.deepEqual(bigBody.fix, { method: "POST", path: `/v1/phones/${stored.id}/app-installs?direct=1` });
+  const bigPush = await (await api.adbUpload(up({ args: ["push", "@file0", "/sdcard/x"], files: [{ ...file, size: 16 * 1024 * 1024 + 1 }] }), stored.id)).json();
+  assert.match(bigPush.message, /file-fetches/);
+  assert.equal(bigPush.fix, undefined);
   assert.equal((await api.adbUpload(up({ args: ["install", "@file0"], files: [file] }), "phone-other")).status, 404);
   assert.equal(tickets.length, 1);
 
@@ -668,4 +677,33 @@ test("an adb input error names args or timeout_s", async () => {
     assert.equal(response.status, 400);
     assert.equal((await response.json()).field, field);
   }
+});
+
+test("talkback checks the action and x, y, passes only checked fields, and maps runner replies", async () => {
+  const sent: Record<string, unknown>[] = [];
+  let reply = Response.json({ action: "next", spoken: "Sign in. Button", ms: 400 });
+  const { api } = fixture({ user: async () => ({ id: 7, authKind: "agent" }),
+    talkback: async (_userId, _id, body) => { sent.push(body); return reply; } });
+  const path = `/v1/phones/${stored.id}/talkback`;
+  const call = (body: unknown) => api.talkback(post(path, body), stored.id);
+  assert.equal((await (await call({ action: "next", extra: "x" })).json()).spoken, "Sign in. Button");
+  assert.deepEqual(sent, [{ action: "next" }]);
+  const bad = await call({ action: "swipe" });
+  assert.equal(bad.status, 400);
+  assert.equal((await bad.json()).field, "action");
+  assert.equal((await call({ action: "focus", x: 10 })).status, 400, "focus needs y");
+  assert.equal((await call({ action: "focus", x: 1.5, y: 2 })).status, 400, "whole pixels only");
+  await call({ action: "focus", x: 10, y: 20 });
+  assert.deepEqual(sent.at(-1), { action: "focus", x: 10, y: 20 });
+  assert.equal(sent.length, 2, "a refused body never reaches the runner");
+  reply = Response.json({ error: "TalkBack is off. Send {\"action\":\"on\"} first.", errorCode: "runner_error" }, { status: 409 });
+  const off = await (await call({ action: "next" })).json();
+  assert.equal(off.error, "talkback_off");
+  assert.deepEqual(off.fix.body, { action: "on" });
+  reply = Response.json({ error: "x and y must be on the screen (720x1440).", errorCode: "runner_error" }, { status: 400 });
+  assert.deepEqual(await (await call({ action: "focus", x: 9000, y: 1 })).json(), { error: "invalid_input", message: "x and y must be on the screen (720x1440)." });
+  reply = Response.json({ error: "TalkBack step failed: console closed", errorCode: "runner_error" }, { status: 503 });
+  assert.equal((await (await call({ action: "next" })).json()).error, "talkback_failed");
+  reply = Response.json({ error: "not found" }, { status: 404 });
+  assert.equal((await (await call({ action: "next" })).json()).error, "runner_update_required");
 });

@@ -57,10 +57,29 @@ export function withApiUsage<C>(route: (request: Request, context: C) => Respons
         }, () => "other")
           .then(error => usage.record({ method: request.method, pathname, headers: request.headers, status: response.status, durationMs, error }, caller));
         if (process.env.VERCEL) waitUntil(read);
-      } else count(response.status);
+      } else {
+        count(response.status);
+        if (response.ok && request.method === "POST" && pathname.endsWith("/talkback")) {
+          const read = response.clone().json().then(countTalkback, () => {});
+          if (process.env.VERCEL) waitUntil(read);
+        }
+      }
     } catch { /* Counting never changes the response. */ }
     return meterBytes(request, response, (bytesIn, bytesOut) => usage.bytes(request.method, pathname, bytesIn, bytesOut));
   };
+}
+
+/**
+ * TalkBack use, counts only: each "on", and the Piper voice install that the first "on" of a phone
+ * starts (installed, failed, or still running when the reply went).
+ */
+function countTalkback(body: { action?: unknown; voice?: { install?: unknown } }) {
+  if (body?.action !== "on") return;
+  usage.pattern("talkback_on");
+  const install = body.voice?.install;
+  if (install === "installed") usage.pattern("talkback_piper_installed");
+  else if (install === "failed") usage.pattern("talkback_piper_failed");
+  else if (install === "installing") usage.pattern("talkback_piper_slow");
 }
 
 /**

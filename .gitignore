@@ -63,3 +63,6 @@ design/brand/*.log
 
 # Local verify output (docs/verify-and-ci-plan.md)
 .verify/
+
+# TalkBack speech APKs that phone/scripts/setup.sh downloads (eSpeak, Piper)
+phone/runner/*.apk
