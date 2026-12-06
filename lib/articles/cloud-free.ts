@@ -4,12 +4,27 @@ export const CLOUD_FREE: Article = {
   path: "/run-android-emulator-in-the-cloud-free",
   title: "How to run an Android emulator in the cloud for free",
   description: "Run a full Android 16 emulator in the cloud for free, with no install and no card. Emuly starts it in your own GitHub Codespace and shows it in your browser. Steps, costs and limits.",
-  answer: "Copy the [Emuly](/) prompt and paste it into your coding agent, such as Claude Code, Codex or Cursor. Sign in to GitHub once. The agent starts an Android 16 emulator in your own GitHub Codespace, on the free hours your GitHub plan includes, and gives you a link to use it in your browser.",
+  answer: "Yes, it is free. [Emuly](/) runs an Android 16 emulator in a GitHub Codespace on your own GitHub account. It uses the free Codespaces hours that GitHub gives every account. Copy the Emuly prompt into your coding agent, such as Claude Code, Codex or Cursor. Sign in to GitHub once. The agent starts the phone and gives you a link to open it in your browser.",
   published: "2026-11-29",
   updated: "2026-12-06",
   readMin: 4,
   keywords: ["free Android emulator in the cloud", "run Android emulator online free", "cloud Android emulator free", "Android emulator in browser", "online Android emulator no install", "free Android emulator online"],
   sections: [
+    { id: "free", title: "Is it free, and what is the catch?", blocks: [
+      { p: "Emuly never bills you. The phone runs in a codespace on your GitHub account, and GitHub gives free Codespaces hours each month. The phone uses a 4-core machine, so 1 hour of phone time uses 4 core-hours." },
+      { table: { head: ["Your GitHub plan", "Free compute", "Phone time a month", "Free storage"], rows: [
+        ["GitHub Free", "120 core-hours", "About 30 h", "15 GB-month"],
+        ["GitHub Pro", "180 core-hours", "About 45 h", "20 GB-month"],
+      ] } },
+      { p: "Source: [GitHub Codespaces billing](https://docs.github.com/en/billing/concepts/product-billing/github-codespaces), checked 6 Dec 2026." },
+      { p: "**Students get GitHub Pro free.** Pro is part of the [GitHub Student Developer Pack](https://education.github.com/pack), so a student gets about 45 hours of phone time a month. Pro is also common for developers whose company pays for their GitHub account." },
+      { list: [
+        ["The hours have a limit", "You get about 30 hours a month on Free, or 45 hours on Pro."],
+        ["A stopped phone uses storage", "It costs no hours, but it counts against your free storage. Delete phones you do not need."],
+        ["The first boot is slow", "Android takes about 2 minutes to start."],
+      ] },
+      { note: "With no payment method on your GitHub account, GitHub stops the phone when your free hours run out. It does not bill you. If you added a card, set a $0 budget for Codespaces in your GitHub billing settings." },
+    ] },
     { id: "steps", title: "Start a phone in 3 steps", blocks: [
       { steps: [
         "Open [emuly.xyz](/) and click **Copy prompt**.",
@@ -18,15 +33,6 @@ export const CLOUD_FREE: Article = {
       ] },
       { p: "Open the link in any browser. You tap, type and scroll like on a real phone. Your computer only shows the video, so it needs no Android SDK, no VT-x and little RAM." },
       { facts: true },
-    ] },
-    { id: "why-free", title: "Why it is free", blocks: [
-      { p: "Emuly does not run the phone on its own servers. It runs the phone in a GitHub Codespace on **your** GitHub account. GitHub includes free Codespaces hours in every plan, and Emuly uses those hours." },
-      { list: [
-        ["GitHub Free", "120 core-hours a month. The phone uses a 4-core machine, so this is about 30 hours of phone time."],
-        ["GitHub Pro", "180 core-hours a month, about 45 hours of phone time."],
-        ["No card", "Emuly never bills you. If you stay inside your included hours, GitHub does not bill you either."],
-      ] },
-      { note: "To be safe, keep your Codespaces spending limit at $0 in your GitHub billing settings. Then GitHub stops the phone instead of billing you when the hours run out." },
     ] },
     { id: "what", title: "What you get", blocks: [
       { list: [
