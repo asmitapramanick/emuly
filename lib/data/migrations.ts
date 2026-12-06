@@ -563,4 +563,8 @@ export const MIGRATIONS = [
     INSERT INTO scheduler_changes (id, version) VALUES (1, 1) ON CONFLICT(id) DO UPDATE SET version = version + 1;
   END;
   `,
+  // events_user(user_id) is a prefix of events_user_phone_id(user_id, phone_id, id) and
+  // events_user_kind_ts(user_id, kind, ts), so those two cover every user_id query. Each events
+  // insert wrote one more index entry for nothing. Checked with EXPLAIN QUERY PLAN: all events reads use an index.
+  `DROP INDEX IF EXISTS events_user;`,
 ];
