@@ -20,6 +20,8 @@ export const metadata: Metadata = {
   description: SITE_DESCRIPTION,
   keywords: ["Android emulator in the cloud", "free Android emulator", "online Android emulator", "Android emulator for AI agents", "GitHub Codespaces Android", "cloud phone for testing"],
   alternates: { canonical: "/", types: { "text/markdown": "/index.md" } },
+  // Jam OpenAEO challenge: proves we own emuly.xyz. Remove after the challenge ends.
+  other: { "jam-challenge": "jam-467c5bd17d" },
 };
 
 const AGENTS = [

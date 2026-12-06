@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Client } from "@libsql/client";
-import { claimLease, releaseLease, renewLease } from "../data/coordination.ts";
+import { claimLease, purgeOldLeases, releaseLease, renewLease } from "../data/coordination.ts";
 import { recordSchedulerRun } from "./scheduler-health.ts";
 
 /** How often the scheduler syncs one user with GitHub, from the states of that user's phones. */
@@ -13,6 +13,8 @@ export const SYNC_TIERS = {
   stoppedMs: 30 * 60_000,
 } as const;
 
+/** Floor of the sync sleep, so a user who stays due (a failed write of synced_at) cannot spin the loop. */
+const MIN_SYNC_WAIT_MS = 250;
 export const LOOP_MS = { fast: 5_000, sync: 5_000, minute: 60_000, runner: 60_000, hourly: 60 * 60_000 } as const;
 /** The lease of /api/cron, so the old cron and this scheduler never run at the same time. */
 export const SCHEDULER_LEASE = "scheduled:reconcile";
@@ -34,6 +36,11 @@ export function dueUsers(users: { userId: number; phones: PhoneState[]; syncedAt
     .filter(user => user.syncedAt === null || now - user.syncedAt >= user.interval)
     .sort((a, b) => a.interval - b.interval || (a.syncedAt ?? 0) - (b.syncedAt ?? 0))
     .map(user => user.userId);
+}
+
+/** Shortest wait before the next sync check: 0 when a user is due now, never more than LOOP_MS.sync. */
+export function nextSyncWaitMs(waits: number[], now = 0) {
+  return Math.max(now, Math.min(LOOP_MS.sync, ...waits));
 }
 
 /** Run work for each item, at most `limit` at a time. One failure does not stop the others. */
@@ -69,7 +76,7 @@ type Log = (message: string) => void;
 /**
  * The long-running scheduler for a private VM. It replaces the 60 s /api/cron call:
  * - fast (5 s): webhook delivery;
- * - sync (5 s check): GitHub sync for each due user, by SYNC_TIERS;
+ * - sync: GitHub sync for each due user, by SYNC_TIERS. It sleeps until the next user is due (at most 5 s);
  * - minute: idle warning and idle stop, budget, diagnostics, and the heartbeat row;
  * - runner (1 min): in-place runner update of quiet running phones;
  * - hourly: retention warnings and auto-keep.
@@ -99,11 +106,15 @@ export function createScheduler({ database, parts, clock = Date.now, limit = 8, 
     });
   }
 
-  async function users() {
+  type User = { userId: number; phones: PhoneState[]; syncedAt: number | null };
+  /** The users() list as last read, and the scheduler_changes version it was read at. */
+  let cached: { version: number; list: User[] } | null = null;
+
+  async function users(): Promise<User[]> {
     const rows = (await database.execute(`SELECT p.user_id, p.state, p.android_state, s.synced_at FROM phones p
       JOIN users u ON u.id = p.user_id LEFT JOIN user_syncs s ON s.user_id = p.user_id
       WHERE u.blocked = 0 AND p.state != 'deleted' AND p.codespace_name NOT LIKE 'pending:%'`)).rows;
-    const byUser = new Map<number, { userId: number; phones: PhoneState[]; syncedAt: number | null }>();
+    const byUser = new Map<number, User>();
     for (const row of rows) {
       const userId = Number(row.user_id);
       const user = byUser.get(userId) ?? { userId, phones: [], syncedAt: row.synced_at == null ? null : Number(row.synced_at) };
@@ -113,15 +124,60 @@ export function createScheduler({ database, parts, clock = Date.now, limit = 8, 
     return [...byUser.values()];
   }
 
+  /**
+   * The users() list for the sync loop. It reads 1 row (scheduler_changes) and reads the full join only when a
+   * phone changed a tier field, a user was blocked, or the row is missing. synced_at in the list can be old:
+   * syncDue reads each due user's own row before it syncs.
+   */
+  async function syncUsers(): Promise<User[]> {
+    const row = (await database.execute("SELECT version FROM scheduler_changes WHERE id = 1")).rows[0];
+    const version = row ? Number(row.version) : null;
+    if (cached && version !== null && cached.version === version) return cached.list;
+    const list = await users();
+    cached = version === null ? null : { version, list };
+    return list;
+  }
+
+  /** The user's last finished sync, from any caller (a page visit also syncs). One primary-key read. */
+  async function syncedAt(userId: number) {
+    const row = (await database.execute({ sql: "SELECT synced_at FROM user_syncs WHERE user_id = ?", args: [userId] })).rows[0];
+    return row?.synced_at == null ? null : Number(row.synced_at);
+  }
+
+  /** Sync each due user, then return how long to sleep: until the next user is due, at most LOOP_MS.sync. */
   async function syncDue() {
-    const due = dueUsers(await users(), clock()).filter(id => !syncing.has(id));
+    const list = await syncUsers();
+    const now = clock();
+    const waits: number[] = [];
+    for (const user of list) {
+      if (syncing.has(user.userId) || user.syncedAt === null) continue;
+      const left = user.syncedAt + syncIntervalFor(user.phones) - now;
+      if (left > 0) waits.push(left);
+    }
+    const due = dueUsers(list, now).filter(id => !syncing.has(id));
+    const byId = new Map(list.map(user => [user.userId, user]));
     await eachLimited(due, limit, async userId => {
-      if (await parts.backoffLeft(userId)) return;
+      const user = byId.get(userId)!;
+      const interval = syncIntervalFor(user.phones);
+      // The list can hold an old synced_at. Another caller synced this user since: wait for that sync's interval.
+      const last = await syncedAt(userId);
+      if (last !== null && last !== user.syncedAt) {
+        user.syncedAt = last;
+        const left = last + interval - clock();
+        if (left > 0) { waits.push(left); return; }
+      }
+      const backoff = await parts.backoffLeft(userId);
+      if (backoff) { waits.push(backoff); return; }
       syncing.add(userId);
       try { await parts.sync(userId); await parts.clearBackoff(userId); }
       catch (error) { await parts.backOff(userId, error); }
       finally { syncing.delete(userId); }
+      // The sync wrote synced_at about now. Keep the list in step, so the next wake does not see this user as due.
+      user.syncedAt = clock();
+      waits.push(interval);
     });
+    const took = clock() - now;
+    return nextSyncWaitMs(waits.map(ms => ms - took), MIN_SYNC_WAIT_MS);
   }
 
   async function minute() {
@@ -133,19 +189,21 @@ export function createScheduler({ database, parts, clock = Date.now, limit = 8, 
   }
 
   async function hourly() {
+    await purgeOldLeases(database).catch(() => log("[scheduler] lease purge failed"));
     const ids = (await users()).map(user => user.userId);
     await eachLimited(ids, limit, async userId => { if (!(await parts.backoffLeft(userId))) await parts.protectRetention(userId); });
   }
 
-  /** Run work, then wait `ms` after it ends, so one loop never overlaps itself. */
-  async function loop(name: string, ms: number, work: () => Promise<void>) {
+  /** Run work, then wait `ms` after it ends, so one loop never overlaps itself. Work that returns a number sets the next wait. */
+  async function loop(name: string, ms: number, work: () => Promise<void | number>) {
     const mine = generation;
     while (!stopping && leader && generation === mine) {
       const started = clock();
-      const run = work().catch(error => log(`[scheduler] ${name} failed: ${error instanceof Error ? error.name : "unknown"}`));
+      const run = work().catch(error => { log(`[scheduler] ${name} failed: ${error instanceof Error ? error.name : "unknown"}`); });
       inFlight.add(run);
-      await run;
+      const next = await run;
       inFlight.delete(run);
+      if (typeof next === "number") { await pause(next); continue; }
       const took = clock() - started;
       if (took > ms) log(`[scheduler] ${name} took ${took} ms, more than its ${ms} ms interval`);
       await pause(Math.max(0, ms - took));
