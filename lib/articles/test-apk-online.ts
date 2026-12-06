@@ -83,7 +83,7 @@ export const APK_ONLINE: Article = {
       { table: { head: ["Tool", "Free time", "Notes"], us: "Emuly", rows: [
         ["Emuly", "About 30 h a month", "Android 16, your own codespace, API for agents."],
         ["Appetize", "0.5 h a month", "3-minute sessions. Good for short demos."],
-        ["BrowserStack App Live", "0.5 h, once", "Real phones. One-time trial."],
+        ["BrowserStack App Live", "Trial, length not stated", "Real phones. One-time trial, then paid."],
         ["ApkOnline", "None", "The site no longer loads (checked 6 Dec 2026)."],
       ] } },
       { p: "See the [full comparison of free cloud emulators](/compare)." },

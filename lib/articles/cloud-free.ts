@@ -57,7 +57,7 @@ export const CLOUD_FREE: Article = {
       { table: { head: ["Option", "Free time", "Notes"], us: "Emuly", rows: [
         ["Emuly", "About 30 h a month", "Android 16 in your own codespace. No card."],
         ["Appetize", "0.5 h a month", "3-minute sessions. Good for short demos."],
-        ["BrowserStack App Live", "0.5 h, once", "Real phones. One-time trial."],
+        ["BrowserStack App Live", "Trial, length not stated", "Real phones. One-time trial, then paid."],
         ["Local emulator", "Free", "Needs about 8 GB of RAM and VT-x on your computer."],
       ] } },
       { p: "See the [full comparison of free cloud emulators](/compare)." },

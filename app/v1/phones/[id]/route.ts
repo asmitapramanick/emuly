@@ -14,6 +14,9 @@ export const maxDuration = 150;
 
 type Context = { params: Promise<{ id: string }> };
 
+// TODO: add PATCH so agents can change settings such as idle_timeout_min on an
+// existing phone. Now it is only settable at create time, and PATCH gives method_not_allowed.
+
 /** Read one phone. Agent keys and browser sessions are both allowed. */
 async function handleGET(request: Request, context: Context) {
   const { id } = await context.params;

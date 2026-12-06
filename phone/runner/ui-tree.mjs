@@ -6,6 +6,9 @@
 //
 // parseUi() keeps only nodes an agent can use (text, a description, an id, or an action such as
 // clickable), with the tap point at the centre of each node. ?all=1 keeps every node.
+//
+// TODO: reuse the last tree when the screen did not change since the last dump (compare a cheap
+// frame hash first). This saves one `uiautomator dump` (about 1 s) for each tap on an @e ref.
 
 export const UI_TRY_DELAYS_MS = [300, 700, 1200];
 // The phone link gives the runner 20 s. Stop retrying before that.
