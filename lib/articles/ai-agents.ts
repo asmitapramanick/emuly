@@ -32,6 +32,7 @@ export const AI_AGENTS: Article = {
         "Sign in to GitHub once when the agent asks. The agent does every other step.",
       ] },
       { p: "The agent installs a small skill that tells it how to use the API. Then it starts a phone, waits for Android, and gives you a link to see the screen in your browser." },
+      { p: "In my runs, Claude Code starts an Emuly phone, installs an app and tests the login in about 3 minutes." },
       { facts: true },
     ] },
     { id: "can-do", title: "What your agent can do", blocks: [
