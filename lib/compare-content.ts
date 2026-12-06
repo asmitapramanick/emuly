@@ -3,7 +3,7 @@
 
 import { REPO_URL, factsMarkdown } from "./site-content";
 
-export const COMPARE_CHECKED = "November 2026";
+export const COMPARE_CHECKED = "December 2026";
 export const COMPARE_TITLE = "Free Android emulators online, compared";
 export const COMPARE_DESCRIPTION =
   "How much free Android emulator time you get in the cloud from Emuly, Revyl, Ramus, Phonebox, Limrun, Appetize, BrowserStack, Genymotion Cloud, TestingBot and Browserling, with no install.";
