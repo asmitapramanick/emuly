@@ -41,6 +41,14 @@ export const APK_ONLINE: Article = {
       ] } },
       { p: "An `.aab` file does not install directly. Convert it to an APK with `bundletool build-apks --mode=universal` first." },
     ] },
+    { id: "local", title: "Test against your local code", blocks: [
+      { p: "The phone is in the cloud, but it can still work with the code on your computer." },
+      { list: [
+        ["Reach your local server", "Run `emuly link <phone> 3000`. The app on the phone can now call `localhost:3000` on your computer, so you test against your local backend."],
+        ["Hot reload", "Run `emuly dev <phone> 8081`. Your local `adb` sees the phone, so `flutter run` and React Native hot reload work like with a phone on a cable."],
+        ["Use your network", "Run `emuly proxy <phone>`. The phone sends its traffic through your computer, so your VPN, local DNS and country apply. Run `emuly proxy <phone> off` to stop."],
+      ] },
+    ] },
     { id: "what", title: "What you can test", blocks: [
       { list: [
         ["Your own app", "Debug and release builds, with logs from `adb logcat`."],
@@ -48,6 +56,9 @@ export const APK_ONLINE: Article = {
         ["Several versions", "Install an update over the old version to test an upgrade."],
         ["Screen sizes", "Pick a phone or a tablet screen when you create the phone."],
         ["A video for a bug report", "Record the screen as an MP4, with a caption for each step."],
+        ["Crashes", "See the app's crashes, ANRs and installs as events, without reading all of `adb logcat`."],
+        ["Accessibility", "Step through the app with TalkBack. A recording can include subtitles of what TalkBack said."],
+        ["Test files", "Download a file from a URL onto the phone, for example a photo or a PDF to open in your app."],
       ] },
     ] },
     { id: "safe", title: "Is it safe to upload an APK?", blocks: [
