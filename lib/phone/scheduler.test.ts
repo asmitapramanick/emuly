@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createClient } from "../data/async-database.ts";
 import { migrateHosted } from "../data/hosted-migrations.ts";
-import { withLease, CoordinationBusyError } from "../data/coordination.ts";
+import { withLease, CoordinationBusyError, leaseHeld } from "../data/coordination.ts";
 import { createScheduler, dueUsers, nextSyncWaitMs, eachLimited, syncIntervalFor, SYNC_TIERS, type SchedulerParts } from "./scheduler.ts";
 import { schedulerHealth } from "./scheduler-health.ts";
 
@@ -237,7 +237,6 @@ test("stop waits for running work and then gives the lease back", async () => {
     await wait(60);
     await scheduler.stop(2000);
     assert.equal(finished, true);
-    const lease = (await client.execute("SELECT 1 FROM coordination_leases WHERE resource = 'scheduled:reconcile'")).rows;
-    assert.equal(lease.length, 0);
+    assert.equal(await leaseHeld(client, "scheduled:reconcile"), false, "the lease is given back");
   } finally { client.close(); }
 });

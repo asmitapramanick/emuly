@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Client } from "@libsql/client";
-import { claimLease, releaseLease, renewLease } from "../data/coordination.ts";
+import { claimLease, purgeOldLeases, releaseLease, renewLease } from "../data/coordination.ts";
 import { recordSchedulerRun } from "./scheduler-health.ts";
 
 /** How often the scheduler syncs one user with GitHub, from the states of that user's phones. */
@@ -189,6 +189,7 @@ export function createScheduler({ database, parts, clock = Date.now, limit = 8, 
   }
 
   async function hourly() {
+    await purgeOldLeases(database).catch(() => log("[scheduler] lease purge failed"));
     const ids = (await users()).map(user => user.userId);
     await eachLimited(ids, limit, async userId => { if (!(await parts.backoffLeft(userId))) await parts.protectRetention(userId); });
   }

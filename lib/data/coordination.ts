@@ -31,8 +31,17 @@ export async function renewLease(database: DatabaseQueries, resource: string, ow
     WHERE resource = ? AND owner = ? AND expires_at > ${now}`, args: [resource, owner] });
   return result.rowsAffected > 0;
 }
+/**
+ * Free the lease at once: it expires now, and the row stays. The next claim of the same resource then
+ * updates the row (1 row written on Turso) and does not insert it again (2 rows: the row and its key index).
+ * Measured on sqld 0.24.32: claim + DELETE = 3 rows written, claim + this = 2. purgeOldLeases removes old rows.
+ */
 export async function releaseLease(database: DatabaseQueries, resource: string, owner: string) {
-  await database.execute({ sql: "DELETE FROM coordination_leases WHERE resource = ? AND owner = ?", args: [resource, owner] });
+  await database.execute({ sql: `UPDATE coordination_leases SET expires_at = ${now} WHERE resource = ? AND owner = ?`, args: [resource, owner] });
+}
+/** Delete lease rows that expired more than a day ago: one-time resources (boot:<id>, direct-public:<cs>:<boot>). */
+export async function purgeOldLeases(database: DatabaseQueries) {
+  await database.execute(`DELETE FROM coordination_leases WHERE expires_at < ${now} - 86400000`);
 }
 export async function withLease<T>(database: DatabaseQueries, resource: string, work: () => Promise<T>, waitMs = 0): Promise<T> {
   const owner = randomUUID();
