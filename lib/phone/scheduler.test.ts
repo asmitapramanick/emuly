@@ -54,6 +54,57 @@ test("syncDue returns the time until the booting user is due again", async () =>
   } finally { client.close(); }
 });
 
+test("the sync loop reads the phones join only after a phone or a block changes; a new phone still syncs on the next wake", async () => {
+  const { client } = await database();
+  try {
+    let now = NOW;
+    let joins = 0;
+    const counted = new Proxy(client, { get: (target, key) => key !== "execute" ? Reflect.get(target, key)
+      : (statement: Parameters<typeof client.execute>[0]) => {
+        if (JSON.stringify(statement).includes("JOIN users")) joins++;
+        return target.execute(statement);
+      } });
+    const record: string[] = [];
+    const scheduler = createScheduler({ database: counted, parts: fakeParts(record), clock: () => now, log: () => {} });
+    await scheduler.syncDue();
+    assert.equal(joins, 1);
+    // The fake sync does not write user_syncs; write what the real sync gate writes.
+    for (const id of [1, 2, 3]) await client.execute({ sql: "INSERT INTO user_syncs (user_id, next_at, synced_at) VALUES (?, 0, ?)", args: [id, now] });
+    now += 1_000;
+    await scheduler.syncDue();
+    assert.equal(joins, 1, "nothing changed: no join");
+    await client.execute("UPDATE phones SET last_activity_at = '2026-11-20' WHERE id = 'p2'");
+    await scheduler.syncDue();
+    assert.equal(joins, 1, "a field the tiers do not use: no join");
+    await client.executeMultiple(`INSERT INTO users (id, github_id, login, token_cipher, token_scopes, created_at, last_seen_at)
+      VALUES (4, 14, 'd', X'00', 'codespace', '2026-01-01', '2026-01-01');
+      INSERT INTO phones (id, user_id, codespace_name, repo_full_name, machine, state, android_state, created_at, idle_timeout_min)
+      VALUES ('p4', 4, 's4', 'r/t', 'm', 'booting', 'idle', '2026-11-01', 30);`);
+    record.length = 0;
+    await scheduler.syncDue();
+    assert.equal(joins, 2);
+    assert.deepEqual(record, ["sync:4"], "the new phone syncs on the next wake");
+    await client.execute("UPDATE users SET blocked = 1 WHERE id = 4");
+    await scheduler.syncDue();
+    assert.equal(joins, 3, "a block changes the list");
+  } finally { client.close(); }
+});
+
+test("a user that a page visit synced since the list was read is not synced again", async () => {
+  const { client } = await database();
+  try {
+    let now = NOW;
+    const record: string[] = [];
+    const scheduler = createScheduler({ database: client, parts: fakeParts(record), clock: () => now, log: () => {} });
+    await scheduler.syncDue();
+    now += 11_000;
+    await client.execute({ sql: "INSERT INTO user_syncs (user_id, next_at, synced_at) VALUES (1, 0, ?)", args: [now - 2_000] });
+    record.length = 0;
+    assert.equal(await scheduler.syncDue(), 5_000, "capped at 5 s; user 1 is due again in 8 s");
+    assert.deepEqual(record, [], "user 1 synced 2 s ago from a page: wait, no second GitHub call");
+  } finally { client.close(); }
+});
+
 test("eachLimited runs at most `limit` at a time and runs every item even after a failure", async () => {
   let active = 0; let peak = 0; const done: number[] = [];
   await eachLimited([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], 4, async item => {

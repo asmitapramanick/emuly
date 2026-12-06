@@ -106,11 +106,15 @@ export function createScheduler({ database, parts, clock = Date.now, limit = 8, 
     });
   }
 
-  async function users() {
+  type User = { userId: number; phones: PhoneState[]; syncedAt: number | null };
+  /** The users() list as last read, and the scheduler_changes version it was read at. */
+  let cached: { version: number; list: User[] } | null = null;
+
+  async function users(): Promise<User[]> {
     const rows = (await database.execute(`SELECT p.user_id, p.state, p.android_state, s.synced_at FROM phones p
       JOIN users u ON u.id = p.user_id LEFT JOIN user_syncs s ON s.user_id = p.user_id
       WHERE u.blocked = 0 AND p.state != 'deleted' AND p.codespace_name NOT LIKE 'pending:%'`)).rows;
-    const byUser = new Map<number, { userId: number; phones: PhoneState[]; syncedAt: number | null }>();
+    const byUser = new Map<number, User>();
     for (const row of rows) {
       const userId = Number(row.user_id);
       const user = byUser.get(userId) ?? { userId, phones: [], syncedAt: row.synced_at == null ? null : Number(row.synced_at) };
@@ -120,9 +124,29 @@ export function createScheduler({ database, parts, clock = Date.now, limit = 8, 
     return [...byUser.values()];
   }
 
+  /**
+   * The users() list for the sync loop. It reads 1 row (scheduler_changes) and reads the full join only when a
+   * phone changed a tier field, a user was blocked, or the row is missing. synced_at in the list can be old:
+   * syncDue reads each due user's own row before it syncs.
+   */
+  async function syncUsers(): Promise<User[]> {
+    const row = (await database.execute("SELECT version FROM scheduler_changes WHERE id = 1")).rows[0];
+    const version = row ? Number(row.version) : null;
+    if (cached && version !== null && cached.version === version) return cached.list;
+    const list = await users();
+    cached = version === null ? null : { version, list };
+    return list;
+  }
+
+  /** The user's last finished sync, from any caller (a page visit also syncs). One primary-key read. */
+  async function syncedAt(userId: number) {
+    const row = (await database.execute({ sql: "SELECT synced_at FROM user_syncs WHERE user_id = ?", args: [userId] })).rows[0];
+    return row?.synced_at == null ? null : Number(row.synced_at);
+  }
+
   /** Sync each due user, then return how long to sleep: until the next user is due, at most LOOP_MS.sync. */
   async function syncDue() {
-    const list = await users();
+    const list = await syncUsers();
     const now = clock();
     const waits: number[] = [];
     for (const user of list) {
@@ -133,14 +157,24 @@ export function createScheduler({ database, parts, clock = Date.now, limit = 8, 
     const due = dueUsers(list, now).filter(id => !syncing.has(id));
     const byId = new Map(list.map(user => [user.userId, user]));
     await eachLimited(due, limit, async userId => {
+      const user = byId.get(userId)!;
+      const interval = syncIntervalFor(user.phones);
+      // The list can hold an old synced_at. Another caller synced this user since: wait for that sync's interval.
+      const last = await syncedAt(userId);
+      if (last !== null && last !== user.syncedAt) {
+        user.syncedAt = last;
+        const left = last + interval - clock();
+        if (left > 0) { waits.push(left); return; }
+      }
       const backoff = await parts.backoffLeft(userId);
       if (backoff) { waits.push(backoff); return; }
       syncing.add(userId);
       try { await parts.sync(userId); await parts.clearBackoff(userId); }
       catch (error) { await parts.backOff(userId, error); }
       finally { syncing.delete(userId); }
-      // The sync wrote synced_at now. A changed phone state can only shorten this, and the cap covers that.
-      waits.push(syncIntervalFor(byId.get(userId)!.phones));
+      // The sync wrote synced_at about now. Keep the list in step, so the next wake does not see this user as due.
+      user.syncedAt = clock();
+      waits.push(interval);
     });
     const took = clock() - now;
     return nextSyncWaitMs(waits.map(ms => ms - took), MIN_SYNC_WAIT_MS);

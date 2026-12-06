@@ -541,4 +541,26 @@ export const MIGRATIONS = [
   ALTER TABLE display_settings ADD COLUMN star_prompt_next_at TEXT;
   ALTER TABLE display_settings ADD COLUMN star_prompt_done INTEGER NOT NULL DEFAULT 0;
   `,
+  // One counter the scheduler reads at each sync wake-up (lib/phone/scheduler.ts): 1 row, not the
+  // ~600-row phones join. The triggers raise it when a phone row changes a field the sync tiers use,
+  // or when a user is blocked or unblocked. Unchanged counter: the scheduler keeps its list in memory.
+  `
+  CREATE TABLE scheduler_changes (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL);
+  INSERT INTO scheduler_changes (id, version) VALUES (1, 1);
+  CREATE TRIGGER scheduler_phone_insert AFTER INSERT ON phones BEGIN
+    INSERT INTO scheduler_changes (id, version) VALUES (1, 1) ON CONFLICT(id) DO UPDATE SET version = version + 1;
+  END;
+  CREATE TRIGGER scheduler_phone_delete AFTER DELETE ON phones BEGIN
+    INSERT INTO scheduler_changes (id, version) VALUES (1, 1) ON CONFLICT(id) DO UPDATE SET version = version + 1;
+  END;
+  CREATE TRIGGER scheduler_phone_update AFTER UPDATE OF user_id, state, android_state, codespace_name ON phones
+    WHEN OLD.user_id IS NOT NEW.user_id OR OLD.state IS NOT NEW.state OR OLD.android_state IS NOT NEW.android_state
+      OR OLD.codespace_name IS NOT NEW.codespace_name
+  BEGIN
+    INSERT INTO scheduler_changes (id, version) VALUES (1, 1) ON CONFLICT(id) DO UPDATE SET version = version + 1;
+  END;
+  CREATE TRIGGER scheduler_user_blocked AFTER UPDATE OF blocked ON users WHEN OLD.blocked IS NOT NEW.blocked BEGIN
+    INSERT INTO scheduler_changes (id, version) VALUES (1, 1) ON CONFLICT(id) DO UPDATE SET version = version + 1;
+  END;
+  `,
 ];
