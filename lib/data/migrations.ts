@@ -567,4 +567,7 @@ export const MIGRATIONS = [
   // events_user_kind_ts(user_id, kind, ts), so those two cover every user_id query. Each events
   // insert wrote one more index entry for nothing. Checked with EXPLAIN QUERY PLAN: all events reads use an index.
   `DROP INDEX IF EXISTS events_user;`,
+  // Google Play phones (docs/play-store-plan.md): 1 = made from the Play Store devcontainer and image.
+  // Fixed when the phone is made.
+  `ALTER TABLE phones ADD COLUMN play_store INTEGER NOT NULL DEFAULT 0;`,
 ];

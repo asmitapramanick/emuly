@@ -161,6 +161,17 @@ Android 16 image. Only the screen size and density change. `GET /v1/phones` show
 - The type is fixed when the phone is made. A different type needs a new phone.
 - `galaxy_size` copies only the screen. Do not say that it is a real Samsung phone.
 
+## Google Play phones
+
+`POST /v1/phones` takes an optional `play_store` boolean. `true` makes a phone with the Play Store.
+The default is `false`. The choice is fixed: a phone cannot change it later. `GET /v1/phones` shows `play_store`.
+
+- Use `play_store: true` only when the user needs an app from the Play Store, or Google sign-in.
+  For your own APKs, use a standard phone.
+- A Google Play phone has no root. Writable system and CA certificates answer **409**.
+- The user signs in to Google on the phone screen. Never ask for the password, and never type it.
+- Some apps check Play Integrity and refuse to run on an emulator. Tell the user if an app refuses.
+
 ## Decide yourself, but ask before critical actions
 
 Do reversible actions that cost nothing without asking: read state, take screenshots,
