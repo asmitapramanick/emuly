@@ -68,13 +68,20 @@ sudo mkdir -p "$SDK_DIR"
 sudo chown -R "$(id -u):$(id -g)" "$SDK_DIR"
 ph_begin sdk_tools
 disposition=already_present
-if [ ! -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+# .emuly-ok is written after the move ends. A move that stopped half way (a full disk, 7 Dec 2026)
+# leaves bin/sdkmanager without its lib/ jars, and every later sdkmanager call fails.
+# An install from before the marker that has its jars counts as good, so it is not downloaded again.
+if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ] && [ ! -f "$SDK_DIR/cmdline-tools/latest/.emuly-ok" ]   && [ -n "$(ls -A "$SDK_DIR/cmdline-tools/latest/lib/repository" 2>/dev/null)" ]; then
+  touch "$SDK_DIR/cmdline-tools/latest/.emuly-ok"
+fi
+if [ ! -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ] || [ ! -f "$SDK_DIR/cmdline-tools/latest/.emuly-ok" ]; then
   disposition=installed
   curl -fsSL "$CMD_TOOLS_URL" -o /tmp/tools.zip
   rm -rf /tmp/tools && unzip -qq /tmp/tools.zip -d /tmp/tools
   rm -rf "$SDK_DIR/cmdline-tools" /tmp/tools.zip
   mkdir -p "$SDK_DIR/cmdline-tools/latest"
   mv /tmp/tools/cmdline-tools/* "$SDK_DIR/cmdline-tools/latest/"
+  touch "$SDK_DIR/cmdline-tools/latest/.emuly-ok"
 fi
 ph_end succeeded none "$disposition"
 export ANDROID_HOME="$SDK_DIR"
