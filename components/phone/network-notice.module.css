@@ -18,15 +18,10 @@
 .handle { display: none; }
 .hero { padding: 22px 20px 14px; border-bottom: 1px solid var(--line2); background: color-mix(in srgb, var(--accent) 5%, var(--panel)); }
 .body { padding: 18px 22px 20px; }
-.head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+.head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .head h2 { margin: 0; font: 500 18px var(--font-display), sans-serif; letter-spacing: -.02em; }
 .x { flex: none; width: 28px; height: 28px; margin: -3px -6px 0 0; border: 0; border-radius: 50%; background: transparent; color: var(--dim); font-size: 20px; line-height: 1; cursor: pointer; transition: background .15s, color .15s; }
 .x:hover { background: var(--panel2); color: var(--text); }
-.summary { margin: 0 0 14px; font-size: 13.5px; line-height: 1.5; color: var(--dim); }
-.steps { margin: 0 0 18px; padding: 0; list-style: none; display: grid; gap: 8px; }
-.steps li { display: flex; align-items: baseline; gap: 10px; font-size: 13.5px; line-height: 1.45; }
-.num { flex: none; width: 12px; color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; }
-.copy { width: 100%; justify-content: center; min-height: 40px; border-radius: 12px; }
 .sources { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 16px; font-size: 12px; color: var(--dim); }
 .sources a { color: var(--dim); text-decoration: none; transition: color .15s; }
 .sources a:hover { color: var(--accent); }
@@ -45,3 +40,14 @@
 }
 
 @media (prefers-reduced-motion: reduce) { .sheet, .sheet::backdrop { animation: none; transition: none; } }
+.link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+.link:hover { text-decoration-color: var(--accent); }
+/* Phones cannot open the desktop window, so the step is only for wide screens. */
+@media (max-width: 640px) { .directStep { display: none !important; } }
+.or { display: flex; align-items: center; gap: 10px; margin: 10px 0; font-size: 12px; color: var(--dim); }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line2); }
+.copy { width: 100%; justify-content: center; min-height: 38px; border-radius: 12px; }
+/* The stage around it caps p at 29ch; the dialog text uses the full width. */
+.sheet .body p { max-width: none; }
+.line { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--text); }
+.line + .copy { margin-top: 12px; }

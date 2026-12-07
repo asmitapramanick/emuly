@@ -6,7 +6,7 @@ import s from "@/components/phone/network-notice.module.css";
 import { NetworkDiagram } from "@/components/phone/network-diagram";
 
 /** A small tag on the side of the page. A click opens short fix steps and a prompt for the user's agent. */
-export function NetworkNotice() {
+export function NetworkNotice({ onDirect }: { onDirect?: () => void }) {
   const [open, setOpen] = useState(false);
   const [hidden, setHidden] = useState(false);
   if (hidden) return null;
@@ -15,14 +15,14 @@ export function NetworkNotice() {
       <button type="button" className={s.open} onClick={() => setOpen(true)}><span aria-hidden="true">⚠</span> {ui.peek}</button>
       <button type="button" className={s.hide} aria-label="Hide network notice" onClick={() => setHidden(true)}>×</button>
     </div>
-    {open && <Sheet close={() => setOpen(false)} />}
+    {open && <Sheet close={() => setOpen(false)} onDirect={onDirect && (() => { setOpen(false); onDirect(); })} />}
   </>;
 }
 
 const CLOSE_MS = 260;
 
 /** A centered card on wide screens; on phones, a bottom drawer that the user can drag down to close. */
-function Sheet({ close }: { close: () => void }) {
+function Sheet({ close, onDirect }: { close: () => void; onDirect?: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [closing, setClosing] = useState(false);
   const drag = useRef<{ y: number; dy: number; t: number } | null>(null);
@@ -79,8 +79,9 @@ function Sheet({ close }: { close: () => void }) {
         <h2>{ui.title}</h2>
         <button type="button" className={s.x} aria-label="Close" onClick={dismiss}>×</button>
       </header>
-      <p className={s.summary}>{ui.summary}</p>
-      <ol className={s.steps}>{ui.fix.map((step, i) => <li key={step}><span className={s.num} aria-hidden="true">{i + 1}</span>{step}</li>)}</ol>
+      {onDirect && <p className={`${s.line} ${s.directStep}`}>Connect straight from your computer. No settings. <button type="button" className={s.link} onClick={onDirect}>Show me</button></p>}
+      {onDirect && <div className={`${s.or} ${s.directStep}`} aria-hidden="true">or</div>}
+      <p className={s.line}>Set your DNS to 1.1.1.1, turn on Secure DNS, or try another network.</p>
       <CopyButton className={s.copy} text={ui.agentPrompt} label="Copy prompt for your agent" />
       <footer className={s.sources}>
         <span>Sources</span>
