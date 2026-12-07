@@ -5,6 +5,7 @@ import { Brand } from "@/components/shell/topbar";
 import { CopyButton } from "@/components/ui/copy-button";
 import { CHANGELOG } from "../../../lib/changelog";
 import { ChangelogVideo } from "./changelog-video";
+import { UpdateFloat } from "./update-float";
 import s from "./changelog.module.css";
 
 const TITLE = "Changelog — Emuly";
@@ -17,6 +18,14 @@ export const metadata: Metadata = {
   alternates: { canonical: "/changelog" },
   openGraph: { type: "website", url: "/changelog", title: TITLE, description: DESCRIPTION, siteName: "Emuly" },
 };
+
+// "Update" in the header: one prompt that updates the agent's emuly-playbook skill and the emuly CLI.
+// It names the files in the repo so the agent can check what changed before it updates.
+const UPDATE_PROMPT = `Install or update the Emuly skill and CLI to the newest version (source: https://github.com/codewarnab/emuly).
+
+1. Run: npx skills add https://emuly.xyz -g -a <your agent id> -y. This installs the emuly-playbook skill, or updates it if you have it. Without Node, download https://emuly.xyz/.well-known/skills/emuly-playbook/ into your skills folder.
+2. Run emuly once, so the CLI updates itself. If emuly is not set up, follow the setup prompt on https://emuly.xyz/.
+3. Read the new SKILL.md and tell me the old and new versions in one line.`;
 
 const fmt = new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 
@@ -34,9 +43,11 @@ export default function ChangelogPage() {
     <header className={s.header}>
       <div className={s.bar}>
         <div className={s.brand}><Brand /><span className={s.sep} aria-hidden="true">/</span><h1>Changelog</h1></div>
-        <div className={s.actions}><Link href="/">Home</Link><ThemeToggle /></div>
+        <div className={s.actions}>
+          <Link href="/">Home</Link><ThemeToggle /></div>
       </div>
     </header>
+    <UpdateFloat prompt={UPDATE_PROMPT} version={entries[0]?.version ?? ""} />
     <main id="main-content" tabIndex={-1} className={s.main}>
       {entries.map(e => <section key={e.date} id={e.date} className={s.entry} aria-labelledby={`t-${e.date}`}>
         <div className={s.side}>
