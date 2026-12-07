@@ -570,16 +570,13 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
         noteAdbArgs(request, args);
         const timeout_s = input.timeout_s;
         loggable = true;
-        // Future (decided 2026-12-08, not done yet): `exec-out screencap -p` is about 90% of this route's
-        // Fast Origin Transfer (Dec 4-7: about 3,500 calls, about 880 MB of full 720x1440 PNGs of about 250 KB).
-        // The skill already says to use /screenshot, but old skills and custom scripts still call it.
-        // Plan: the runner answers this exact command with JPEG q85 at FULL size (about 80-100 KB, about 3x less),
-        // and sends an X-Emuly-Hint header that points to /screenshot. `"full": true` keeps the exact PNG.
-        // Do not halve the size: small text gets about 6 px high, agents misread it, and retries cost more.
-        // Other options to measure first: WebP lossy q80 (about 25-35% smaller than JPEG at the same quality),
-        // WebP lossless or oxipng (exact pixels, about 20-40% smaller than PNG), AVIF (smaller, slow to encode),
-        // a frame diff (send nothing or only the changed area when the screen did not change),
-        // and a short retry_after on failures (650 screencaps failed and were sent again at once).
+        // Future (not done yet): `exec-out screencap -p` sends full PNGs and is most of this route's
+        // Fast Origin Transfer. The skill already says to use /screenshot, but old clients still call it.
+        // Plan: the runner answers this exact command with JPEG q85 at FULL size (about 3x fewer bytes)
+        // and a hint header that points to /screenshot. `"full": true` keeps the exact PNG.
+        // Do not halve the size: small text gets too small to read, and retries cost more.
+        // Other options to measure first: WebP lossy, WebP lossless or oxipng (exact pixels), AVIF,
+        // a frame diff (send nothing when the screen did not change), and retry_after on failures.
         const download = isDownload(args);
         const binary = download || request.headers.get("accept")?.includes("image/png") === true || isScreencap(args);
         const files = uploaded.length
