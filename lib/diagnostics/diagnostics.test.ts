@@ -61,6 +61,22 @@ test("remote delivery commits a cursor with validated records, deduplicates comp
   } finally { f.close(); }
 });
 
+test("a stop closes a startup whose Android booted as succeeded, and one without a boot as cancelled", async () => {
+  const f = await fixture();
+  try {
+    const outcome = async (id: string) => (await f.database.execute({ sql: "SELECT outcome FROM diagnostic_operations WHERE id = ?", args: [id] })).rows[0]?.outcome;
+    const booted = (await f.store.operation(1, "phone-aaaa", "create"))!;
+    await f.store.write(booted, { ...record, producer: "server", code: "android_boot", finishedAt: ts, durationMs: 9, outcome: "succeeded" });
+    await f.store.write(booted, { ...record, stepId: "c".repeat(32), sequence: 2 });
+    await f.store.cancel(1, "phone-aaaa", true);
+    assert.equal(await outcome(booted), "succeeded");
+    const pending = (await f.store.operation(1, "phone-aaaa", "resume"))!;
+    await f.store.write(pending, { ...record, stepId: "d".repeat(32), sequence: 3 });
+    await f.store.cancel(1, "phone-aaaa", true);
+    assert.equal(await outcome(pending), "cancelled");
+  } finally { f.close(); }
+});
+
 test("a cursor write that fails rolls back its steps, and two concurrent deliveries count once", async () => {
   const f = await fixture();
   try {
