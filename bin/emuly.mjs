@@ -562,7 +562,10 @@ async function linkReady(phone, ports, route, alive, ms = 30_000) {
 /** Route A. Resolves "stopped" on Ctrl-C, or rejects with the reason when ssh ends. */
 function runSsh(codespace, targets, onReady, stopSignal, env = process.env, locals = []) {
   return new Promise((resolve, reject) => {
-    const args = ["codespace", "ssh", "-c", codespace, "--", "-N", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30",
+    const args = ["codespace", "ssh", "-c", codespace, "--", "-N",
+      // The codespace runs OpenSSH 8.2 (Ubuntu 20.04, no post-quantum key exchange). GitHub's tunnel adds TLS around it,
+      // so the OpenSSH 10.1+ warning is only noise. IgnoreUnknown keeps older ssh clients working.
+      "-o", "IgnoreUnknown=WarnWeakCrypto", "-o", "WarnWeakCrypto=no", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30",
       ...(locals.length ? ["-C"] : []), ...locals.flatMap(spec => ["-L", spec]),
       ...[...targets].flatMap(([port, target]) => ["-R", `${port}:${bracketHost(target.host)}:${target.port}`])];
     const child = spawn("gh", args, { env, stdio: ["ignore", "ignore", "pipe"] });
