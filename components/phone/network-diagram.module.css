@@ -1,0 +1,22 @@
+.svg { display: block; overflow: visible; }
+.label { font-size: 11px; fill: var(--dim); letter-spacing: .01em; }
+.tagBad { font-size: 10.5px; fill: #e5484d; letter-spacing: .02em; }
+.tagOk { font-size: 10.5px; fill: var(--accent); letter-spacing: .02em; }
+.device { fill: var(--panel); stroke: color-mix(in srgb, var(--text) 70%, transparent); stroke-width: 1.5; stroke-linejoin: round; }
+.screen { fill: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
+.bar { fill: color-mix(in srgb, var(--text) 50%, transparent); }
+.ink { fill: var(--accent); }
+.inkSoft { fill: color-mix(in srgb, var(--accent) 45%, transparent); }
+.wall { fill: color-mix(in srgb, #e5484d 10%, var(--panel)); stroke: #e5484d; stroke-width: 1.5; }
+.wallX { stroke: #e5484d; stroke-width: 1.8; stroke-linecap: round; }
+.relay { fill: var(--panel); stroke: color-mix(in srgb, var(--accent) 60%, transparent); stroke-width: 1.5; }
+.fastLine { fill: none; stroke: color-mix(in srgb, #e5484d 40%, transparent); stroke-width: 1.5; stroke-dasharray: 1 5; stroke-linecap: round; }
+.relayTrack { fill: none; stroke: color-mix(in srgb, var(--accent) 18%, transparent); stroke-width: 6; stroke-linecap: round; }
+.relayFlow { fill: none; stroke: color-mix(in srgb, var(--accent) 55%, transparent); stroke-width: 1.5; stroke-dasharray: 4 8; stroke-linecap: round; animation: flow 1.6s linear infinite; }
+@keyframes flow { to { stroke-dashoffset: -24; } }
+/* Fast dots travel toward the wall, then fade out there. */
+.fastDot { fill: #e5484d; offset-path: path("M104 62 C160 30 240 30 296 62"); animation: fast 1.65s cubic-bezier(.4, 0, 1, 1) infinite; opacity: 0; }
+@keyframes fast { 0% { offset-distance: 0%; opacity: 0; } 12% { opacity: 1; } 40% { offset-distance: 42%; opacity: 1; } 52% { offset-distance: 44%; opacity: 0; } 100% { offset-distance: 44%; opacity: 0; } }
+.relayDot { fill: var(--accent); offset-path: path("M104 84 C150 128 250 128 296 84"); animation: relay 3.6s cubic-bezier(.45, 0, .55, 1) infinite; opacity: 0; }
+@keyframes relay { 0% { offset-distance: 0%; opacity: 0; } 8% { opacity: 1; } 92% { opacity: 1; } 100% { offset-distance: 100%; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .fastDot, .relayDot { display: none; } .relayFlow { animation: none; } }

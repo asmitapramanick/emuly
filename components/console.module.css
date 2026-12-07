@@ -519,7 +519,8 @@
 .pcard .cardHint, .pcard .cardRetention { font-size: 13px; }
 @media (max-width: 680px) { .grid { grid-template-columns: 1fr; } }
 /* Dashboard fills the screen so the facts row sits at the bottom. */
-.dashWrap { display: flex; flex-direction: column; min-height: calc(100dvh - 72px); }
+.dashWrap { display: flex; flex-direction: column; min-height: calc(100dvh - 88px); }
+@media (max-width: 900px) { .dashWrap { min-height: calc(100dvh - 76px); } }
 .dashWrap > .facts { margin-top: auto; padding-top: 48px; }
 /* Empty dashboard */
 .emptyPhones { text-align: center; padding: 56px 24px 48px; border: 1px dashed var(--line); border-radius: 20px; }
