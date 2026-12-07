@@ -61,6 +61,7 @@ Run one test file: `node --expose-gc --conditions=react-server --test --experime
 
 - Before you push, run `pnpm lint`, `pnpm test` and `pnpm build`. The pre-push hook (`.githooks/pre-push`, on after `pnpm install`) runs lint and test for you.
 - Production is Vercel `bom1` with a Turso database in `aws-ap-south-1`. Pushes to `main` deploy.
+- **Scheduler:** after each deploy to Vercel, also deploy the same commit to the scheduler on the OCI VM (`emuly-scheduler`). Vercel does not update it. A stale copy keeps old runners on the phones. Steps: `deploy/vm/SCHEDULER.md` ("Update").
 - **Schema:** add a new entry at the end of `MIGRATIONS` in `lib/data/migrations.ts`. Never edit an old entry.
 - **Migrate production before you push** code that reads a new column. Vercel does not run migrations. Use the Turso CLI:
   ```sh
