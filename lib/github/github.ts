@@ -87,6 +87,8 @@ export type CreateCodespace = {
   repository_id: number;
   machine: string;
   devcontainer_path?: string;
+  /** Branch to create from. Unset: the repository's default branch. */
+  ref?: string;
   idle_timeout_minutes: number;
   retention_period_minutes: number;
   /** The public IP of the person or agent. GitHub creates the codespace in the region closest to it. */

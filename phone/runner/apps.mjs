@@ -37,6 +37,11 @@ const errors = [
   [/OLDER_SDK|NEWER_SDK|DEPRECATED_SDK/, "unsupported_sdk", "This APK does not support this Android version."],
   [/MISSING_SPLIT/, "split_apk", "Choose a standalone or universal APK. Split APK sets are not supported."],
 ];
+
+function logInstallTiming(id, step, startedAt) {
+  console.log(`[apk-install] id=${id} step=${step} ms=${Math.round(performance.now() - startedAt)}`);
+}
+
 function safeFailure(error) {
   if (error instanceof AppError) return { errorCode: error.code, message: error.message };
   const detail = `${error?.stdout ?? ""} ${error?.stderr ?? ""} ${error?.message ?? ""}`;
@@ -163,6 +168,7 @@ export async function createApps({ root, sdk, run, adb, exclusive, booted, onCha
   }
   // APK parsers run without network, home, credentials or writable SDK access.
   async function inspect(record) {
+    const fileChecksStartedAt = performance.now();
     const javaHome = (await run("readlink", ["-f", "/usr/bin/java"])).trim().replace(/\/bin\/java$/, "");
     const common = ["--unshare-all", "--die-with-parent", "--new-session", "--cap-drop", "ALL",
       "--ro-bind", "/usr", "/usr", "--ro-bind", "/bin", "/bin", "--ro-bind", "/lib", "/lib", "--proc", "/proc", "--dev", "/dev",
@@ -210,24 +216,42 @@ export async function createApps({ root, sdk, run, adb, exclusive, booted, onCha
       fail(400, "invalid_apk", "Choose a valid, signed standalone APK. The file could not be verified.");
     }
     if (!validPackage(summary[0]) || !/^\d+$/.test(summary[1] ?? "")) fail(400, "invalid_apk", "The APK has invalid package metadata.");
+    logInstallTiming(record.id, "file_checks", fileChecksStartedAt);
     record.packageId = summary[0];
     record.versionCode = summary[1];
-    record.priorVersionCode = await installedVersion(record.packageId);
+    const packageLookupStartedAt = performance.now();
+    try {
+      record.priorVersionCode = await installedVersion(record.packageId);
+    } finally {
+      logInstallTiming(record.id, "package_lookup", packageLookupStartedAt);
+    }
     // Before the app runs, tell the agent about server URLs that need a link. The scan reads the
     // JS bundle, dex and Flutter code. It is a hint only, so a failure never stops the install.
+    const serverScanStartedAt = performance.now();
     try {
       const found = await sandbox("/bin/sh", ["-c",
         "unzip -p /input.apk 'assets/*' 'res/raw/*' 'classes*.dex' 'lib/*/libapp.so' 2>/dev/null | grep -aoE \"$1\" | sort -u | head -n 200",
         "sh", LOCAL_SERVER_URL]);
       record.serverUrls = localServerUrls(String(found));
-    } catch (error) { console.error(`apk-server-scan-failed: ${String(error?.message ?? error).slice(0, 200)}`); }
+    } catch (error) {
+      console.error(`apk-server-scan-failed: ${String(error?.message ?? error).slice(0, 200)}`);
+    } finally {
+      logInstallTiming(record.id, "server_url_scan", serverScanStartedAt);
+    }
   }
   async function validateAndInstall(record, signal) {
     await locked(async () => { signal.throwIfAborted(); record.stage = "validating"; await save(record); });
     await inspect(record);
     signal.throwIfAborted();
+    const queuedAt = performance.now();
     await exclusive(async () => {
-      await guardReady();
+      logInstallTiming(record.id, "queue_wait", queuedAt);
+      const readyCheckStartedAt = performance.now();
+      try {
+        await guardReady();
+      } finally {
+        logInstallTiming(record.id, "ready_check", readyCheckStartedAt);
+      }
       await locked(async () => { signal.throwIfAborted(); record.stage = "installing"; await save(record); });
       // Cancellation cannot race past the persisted installing transition.
       try { await adb(["install", "-r", ...(record.allowDowngrade ? ["-d"] : []), ...(record.testOnly ? ["-t"] : []), file(record.id)], { timeout: 300_000 }); }
