@@ -43,10 +43,10 @@ test("unauthorized gets a reason and the device sign-in, the same for any bad ke
 
 test("use_cli goes to every caller but the CLI and the browser, with the right shell", () => {
   const help = addAgentHelp({ error: "unauthorized" }, ctx(401, "/v1/phones", curl));
-  assert.deepEqual((help.use_cli as { install: string }).install, `curl -fsSL ${BASE}/v1/cli -o emuly.mjs`);
+  assert.deepEqual((help.use_cli as { install: string }).install, `curl -fsSL ${BASE}/v1/cli --create-dirs -o ~/.config/emuly/emuly.mjs`);
   const ps = addAgentHelp({ error: "busy" }, ctx(409, "/v1/phones/p-1/adb", { "user-agent": "Mozilla/5.0 WindowsPowerShell/5.1" }));
-  assert.match((ps.use_cli as { install: string }).install, /^Invoke-WebRequest /);
-  assert.equal((ps.use_cli as { then: string }).then, "node emuly.mjs install p-1 app.apk");
+  assert.match((ps.use_cli as { install: string }).install, /^curl\.exe /);
+  assert.equal((ps.use_cli as { then: string }).then, "node $HOME/.config/emuly/emuly.mjs install p-1 app.apk");
   assert.equal(addAgentHelp({ error: "busy" }, ctx(409, "/v1/phones/p-1/adb", { "x-emuly-client": "cli/abc1234" })).use_cli, undefined);
   assert.equal(addAgentHelp({ error: "busy" }, ctx(409, "/v1/phones/p-1/adb", { "user-agent": "Mozilla/5.0 Chrome" })).use_cli, undefined);
 });

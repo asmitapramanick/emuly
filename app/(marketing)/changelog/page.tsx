@@ -24,7 +24,7 @@ export const metadata: Metadata = {
 const UPDATE_PROMPT = `Install or update the Emuly skill and CLI to the newest version (source: https://github.com/codewarnab/emuly).
 
 1. Run: npx skills add https://emuly.xyz -g -a <your agent id> -y. This installs the emuly-playbook skill, or updates it if you have it. Without Node, download https://emuly.xyz/.well-known/skills/emuly-playbook/ into your skills folder.
-2. Run emuly once, so the CLI updates itself. If emuly is not set up, follow the setup prompt on https://emuly.xyz/.
+2. Run node ~/.config/emuly/emuly.mjs --version once, so the CLI updates itself. If emuly is not set up, follow the setup prompt on https://emuly.xyz/.
 3. Read the new SKILL.md and tell me the old and new versions in one line.`;
 
 const fmt = new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });

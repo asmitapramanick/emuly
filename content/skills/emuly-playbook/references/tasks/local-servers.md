@@ -105,7 +105,7 @@ matches the server. Nothing is installed: no npm package, no global command.
 
 ```sh
 mkdir -p ~/.config/emuly
-curl -fsSL "$EMULY_BASE_URL/v1/cli" -o ~/.config/emuly/emuly.mjs
+curl -fsSL "$EMULY_BASE_URL/v1/cli" --create-dirs -o ~/.config/emuly/emuly.mjs
 node ~/.config/emuly/emuly.mjs link <phone> 3000 8081
 # {"ok":true,"verified":true,"phone":"...","route":"ssh","ports":[3000,8081],...}
 ```
