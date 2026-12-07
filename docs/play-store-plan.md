@@ -106,3 +106,17 @@ Play Store images are `user` builds with no `su`. The runner uses `su 0` for:
 - Prebuild triggers, measurements of boot time on the Play Store image.
 - Google sign-in for the user. The user signs in on the phone screen. Emuly never sees the password.
 - Play Integrity: emulators fail strong integrity, so some apps (banks, some games) refuse to run.
+
+## Test without a prebuild (7 Dec 2026)
+
+`phone-ivory-dolphin` (account `ditipriya02`, branch `dev`, Play Store devcontainer, no prebuild):
+
+- The codespace was Available after 7 min, but in GitHub's **recovery container** (`base:alpine`, user `vscode`), with no Android.
+- Cause, from `gh codespace logs`: with no prebuild, the host builds the `universal:2` image plus the
+  Node feature into a new image layer. The build stopped with `no space left on device` while it wrote
+  `/home/codespace/.local/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so`.
+- So the 1.7 GB in `~/.local` (see `docs/play-store-storage.md`) is PyTorch and other packages from the `universal` image.
+
+Fix to test: remove the `features` block from the Play Store devcontainer. Then no image is built:
+the host uses its cached `universal:2` image as it is, and the image's own Node runs the runner.
+The phone devcontainer got the Node feature later; before that, phones were created without a prebuild.
