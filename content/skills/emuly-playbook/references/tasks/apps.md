@@ -4,7 +4,7 @@
 > other files in this folder.
 
 **Install an APK with the CLI.** Run `node emuly.mjs install <phone> app.apk [-r] [-t] [-g] [-d]`.
-Get the file with `curl -fsSL "$EMULY_BASE_URL/v1/cli" -o emuly.mjs`. It needs Node 22 and the
+Get the file with `curl -fsSL "$EMULY_BASE_URL/v1/cli" --create-dirs -o ~/.config/emuly/emuly.mjs`. It needs Node 22 and the
 same key and base URL as the API. It checks the size and picks `/adb`, `/adb/upload` or the Apps
 endpoint. It prints one line of JSON with `ok`, `route` and the adb output. Use the routes below
 only when the CLI cannot run.
