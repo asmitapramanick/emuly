@@ -9,6 +9,8 @@ export const stepCodes = [
   "observer_restart", "stop_intent", "provider_stop", "poll_backoff", "retry_wait", "collector",
   // Browser: did the direct video path (codespace port 8791) open? errorCode none = opened, timeout = slow, connection_failed = blocked.
   "direct_path",
+  // Server: one relay session ended. durationMs, bytes (both directions) and count (messages). Bytes here are Vercel Fast Origin Transfer.
+  "relay_video", "relay_frames",
 ] as const;
 export type StepCode = typeof stepCodes[number];
 export const outcomes = ["running", "succeeded", "failed", "cancelled", "interrupted", "skipped", "unknown"] as const;
@@ -37,7 +39,7 @@ export type Step = {
   initiator?: "owner" | "stop_all" | "hours_budget" | "retention";
   providerState?: "ShuttingDown" | "Shutdown" | "Deleted" | "Failed";
   idleTimeoutMin?: number; evidenceSource?: "configured" | "provider" | "unavailable";
-  consecutiveFailures?: number; sinceSuccessMs?: number; providerActivityAt?: string; presenceLeaseMs?: number;
+  bytes?: number; consecutiveFailures?: number; sinceSuccessMs?: number; providerActivityAt?: string; presenceLeaseMs?: number;
 };
 const optionalEnums = {
   route: ["forwarded", "tunnel"], disposition: ["installed", "already_present", "unknown"],
@@ -47,7 +49,7 @@ const optionalEnums = {
   evidenceSource: ["configured", "provider", "unavailable"],
 };
 const numericBounds = { sequence: [1, 100000], attempt: [1, 10000], durationMs: [0, 86400000], httpStatus: [100, 599],
-  retryDelayMs: [0, 86400000], exitCode: [0, 255], count: [0, 100000], idleTimeoutMin: [1, 1440],
+  retryDelayMs: [0, 86400000], exitCode: [0, 255], count: [0, 100000], bytes: [0, 1e12], idleTimeoutMin: [1, 1440],
   consecutiveFailures: [0, 100000], sinceSuccessMs: [0, 86400000], presenceLeaseMs: [0, 330000] };
 // presenceLeaseMs: old steps carry 75000 (30 s presence); new ones carry 330000 (5 min presence).
 const fields = new Set(["stepId", "parentStepId", "producer", "producerRunId", "code", "startedAt", "finishedAt", "scheduledAt", "outcome", "errorCode", "quality",

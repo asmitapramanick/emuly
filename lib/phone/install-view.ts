@@ -17,10 +17,10 @@ export function installPushOn(runnerVersion: number | null | undefined, eventsUr
 /** Reads one /app/events message. Throws when `version` is missing, so the caller refreshes. */
 export function parseDashboardMessage(value: unknown): {
   version: number; installs: Record<string, AppInstall>; links: Record<string, LinksSummary>; actions: AgentActionEvent[]; display: Display | null;
-  log: LogRow[];
+  log: LogRow[]; changeKey: string | undefined;
 } {
   if (!value || typeof value !== "object") throw new Error("Bad dashboard message.");
-  const { version, installs, links, actions, display, log } = value as { version?: unknown; installs?: unknown; links?: unknown; actions?: unknown; display?: unknown; log?: unknown };
+  const { version, changeKey, installs, links, actions, display, log } = value as Record<string, unknown>;
   if (typeof version !== "number" || !Number.isFinite(version)) throw new Error("Bad dashboard version.");
   const result: Record<string, AppInstall> = {};
   if (installs && typeof installs === "object") {
@@ -33,7 +33,8 @@ export function parseDashboardMessage(value: unknown): {
   const parsedActions = Array.isArray(actions) ? actions.flatMap(item => { const action = asAgentActionEvent(item); return action ? [action] : []; }) : [];
   // Log rows come only with ?phone=, like actions. A bad row is dropped.
   const parsedLog = Array.isArray(log) ? log.flatMap(item => { const row = asLogRow(item); return row ? [row] : []; }) : [];
-  return { version, installs: result, links: parseLinksMap(links), actions: parsedActions, display: asDisplay(display), log: parsedLog };
+  return { version, changeKey: typeof changeKey === "string" ? changeKey : undefined,
+    installs: result, links: parseLinksMap(links), actions: parsedActions, display: asDisplay(display), log: parsedLog };
 }
 
 /** A streamed Log row. It needs an id, because the Log tab drops a row it already shows by id. */

@@ -4,6 +4,7 @@ import { crossOrigin } from "../../../../../../lib/auth/origin";
 import { takeSharedStreamTicket } from "../../../../../../lib/phone/shared-stream-ticket";
 import { servePngFrames } from "../../../../../../lib/phone/png-stream";
 import { runnerFrame } from "../../../../../../lib/phone/runner-frame";
+import { relayMeter } from "../../../../../../lib/phone/relay-meter";
 
 export const maxDuration = 300;
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
@@ -16,7 +17,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     if (!ticket) return new Response(null, { status: 403 });
     return await upgradeWebSocket(socket => {
       socket.on("error", () => socket.close());
-      waitUntil(servePngFrames(socket, () => runnerFrame(ticket.userId, id, ticket.sessionId)));
+      waitUntil(servePngFrames(socket, () => runnerFrame(ticket.userId, id, ticket.sessionId), relayMeter({ userId: ticket.userId, id }, "relay_frames")));
     }, { maxPayload: 1024 });
   } catch { return new Response(null, { status: 503 }); }
 }

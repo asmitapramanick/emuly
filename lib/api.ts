@@ -11,6 +11,7 @@ import { findPhone, listPhones } from "./phone/phones";
 import { runnerAdb, runnerAgentDevice, runnerLinks, runnerRecording, runnerRequest } from "./phone/phone-runner";
 import { runnerReads } from "./phone/runner-reads";
 import { createPhoneLinksApi } from "./phone/phone-links-api";
+import { createPhoneSystemApi } from "./phone/phone-system-api";
 import { issueLinkTicket } from "./phone/link-ticket";
 import { directUploadTicket } from "./phone/direct-upload";
 import { recordPhoneAdb, recordPhoneAgentAction } from "./phone/phone-activity";
@@ -45,6 +46,11 @@ export function linksApi() {
   return createPhoneLinksApi({ user: getUser, phone: findPhone, runner: runnerLinks,
     issue: ticket => issueLinkTicket(asyncDb(), ticket), baseUrl: () => env.baseUrl,
     owner: async userId => (await asyncDb().execute({ sql: "SELECT login FROM users WHERE id = ?", args: [userId] })).rows[0]?.login as string | undefined });
+}
+
+/** Writable system and CA certs (docs/writable-system-plan.md). */
+export function systemApi() {
+  return createPhoneSystemApi({ user: getUser, phone: findPhone, runner: runnerLinks, database: asyncDb });
 }
 
 let updateCheckInstance: ReturnType<typeof createUpdateCheck> | undefined;

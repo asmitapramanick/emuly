@@ -11,6 +11,7 @@ import { openDatabase } from "../data/database.ts";
 import { createGitHubClient, GitHubError, PHONE_MACHINE, type Codespace } from "../github/github.ts";
 import { createPhoneService, PhoneInputError, UNCONFIRMED_CREATION_EXPIRY_MS } from "./phone-mutations.ts";
 import { RateLimitError } from "../data/rate-limit.ts";
+import { leaseHeld } from "../data/coordination.ts";
 import { updateSettings, userSettings } from "../data/settings.ts";
 import { readUsage, saveAllowance } from "../data/usage.ts";
 import { createPhoneApi } from "./phone-api.ts";
@@ -1230,10 +1231,10 @@ test("the per-phone lease lets only one server instance change a phone, and an e
     await assert.rejects(other.start(1, "phone-aaaa"), /already in progress/);
     release();
     await first;
-    assert.equal((await f.asyncDatabase.execute("SELECT count(*) AS n FROM coordination_leases WHERE resource = 'phone:phone-aaaa:busy'")).rows[0]!.n, 0);
+    assert.equal(await leaseHeld(f.asyncDatabase, "phone:phone-aaaa:busy"), false, "released");
 
     // A lease left by an instance that died blocks until it expires.
-    await f.asyncDatabase.execute(`INSERT INTO coordination_leases (resource, owner, expires_at) VALUES ('phone:phone-aaaa:busy', 'dead', 9e15)`);
+    await f.asyncDatabase.execute(`INSERT OR REPLACE INTO coordination_leases (resource, owner, expires_at) VALUES ('phone:phone-aaaa:busy', 'dead', 9e15)`);
     await assert.rejects(other.keep(1, "phone-aaaa"), /already in progress|Only a stopped phone/);
     await f.asyncDatabase.execute("UPDATE coordination_leases SET expires_at = 0 WHERE resource = 'phone:phone-aaaa:busy'");
     const lock = await import("../data/coordination.ts").then(m => m.holdLease(f.asyncDatabase, "phone:phone-aaaa:busy"));

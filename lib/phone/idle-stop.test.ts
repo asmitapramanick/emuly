@@ -13,8 +13,8 @@ async function fixture(lastActivity: string | null, idleMin = 30, androidState =
   const client = createClient({ url: "file::memory:" });
   await migrateHosted(client);
   await client.executeMultiple(`
-    INSERT INTO users (id, github_id, login, token_cipher, token_scopes, created_at, last_seen_at)
-      VALUES (1, 11, 'synthetic-user', X'00', 'codespace', '2026-01-01', '2026-01-01');
+    INSERT INTO users (id, github_id, login, token_cipher, refresh_cipher, token_scopes, created_at, last_seen_at)
+      VALUES (1, 11, 'synthetic-user', X'00', X'00', 'codespace', '2026-01-01', '2026-01-01');
     INSERT INTO phones (id, user_id, codespace_name, repo_full_name, machine, state, android_state, created_at, idle_timeout_min)
       VALUES ('p1', 1, 'space-1', 'fixture/template', 'fixture', 'running', '${androidState}', '2026-11-01', ${idleMin});`);
   if (started) await client.execute({ sql: "UPDATE phones SET last_started_at = ?", args: [started] });
@@ -236,4 +236,34 @@ test("when Android cannot be read, the stop waits for the grace time", async () 
 
 test("a kept phone never stops for idle", async () => {
   assert.equal(await simulate({ idleMin: 5, use: [], until: 300, kept: true }), null);
+});
+
+test("a user whose GitHub access was revoked: a 401 expires the token, and with no refresh token the phone is skipped", async () => {
+  const client = await fixture(ago(31));
+  try {
+    await client.execute("UPDATE users SET token_expires_at = '2099-01-01T00:00:00.000Z'");
+    const revoked = Object.assign(new Error("Bad credentials"), { status: 401 });
+    let calls = 0;
+    const tick = () => stopIdlePhones({ database: client, clock: () => NOW, androidIdleMs: async () => 40 * 60_000,
+      stop: async () => { calls++; throw revoked; } });
+    assert.equal(await tick(), 0);
+    assert.equal((await client.execute("SELECT token_expires_at FROM users")).rows[0]?.token_expires_at, "1970-01-01T00:00:00.000Z");
+    // The refresh that follows is rejected, and github-token.ts clears refresh_cipher. Then no more retries.
+    await client.execute("UPDATE users SET refresh_cipher = NULL");
+    await tick();
+    assert.equal(calls, 1);
+  } finally { client.close(); }
+});
+
+test("another stop failure leaves the token alone and the phone is tried again", async () => {
+  const client = await fixture(ago(31));
+  try {
+    await client.execute("UPDATE users SET token_expires_at = '2099-01-01T00:00:00.000Z'");
+    let calls = 0;
+    const tick = () => stopIdlePhones({ database: client, clock: () => NOW, androidIdleMs: async () => 40 * 60_000,
+      stop: async () => { calls++; throw Object.assign(new Error("Server Error"), { status: 502 }); } });
+    await tick(); await tick();
+    assert.equal(calls, 2);
+    assert.equal((await client.execute("SELECT token_expires_at FROM users")).rows[0]?.token_expires_at, "2099-01-01T00:00:00.000Z");
+  } finally { client.close(); }
 });

@@ -3,7 +3,7 @@
 
 import { REPO_URL, factsMarkdown } from "./site-content";
 
-export const COMPARE_CHECKED = "November 2026";
+export const COMPARE_CHECKED = "December 2026";
 export const COMPARE_TITLE = "Free Android emulators online, compared";
 export const COMPARE_DESCRIPTION =
   "How much free Android emulator time you get in the cloud from Emuly, Revyl, Ramus, Phonebox, Limrun, Appetize, BrowserStack, Genymotion Cloud, TestingBot and Browserling, with no install.";
@@ -11,18 +11,22 @@ export const COMPARE_DESCRIPTION =
 /** minutes: free minutes in one month, or the one-time trial. Leave it out when the service publishes no limit;
     the chart then skips the row. repeats: the free time comes back every month.
     `free` is always in hours, so every row uses the same unit. */
-export type Row = { name: string; minutes?: number; free: string; repeats: boolean; limit: string; agent: boolean; best: string };
+/** source: the page that states the free tier, checked on SOURCES_CHECKED. vs: our page that compares Emuly with it. */
+export type Row = { name: string; minutes?: number; free: string; repeats: boolean; limit: string; agent: boolean; best: string; source?: string; vs?: string };
+
+/** The date the rows with a `source` were checked on that page. */
+export const SOURCES_CHECKED = "6 Dec 2026";
 
 export const ROWS: Row[] = [
   { name: "Emuly", minutes: 1800, free: "about 30 h a month", repeats: true, limit: "None", agent: true, best: "Long sessions and AI agent testing" },
   { name: "Revyl", minutes: 1200, free: "20 h a month", repeats: true, limit: "2 devices at once", agent: true, best: "AI test runs on iOS and Android" },
-  { name: "Ramus", free: "Free during alpha", repeats: false, limit: "Alpha, no published limit", agent: true, best: "Agents that share a device link with a person" },
+  { name: "Ramus", minutes: 30, free: "0.5 h a month", repeats: true, limit: "1 device at a time", agent: true, best: "Agents that share a device link with a person", source: "https://ramus.dev/pricing" },
   { name: "Limrun", minutes: 120, free: "2 h, once", repeats: false, limit: "One-time trial credits", agent: true, best: "Fast-start iOS and Android for agents" },
-  { name: "TestingBot", minutes: 100, free: "1.7 h, once", repeats: false, limit: "One-time trial", agent: false, best: "Web and app testing in one account" },
-  { name: "Genymotion Cloud", minutes: 60, free: "1 h, once", repeats: false, limit: "Trial on request", agent: false, best: "Many device profiles" },
-  { name: "Phonebox", minutes: 33, free: "0.5 h, once ($2 credit)", repeats: false, limit: "Then $0.06 per phone-minute", agent: true, best: "MCP access for Claude Code" },
-  { name: "Appetize", minutes: 30, free: "0.5 h a month", repeats: true, limit: "3-min sessions", agent: false, best: "Short demos embedded in a web page" },
-  { name: "BrowserStack App Live", minutes: 30, free: "0.5 h, once", repeats: false, limit: "One-time trial", agent: false, best: "Real phones from many brands" },
+  { name: "TestingBot", minutes: 100, free: "1.7 h", repeats: false, limit: "Free plan of 100 test minutes", agent: false, best: "Web and app testing in one account", source: "https://testingbot.com/pricing" },
+  { name: "Genymotion Cloud", minutes: 60, free: "1 h, once", repeats: false, limit: "Trial on request", agent: false, best: "Many device profiles", source: "https://docs.genymotion.com/saas/", vs: "/vs/genymotion-cloud" },
+  { name: "Phonebox", free: "None", repeats: false, limit: "From $20 a month, $0.06 per phone-minute", agent: true, best: "MCP access for Claude Code", source: "https://phonebox.dev/pricing" },
+  { name: "Appetize", minutes: 30, free: "0.5 h a month", repeats: true, limit: "3-min sessions", agent: false, best: "Short demos embedded in a web page", source: "https://appetize.io/pricing" },
+  { name: "BrowserStack App Live", free: "Trial, length not stated", repeats: false, limit: "One-time trial, then paid", agent: false, best: "Real phones from many brands", source: "https://www.browserstack.com/pricing?product=app-live" },
   { name: "Browserling", minutes: 3, free: "0.05 h, once", repeats: false, limit: "Websites only", agent: false, best: "A quick look at a website" },
 ];
 
@@ -36,12 +40,12 @@ export type Vs = { name: string; them: string; theyWin: string; emulyWins: strin
 
 export const VERSUS: Vs[] = [
   { name: "Revyl", them: "20 h a month, 2 devices at once", theyWin: "Runs iOS too, with AI test runs and reports built in.", emulyWins: "About 1.5x more free time, no device limit beyond your GitHub plan, and open source." },
-  { name: "Ramus", them: "Free during alpha, no published limit", theyWin: "Built for agents, with device links you can share with a person.", emulyWins: "A free tier that does not end with an alpha, open source, and the phone runs on your own account." },
-  { name: "Phonebox", them: "$2 credit once (about 0.5 h), then $0.06 per phone-minute", theyWin: "A hosted MCP server, and parked phones keep their apps.", emulyWins: "About 30 free hours every month instead of a one-time credit, with no per-minute price." },
+  { name: "Ramus", them: "30 free minutes a month, 1 device at a time", theyWin: "Built for agents, with device links you can share with a person.", emulyWins: "About 30 free hours a month instead of 30 minutes, open source, and the phone runs on your own account." },
+  { name: "Phonebox", them: "No free time. From $20 a month, $0.06 per phone-minute", theyWin: "A hosted MCP server, and parked phones keep their apps.", emulyWins: "About 30 free hours every month instead of a paid plan, with no per-minute price." },
   { name: "Appetize", them: "0.5 h a month, 3-min sessions", theyWin: "Runs iOS too. Good for short demos embedded on a website.", emulyWins: "About 30 hours a month with no session limit, and an API that agents can drive." },
-  { name: "BrowserStack", them: "0.5 h one-time trial, then paid", theyWin: "Real phones from many brands, for tests on real hardware.", emulyWins: "Free every month. Good for daily development and agent testing." },
-  { name: "TestingBot", them: "1.7 h one-time trial, then paid", theyWin: "Many device configurations and Appium or Espresso test runs.", emulyWins: "Free every month, and an API and skill made for coding agents." },
-  { name: "Genymotion Cloud", them: "1 h trial on request, then paid per minute", theyWin: "Many Android versions and device profiles.", emulyWins: "Free every month, open source, and ready for coding agents." },
+  { name: "BrowserStack", them: "A one-time trial, then paid", theyWin: "Real phones from many brands, for tests on real hardware.", emulyWins: "Free every month. Good for daily development and agent testing." },
+  { name: "TestingBot", them: "Free plan of 100 test minutes, then paid", theyWin: "Many device configurations and Appium or Espresso test runs.", emulyWins: "Free every month, and an API and skill made for coding agents." },
+  { name: "Genymotion Cloud", them: "1 h trial on request, then $0.06 a minute", theyWin: "Many Android versions and device profiles.", emulyWins: "Free every month, open source, and ready for coding agents." },
 ];
 
 export type Faq = { q: string; a: string };
@@ -65,7 +69,7 @@ export function compareMarkdown(base: string) {
   const table = [
     "| Service | Free time | Every month? | Limit | Agent API | Good for |",
     "|---|---|---|---|---|---|",
-    ...ROWS.map(r => `| ${r.name} | ${r.free} | ${r.repeats ? "Yes" : "No"} | ${r.limit} | ${r.agent ? "Yes" : "No"} | ${r.best} |`),
+    ...ROWS.map(r => `| ${r.source ? `[${r.name}](${r.source})` : r.name} | ${r.free} | ${r.repeats ? "Yes" : "No"} | ${r.limit} | ${r.agent ? "Yes" : "No"} | ${r.best} |`),
   ].join("\n");
   return `# ${COMPARE_TITLE}
 
@@ -75,7 +79,7 @@ About Emuly:
 
 ${factsMarkdown()}
 
-Checked ${COMPARE_CHECKED}. Free tiers change, so check each service's pricing page.
+Checked ${COMPARE_CHECKED}. Rows with a link were checked ${SOURCES_CHECKED} on that page. Free tiers change, so check each service's pricing page.
 
 ${table}
 
@@ -101,6 +105,8 @@ export function compareJsonLd(base = "https://emuly.xyz") {
     { "@context": "https://schema.org", "@type": "BreadcrumbList", itemListElement: [
       { "@type": "ListItem", position: 1, name: "Emuly", item: b },
       { "@type": "ListItem", position: 2, name: "Compare", item: `${b}/compare` } ] },
+    { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: COMPARE_FAQS.map(f => ({
+      "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })) },
     { "@context": "https://schema.org", "@type": "ItemList", name: COMPARE_TITLE,
       itemListElement: ROWS.map((r, i) => ({ "@type": "ListItem", position: i + 1, name: `${r.name}: ${r.free} free` })) },
   ];

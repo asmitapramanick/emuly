@@ -168,3 +168,59 @@ test("apps/open finds the launcher activity, also for an app with two launcher a
     await assert.rejects(apps.open("com.other"), (error: { status?: number }) => error.status === 409);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("A repeat install with the same sha256 reuses the kept APK; chunks still work, and a wrong sha256 fails", { timeout: 30_000 }, async () => {
+  const directory = await mkdtemp(join(tmpdir(), "apps-cache-"));
+  try {
+    const sdk = join(directory, "sdk");
+    await mkdir(join(sdk, "build-tools", "36.0.0"), { recursive: true });
+    let installs = 0;
+    const apps = await createApps({ root: join(directory, "operations"), sdk,
+      run: async (command: string, args: string[]) => {
+        if (command === "readlink") return "/usr/lib/jvm/java-21-openjdk/bin/java\n";
+        if (args.includes("summary")) return "com.example.fixture 2 1.1\n";
+        if (args.includes("min-sdk")) return "23\n";
+        return "";
+      },
+      adb: async (args: string[]) => {
+        if (args[0] === "install") { installs++; return "Success\n"; }
+        return `package:com.example.fixture versionCode:${installs ? 2 : 1}\n`;
+      }, booted: async () => true, exclusive: async (work: () => Promise<unknown>) => work() });
+    const sha256 = createHash("sha256").update("apk").digest("hex");
+    const settled = async (id: string) => {
+      for (let attempt = 0; attempt < 2000 && !["succeeded", "failed", "interrupted"].includes(apps.status(id).stage); attempt++)
+        await new Promise(resolve => setTimeout(resolve, 1));
+      return apps.status(id);
+    };
+    const upload = async (declared?: string) => {
+      const operation = await apps.create({ source: "upload", key: randomUUID(), filename: "fixture.apk", totalBytes: 3, ...(declared ? { sha256: declared } : {}) });
+      return operation;
+    };
+    // The first install has no kept copy, so it sends chunks.
+    const first = await upload(sha256);
+    assert.equal(first.cached, undefined);
+    await apps.content(first.id, Buffer.from("apk"), 0, sha256);
+    await apps.complete(first.id);
+    assert.equal((await settled(first.id)).stage, "succeeded");
+    // Same sha256: the answer offers the kept copy, and complete with no chunks installs it.
+    const repeat = await upload(sha256);
+    assert.equal(repeat.cached, true);
+    assert.match(repeat.hint, /complete/);
+    await apps.complete(repeat.id);
+    assert.equal((await settled(repeat.id)).stage, "succeeded");
+    assert.equal(installs, 2);
+    // The agent may still send the chunks.
+    const again = await upload(sha256);
+    assert.equal(again.cached, true);
+    await apps.content(again.id, Buffer.from("apk"), 0, sha256);
+    await apps.complete(again.id);
+    assert.equal((await settled(again.id)).stage, "succeeded");
+    // No sha256: no offer. A sha256 that does not match the bytes fails.
+    assert.equal((await upload()).cached, undefined);
+    await apps.cancel(apps.list().operations[0].id);
+    const wrong = await upload("0".repeat(64));
+    await apps.content(wrong.id, Buffer.from("apk"), 0, sha256);
+    assert.equal((await apps.complete(wrong.id)).errorCode, "digest_mismatch");
+    await assert.rejects(apps.create({ source: "upload", key: randomUUID(), filename: "fixture.apk", totalBytes: 3, sha256: "ABC" }), /sha256/);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});

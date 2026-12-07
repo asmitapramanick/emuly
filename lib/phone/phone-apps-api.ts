@@ -164,9 +164,12 @@ export function createPhoneAppsApi({ user, phone, runner, upgrade, sharedAdmissi
           if ((!previous || previous.key !== input.key) && [...admission.values()].filter(item => item.userId === identity.id).length >= 2) bad(429, "Two installations are already active. Refresh their status first.");
           admission.set(admissionId, { userId: identity.id, key: input.key, expires: Date.now() + 1_800_000 });
           }
+          if (input.sha256 !== undefined && (input.source !== "upload" || typeof input.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(input.sha256))) {
+            bad(400, "sha256 must be the lowercase SHA-256 of the APK, for an upload only.", { field: "sha256" });
+          }
           if (input.allowDowngrade !== undefined && typeof input.allowDowngrade !== "boolean") bad(400, "allowDowngrade must be true or false.", { field: "allowDowngrade" });
           const downgrade = input.allowDowngrade === true ? { allowDowngrade: true } : {};
-          options.json = input.source === "upload" ? { source: "upload", key: input.key, filename: input.filename, totalBytes: input.totalBytes, ...downgrade }
+          options.json = input.source === "upload" ? { source: "upload", key: input.key, filename: input.filename, totalBytes: input.totalBytes, ...(input.sha256 ? { sha256: input.sha256 } : {}), ...downgrade }
             : { source: "url", key: input.key, url: input.url, ...downgrade };
         }
       }
@@ -202,10 +205,15 @@ export function createPhoneAppsApi({ user, phone, runner, upgrade, sharedAdmissi
       const wantsDirect = (route === "app-installs" && request.method === "POST")
         || (resource && !resource[2] && request.method === "GET" && new URL(request.url).searchParams.get("direct") === "1");
       // A same-origin GET carries no Origin header. Then Sec-Fetch-Site proves the page origin.
+      // An agent key (the CLI) asks with ?direct=1 and sends no Origin: its ticket is bound to the empty origin, which
+      // the runner matches only for a request with no Origin header, so no web page can use it. GitHub's proxy refuses
+      // a body over 16 MiB, so large APKs go to the phone in 4 MiB direct chunks and skip the relay.
+      const agentDirect = identity.authKind === "agent" && !request.headers.get("origin") && new URL(request.url).searchParams.get("direct") === "1";
       const origin = request.headers.get("origin") && !crossOrigin(request, identity.authKind) ? request.headers.get("origin")
-        : request.method === "GET" && request.headers.get("sec-fetch-site") === "same-origin" ? new URL(request.url).origin : null;
+        : request.method === "GET" && request.headers.get("sec-fetch-site") === "same-origin" ? new URL(request.url).origin
+        : agentDirect ? "" : null;
       let ticket: DirectChunkTicket | undefined;
-      if (direct && wantsDirect && response.ok && identity.authKind !== "agent" && origin && stored.codespace_name
+      if (direct && wantsDirect && response.ok && (identity.authKind !== "agent" || agentDirect) && origin !== null && stored.codespace_name
         && "stage" in payload && payload.stage === "uploading" && "source" in payload && payload.source === "upload" && "id" in payload) {
         try { ticket = await direct({ userId: identity.id, phoneId: id, codespaceName: stored.codespace_name, operationId: String(payload.id), origin }); }
         catch { ticket = undefined; }

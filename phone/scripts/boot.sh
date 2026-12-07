@@ -26,6 +26,9 @@ hide_anr_dialogs() {
   adb -s "emulator-$PORT" shell settings put global hide_error_dialogs 1 >/dev/null 2>&1 || true
 }
 
+# TalkBack speech is not set up at boot: the first TalkBack on installs Piper, or eSpeak NG when
+# Piper fails (runner/talkback-route.mjs). Phones without TalkBack pay nothing.
+
 # KVM access re-fix (resets on every codespace stop/start)
 kvm_fix || exit 1
 
@@ -125,6 +128,16 @@ flags=(-no-window -no-boot-anim -gpu swiftshader -no-metrics
        -no-snapshot)
 # -no-snapshot skips the load AND stops the save on exit. The save is the 2.5 GB
 # ram.bin write that made every stop take ~20 s and every wake load it again.
+# Writable system (docs/writable-system-plan.md): off unless the runner wrote system.env
+# (POST /system/writable). Separate from device.env, so setup never turns it off.
+SYSTEM_ENV="$HOME/emuly/system.env"
+EMULY_WRITABLE_SYSTEM=0
+# shellcheck disable=SC1090
+[ ! -f "$SYSTEM_ENV" ] || source "$SYSTEM_ENV"
+if [ "$EMULY_WRITABLE_SYSTEM" = "1" ]; then
+  flags+=(-writable-system)
+  echo "system: writable"
+fi
 if [ "$MODE" = "resume" ]; then
   echo "note: resume requested; every boot is cold (issue #15)"
 fi
@@ -132,6 +145,7 @@ fi
 # Egress (docs/phone-proxy-plan.md): every guest TCP connection goes to the runner gateway
 # (egress.mjs on 127.0.0.1:8792), so `emuly proxy` can change the path with no restart.
 # Gateway down = no internet for the phone (fail closed). It never goes direct.
+# Phone has no internet? First check that the runner and egress.mjs run (runner.mjs needs ws.cjs).
 flags+=(-http-proxy "http://127.0.0.1:$EGRESS_PORT")
 # DNS goes to egress-dns.mjs on 127.0.0.77:53 (127.0.0.53 is systemd-resolved). Port 53 needs
 # a copy of node with cap_net_bind_service. If that fails, DNS stays on the codespace resolver.
@@ -154,8 +168,10 @@ fi
 mv -f "$LOG" "$LOG.cli" 2>/dev/null || true
 # Phase code stays "fallback_boot": diagnostics map it to bootMethod=raw_fallback.
 ph_begin fallback_boot
+# The log reader's shell sends its own output to /dev/null first. Before, that shell kept boot.sh's
+# stdout open, so the runner's POST /boot waited the full 10 min timeout after Android was ready.
 setsid "$SDK_DIR/emulator/emulator" -avd "$AVD_NAME" "${flags[@]}" \
-  > >(nohup setsid python3 "$(dirname "$0")/bounded-log.py" "$LOG" >/dev/null 2>&1) 2>&1 </dev/null &
+  > >(exec >/dev/null 2>&1; exec nohup setsid python3 "$(dirname "$0")/bounded-log.py" "$LOG") 2>&1 </dev/null &
 EMU_PID=$!
 ph_end
 echo "emulator started pid=$EMU_PID avd=$AVD_NAME mode=cold port=$PORT"
@@ -171,6 +187,29 @@ for _ in $(seq 1 600); do
 done
 [ "$booted" = 1 ] || { echo "TIMEOUT: no boot in 10 min. Last log:"; tail -20 "$LOG"; exit 1; }
 ph_end
+
+# Writable system: -writable-system only allows a remount. `remount` turns off verity and sets up
+# the overlay; the first time it asks for a reboot. Agents cannot do this (the adb proxy refuses
+# remount and reboot, and `su 0 mount -o remount,rw` fails under verity), so boot does it here.
+if [ "$EMULY_WRITABLE_SYSTEM" = "1" ]; then
+  out=$(timeout 120 adb -s "emulator-$PORT" shell su 0 remount 2>&1 || true)
+  if printf '%s' "$out" | grep -qi "reboot"; then
+    echo "system: verity off, rebooting once"
+    adb -s "emulator-$PORT" shell su 0 reboot >/dev/null 2>&1 || true
+    # Wait for the old boot to end, then for the new one.
+    for _ in $(seq 1 60); do boot_completed || break; sleep 1; done
+    booted=0
+    for _ in $(seq 1 600); do
+      sleep 1
+      if boot_completed; then booted=1; break; fi
+      kill -0 "$EMU_PID" 2>/dev/null || { echo "EMULATOR DIED after the remount reboot. Last log:"; tail -20 "$LOG"; exit 1; }
+    done
+    [ "$booted" = 1 ] || { echo "TIMEOUT: no boot in 10 min after the remount reboot."; exit 1; }
+    out=$(timeout 120 adb -s "emulator-$PORT" shell su 0 remount 2>&1 || true)
+  fi
+  if printf '%s' "$out" | grep -q "Remount succeeded"; then echo "system: /system is writable"
+  else echo "system: remount failed: $(printf '%s' "$out" | tail -1)"; fi
+fi
 
 hide_anr_dialogs
 echo "BOOTED (cold): adb -s emulator-$PORT"

@@ -6,6 +6,9 @@
 //
 // parseUi() keeps only nodes an agent can use (text, a description, an id, or an action such as
 // clickable), with the tap point at the centre of each node. ?all=1 keeps every node.
+//
+// TODO: reuse the last tree when the screen did not change since the last dump (compare a cheap
+// frame hash first). This saves one `uiautomator dump` (about 1 s) for each tap on an @e ref.
 
 export const UI_TRY_DELAYS_MS = [300, 700, 1200];
 // The phone link gives the runner 20 s. Stop retrying before that.
@@ -13,8 +16,28 @@ export const UI_BUDGET_MS = 14_000;
 const DUMP_TIMEOUT_MS = 8_000;
 
 export class UiError extends Error {
-  constructor(status, code, message) { super(message); this.status = status; this.code = code; }
+  constructor(status, code, message, reason) { super(message); this.status = status; this.code = code; this.reason = reason; }
 }
+
+/**
+ * Why a dump gave no tree, as a short code for the agent and the diagnostics.
+ * adb_dump: an /adb call ran its own uiautomator at the same time (two dumps break each other).
+ */
+export function uiFailureReason(output, adbDump = false) {
+  if (adbDump) return "adb_dump";
+  if (/null root node/i.test(output)) return "null_root";
+  if (/already registered|UiAutomationService/i.test(output)) return "busy";
+  if (/timed out/.test(output)) return "timeout";
+  return "no_tree";
+}
+
+const REASON_TEXT = {
+  adb_dump: "an adb uiautomator command ran at the same time (do not dump the UI through /adb, use only GET /ui)",
+  null_root: "uiautomator found no window (null root node)",
+  busy: "another tool holds UiAutomation",
+  timeout: "uiautomator timed out",
+  no_tree: "uiautomator returned no UI tree",
+};
 
 const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'" };
 const decode = value => value.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (whole, name) => {
@@ -73,7 +96,7 @@ export function parseUi(xml, { all = false } = {}) {
  * Dump and parse with retries. adb(args, { timeout }) resolves to stdout or rejects with
  * { stdout, stderr }. One dump at a time: two uiautomator processes break each other.
  */
-export function createUiReader({ adb, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
+export function createUiReader({ adb, adbDumping = () => false, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
   delays = UI_TRY_DELAYS_MS, budgetMs = UI_BUDGET_MS }) {
   let queue = Promise.resolve();
 
@@ -84,23 +107,23 @@ export function createUiReader({ adb, now = Date.now, sleep = ms => new Promise(
 
   async function read({ all = false } = {}) {
     const started = now();
-    let last = "", tries = 0;
+    let last = "", tries = 0, adbDump = false;
     for (;;) {
       tries++;
+      adbDump ||= adbDumping();
       last = await attempt();
+      adbDump ||= adbDumping();
       const tree = parseUi(last, { all });
       if (tree) return { ...tree, tries, ms: now() - started };
       const delay = delays[tries - 1];
       if (delay === undefined || now() - started + delay > budgetMs) break;
       await sleep(delay);
     }
-    const reason = /null root node/i.test(last) ? "uiautomator found no window (null root node)"
-      : /already registered|UiAutomationService/i.test(last) ? "another tool holds UiAutomation"
-      : /timed out/.test(last) ? "uiautomator timed out" : "uiautomator returned no UI tree";
-    console.log(`[ui] failed tries=${tries} reason=${reason.replace(/\s+/g, "_")}`);
-    throw new UiError(503, "ui_unavailable", `${reason} after ${tries} tries. The screen may still be changing ` +
+    const reason = uiFailureReason(last, adbDump);
+    console.log(`[ui] failed tries=${tries} reason=${reason}`);
+    throw new UiError(503, "ui_unavailable", `No UI tree after ${tries} tries: ${REASON_TEXT[reason]}. The screen may still be changing ` +
       "(an animation, an app start or a dialog). Wait 1 s and retry. If agent-device or another UiAutomation tool runs, " +
-      "stop it first. GET /screenshot works in every case.");
+      "stop it first. GET /screenshot works in every case.", reason);
   }
 
   return { read: options => { const run = queue.then(() => read(options)); queue = run.catch(() => {}); return run; } };

@@ -1,11 +1,14 @@
 // emuly runner: a small HTTP API around adb and the emulator scripts.
 // Listens on 127.0.0.1:8790. The dashboard reaches it over `gh codespace ssh -L`.
+// ws.cjs is not in git. Setup uploads it from Next's compiled ws (lib/phone/phone-setup.ts).
+// A hand copy of phone/ has no ws.cjs, so the runner and its egress gateway do not start.
 import ws from "./ws.cjs";
 import { openScrcpy } from "./scrcpy.mjs";
 import { createHub } from "./scrcpy-hub.mjs";
 import { createRecorder } from "./recording.mjs";
 import { gridOptions, makeGrid, scalePng, screenshotScale } from "./grid.mjs";
 import { createUiReader } from "./ui-tree.mjs";
+import { createTalkback } from "./talkback-route.mjs";
 import { createEvents } from "./events.mjs";
 import { createInstallNotifier } from "./install-notifier.mjs";
 import { createLinksNotifier, linksSummary } from "./links-notifier.mjs";
@@ -23,6 +26,7 @@ import { createEgress } from "./egress.mjs";
 import { pasteText } from "./paste-text.mjs";
 import { createDirectServer } from "./direct-server.mjs";
 import { createRunnerKey } from "./runner-key.mjs";
+import { createSystemWrite } from "./system-write.mjs";
 import { RELAY_MAX_PAYLOAD } from "./links-protocol.mjs";
 import { EMULATOR_SERIAL, PORTS, RUNNER_VERSION } from "./contracts.mjs";
 import { createServer } from "node:http";
@@ -72,6 +76,8 @@ function run(cmd, args, { timeout = 60_000, binary = false, env = process.env } 
 const adb = (args, options) => run(ADB, ["-s", SERIAL, ...args], options);
 const script = (name, args = []) => run("bash", [join(ROOT, "scripts", name), ...args], { timeout: 600_000 });
 let adbBusy = false;
+/** /adb calls that run uiautomator now. A /ui dump at the same time fails: reason adb_dump. */
+let adbDumps = 0;
 
 /** Run one caller-supplied adb call. A non-zero exit is data, not a transport failure. */
 function adbCapture(args, { timeout, binary }) {
@@ -219,6 +225,8 @@ function fileDigest(path) {
 
 /** One file command or ordinary adb call. Temp files are removed in every path. */
 async function adbRoute(req, ticket, key) {
+  // TODO: let `exec-out screencap` run while another command runs. It only reads the screen.
+  // Busy refusals were 362 on 4 and 5 Dec, mostly screenshots, and each one made the agent retry.
   if (adbBusy) throw new HttpError(409, "Another adb command is running. Retry when it finishes.", false);
   let directory;
   adbBusy = true;
@@ -226,8 +234,10 @@ async function adbRoute(req, ticket, key) {
     const request = await readAdbRequest(req, ticket);
     directory = request.directory;
     if (!directory && isDownload(request.args)) directory = await mkdtemp(join(tmpdir(), "emuly-adb-"));
+    const dump = request.args.some(arg => /\buiautomator\b/.test(String(arg)));
+    if (dump) adbDumps++;
     try { return await keyedAdb(key, request, () => runAdb(request, directory)); }
-    finally { if (!isScreencap(request.args)) screenChanged(); }
+    finally { if (dump) adbDumps--; if (!isScreencap(request.args)) screenChanged(); }
   } catch (error) {
     // A request that did not parse did not run.
     if (error instanceof HttpError) error.ran ??= false;
@@ -353,6 +363,7 @@ const fetches = await createFileFetches({ root: join(ROOT, "data", "file-fetches
 const agentDevice = startAgentDeviceProxy({ sdk: SDK, signals: false });
 // Set after egress is ready (below). A link change before that is caught by the first check.
 let linksNotifier;
+const system = createSystemWrite({ adb, run });
 const links = createLinks({ adb, booted, onChange: () => { void linksNotifier?.check(); } });
 
 // Egress gateway (egress.mjs): the emulator sends all TCP here. The mode survives a stop in
@@ -413,6 +424,8 @@ void linksNotifier.check();
 void links.sweep().catch(() => {});
 
 let bootAttempt;
+// The background stop and boot of POST /system/writable.
+let systemRestart;
 function pushBoot(ok) {
   if (bootAttempt) void events.send(ok ? "boot.ready" : "boot.failed", { attempt: bootAttempt });
 }
@@ -436,10 +449,16 @@ function screenshot() {
 }
 
 // GET /ui (ui-tree.mjs): the UI tree as JSON, with retries for "null root node".
-const ui = createUiReader({ adb });
+const ui = createUiReader({ adb, adbDumping: () => adbDumps > 0 });
+// POST /talkback (talkback.mjs): TalkBack gestures through the emulator console.
+const talkback = createTalkback({ adb, adbPath: ADB, espeakApk: join(ROOT, "runner", "espeak-ng.apk"), piperApk: join(ROOT, "runner", "piper-tts.apk"), screenChanged: () => screenChanged(),
+  // recorder is made later in this file; a line comes only after a TalkBack step, so it exists then.
+  onSpoken: line => recorder.spoken(line),
+  // A recording keeps the log reader alive, so its subtitles get the lines that adb taps make too.
+  keepReading: () => recorder.recording() });
 
 const routes = {
-  "GET /health": async () => ({ ok: true, version: RUNNER_VERSION, key: await runnerKey.fingerprint(), scripts: SCRIPTS_VERSION, capabilities: ["appsInventory", "apkUpload", "urlInstall", "appLaunch", "clipboard", "adbPassthrough", "adbFiles", "unicodeText", "links", "netCheck", "sharedStream", "directStream", "directUpload", "directChunk", "pushEvents", "frameGrid", "screenshotScale", "fileFetch", "uiTree", "egress", "appReset"], avd: "t", api_level: 36, booted: await booted(),
+  "GET /health": async () => ({ ok: true, version: RUNNER_VERSION, key: await runnerKey.fingerprint(), scripts: SCRIPTS_VERSION, capabilities: ["appsInventory", "apkUpload", "urlInstall", "appLaunch", "clipboard", "adbPassthrough", "adbFiles", "unicodeText", "links", "netCheck", "sharedStream", "directStream", "directUpload", "directChunk", "pushEvents", "frameGrid", "screenshotScale", "fileFetch", "uiTree", "egress", "appReset", "systemWrite", "talkback"], avd: "t", api_level: 36, booted: await booted(),
     busy: { viewers: scrcpy.viewers(), links: links.count(), work: requestsInFlight + lifecycleWork + fetches.active() + (adbBusy ? 1 : 0) + (boot || stopping ? 1 : 0),
       idle_ms: Date.now() - lastRequestAt } }),
 
@@ -455,9 +474,12 @@ const routes = {
       await run("bash", [join(ROOT, "scripts", "boot.sh")], { timeout: 600000,
         env: { ...process.env, EMULY_DIAGNOSTICS: operation ? "1" : "0", PH_OPERATION_ID: operation ?? "disabled" } });
       apps.resume();
+      talkback.reset();
       // A new emulator has no adb reverse rules. Put back the links of this runner.
       await links.reapply();
       await applyUdpRules().catch(() => {});
+      // Saved CA certs live in a tmpfs on the phone, so each boot puts them back (system-write.mjs).
+      await system.apply().catch(error => console.log(`system: CA certs not applied: ${error.status ? error.message : "error"}`));
       return { booted: await booted(), seconds: Math.round((Date.now() - start) / 1000) };
     }).then(result => { pushBoot(result.booted); return result; }, error => { pushBoot(false); throw error; })
       .finally(() => { boot = undefined; });
@@ -511,6 +533,7 @@ const routes = {
   },
 
   "POST /text": createTextRoute({ adb }),
+  "POST /talkback": body => talkback.run(body),
 
   "GET /apps": () => apps.inventory(),
   "POST /apps/open": ({ packageId, restart, clear_data }) => apps.open(packageId, { restart: restart === true, clearData: clear_data === true }),
@@ -539,6 +562,35 @@ const routes = {
   "GET /recording": () => recorder.status(),
   "POST /recording/mark": body => recorder.mark(body),
   "GET /recording/notes": () => recorder.notes(),
+
+  // Writable system and CA certs (system-write.mjs, docs/writable-system-plan.md).
+  "GET /system": async () => ({ writable_system: await system.writable(), certs: await system.certNames(), restarting: Boolean(systemRestart) }),
+  // { on, attempt }: write the flag, then restart Android in the background with the new flag.
+  // The answer comes at once; the restart ends with the usual boot.ready or boot.failed push event.
+  "POST /system/writable": async ({ on, attempt }) => {
+    if (typeof on !== "boolean") throw new HttpError(400, "on must be true or false.");
+    if (systemRestart) throw new HttpError(409, "Android is already restarting for a system change. Wait for it to be ready.");
+    if (await system.writable() === on) return { writable_system: on, changed: false, restarting: false };
+    await system.setWritable(on);
+    if (!await booted() && !boot) return { writable_system: on, changed: true, restarting: false };
+    systemRestart = (async () => {
+      const stopped = await routes["POST /stop"]();
+      if (stopped.pending) await stopping;
+      await routes["POST /boot"]({ attempt });
+    })().catch(error => console.log(`system: restart failed: ${error?.name ?? "error"}`)).finally(() => { systemRestart = undefined; });
+    return { writable_system: on, changed: true, restarting: true };
+  },
+  // { pem }: save a CA cert and put it into the running Android now. No restart.
+  "POST /system/cert": async ({ pem }) => {
+    const name = await system.saveCert(pem);
+    const applied = await booted() ? (await system.apply()).applied > 0 : false;
+    return { installed: name, applied, certs: await system.certNames() };
+  },
+  // { name }: forget a CA cert. Android keeps it until the next boot.
+  "POST /system/cert/remove": async ({ name }) => {
+    await system.removeCert(name);
+    return { removed: name, certs: await system.certNames(), takes_effect: "next_boot" };
+  },
 
   // Private: closes direct (port 8791) sockets. Emuly calls it on logout, stop, and delete.
   "POST /direct/revoke": ({ userId }) => {
@@ -602,7 +654,9 @@ const server = createServer(async (req, res) => {
         res.writeHead(200, { "content-type": "image/png", "cache-control": "no-store" });
         return res.end(result.png);
       }
-      return send(200, result);
+      // TalkBack on: taps through adb do not move its focus, so the server hints the talkback route.
+      // Only the /adb reply gets talkback_on (this block). adbKeyed returns an object here, never an array.
+      return send(200, talkback.isOn() && result && typeof result === "object" ? { ...result, talkback_on: true } : result);
     }
     // Frame grid: one JPEG of frames at ?fps=, with each frame's time (grid.mjs).
     if (req.method === "GET" && path === "/recording/grid") {
@@ -649,7 +703,8 @@ const server = createServer(async (req, res) => {
     send(200, result);
   } catch (error) {
     send(error.status ?? 500, { error: error.status ? error.message : "Phone operation failed.", errorCode: error.code ?? "runner_error",
-      ...(error.ran !== undefined ? { ran: error.ran } : {}), ...(error.replayed ? { replayed: true } : {}) });
+      ...(error.ran !== undefined ? { ran: error.ran } : {}), ...(error.replayed ? { replayed: true } : {}),
+      ...(error.reason ? { reason: error.reason } : {}) });
   }
 }).listen(PORT, "127.0.0.1", () => console.log(`runner listening on 127.0.0.1:${PORT}`));
 
@@ -665,6 +720,9 @@ void recorder.recover();
 // The 5 s limit keeps a stuck disk from holding the process; recover() handles the rest later.
 for (const [signal, code] of [["SIGTERM", 143], ["SIGINT", 130]]) process.once(signal, () => {
   setTimeout(() => process.exit(code), 5000).unref();
+  // The TalkBack log reader is a child adb process: without this it outlives the runner (seen after
+  // a runner update: an old "logcat -v tag" reader with parent pid 1).
+  talkback.reset();
   recorder.close().catch(() => {}).finally(() => process.exit(code));
 });
 // The public direct port (direct-server.mjs). The key file is written by the server's private setup.

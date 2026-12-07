@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Caveat } from "next/font/google";
 import { ThemeToggle } from "@/components/shell/theme-toggle";
 import { Brand } from "@/components/shell/topbar";
-import { COMPARE_CHECKED, COMPARE_DESCRIPTION, COMPARE_TITLE, ROWS, VERSUS, compareJsonLd } from "../../../lib/compare-content";
+import { COMPARE_CHECKED, COMPARE_DESCRIPTION, COMPARE_FAQS, COMPARE_TITLE, ROWS, SOURCES_CHECKED, VERSUS, compareJsonLd } from "../../../lib/compare-content";
 import { KeyFacts } from "@/components/marketing/key-facts";
 import { FreeHoursChart } from "./free-hours-chart";
 import s from "./compare.module.css";
@@ -27,6 +27,7 @@ const TOC = [
   ["side-by-side", "Side by side"],
   ["which-one", "Which one should you pick?"],
   ["why-free", "Why Emuly is free"],
+  ["faq", "Questions"],
 ] as const;
 
 export default function ComparePage() {
@@ -50,7 +51,7 @@ export default function ComparePage() {
 
       <h2 id="one-unit">Why everything here is in hours</h2>
       <p>Pricing pages mix units. One service says 1,200 minutes, another says 30 hours, and a third says a 3-minute session. Side by side, these numbers are hard to compare. So this page converts every free tier to hours.</p>
-      <p>The second trap is time. A one-time trial and a monthly allowance can look the same on day one. After a year they are very different. Revyl&apos;s 20 hours a month become 240 hours. BrowserStack&apos;s half-hour trial stays half an hour.</p>
+      <p>The second trap is time. A one-time trial and a monthly allowance can look the same on day one. After a year they are very different. Revyl&apos;s 20 hours a month become 240 hours. A one-time trial stays the same size.</p>
 
       <h2 id="side-by-side">Side by side</h2>
       <div className={s.tableWrap}>
@@ -58,12 +59,12 @@ export default function ComparePage() {
           <thead><tr><th scope="col">Service</th><th scope="col">Free time</th><th scope="col">Monthly</th><th scope="col">Limit</th><th scope="col">Agent API</th></tr></thead>
           <tbody>
             {ROWS.map(r => <tr key={r.name} className={r.name === "Emuly" ? s.us : undefined}>
-              <th scope="row">{r.name}</th><td>{r.free}</td><td>{r.repeats ? "Yes" : "No"}</td><td>{r.limit}</td><td>{r.agent ? "Yes" : "No"}</td>
+              <th scope="row">{r.source ? <a href={r.source} rel="noopener" target="_blank">{r.name}</a> : r.name}{r.vs && <> · <Link href={r.vs}>vs Emuly</Link></>}</th><td>{r.free}</td><td>{r.repeats ? "Yes" : "No"}</td><td>{r.limit}</td><td>{r.agent ? "Yes" : "No"}</td>
             </tr>)}
           </tbody>
         </table>
       </div>
-      <p className={s.note}>Checked {COMPARE_CHECKED}, from each service&apos;s own pricing or help page. Free tiers change, so check them before you decide.</p>
+      <p className={s.note}>Checked {COMPARE_CHECKED}, from each service&apos;s own pricing or help page. A linked name opens that page. The linked rows were checked {SOURCES_CHECKED}. Free tiers change, so check them before you decide.</p>
 
       <h2 id="which-one">Which one should you pick?</h2>
       <p>Emuly is not the best choice for every job. It runs Android emulators, not real phones, and it does not run iOS. Here is an honest look at each main option.</p>
@@ -83,6 +84,11 @@ export default function ComparePage() {
       <p>Emuly does not host the phone. The emulator runs in a GitHub Codespace on your own account. GitHub includes Codespaces hours in every plan: about 30 hours a month on GitHub Free and about 45 hours on GitHub Pro, on a 4-core machine.</p>
       <p>Emuly only starts the codespace and streams the screen to your browser. Emuly never bills you. If you use up the hours, GitHub stops the codespace until next month. The code is open source under the MIT license.</p>
 
+
+      <h2 id="faq">Questions</h2>
+      {COMPARE_FAQS.map(f => <section key={f.q}><h3>{f.q}</h3><p>{f.a}</p></section>)}
+
+      <p>More comparisons: <Link href="/alternatives/genymotion-cloud">Genymotion Cloud alternatives</Link>, <Link href="/vs/genymotion-cloud">Emuly vs Genymotion Cloud</Link>, <Link href="/alternatives/appetize">Appetize alternatives</Link>, <Link href="/vs/appetize">Emuly vs Appetize</Link>, <Link href="/alternatives/browserstack">BrowserStack alternatives</Link> and <Link href="/vs/browserstack">Emuly vs BrowserStack</Link>.</p>
 
       <p className={s.end}>Want to try it? <Link href="/">Start a free phone</Link>. It takes one prompt and a GitHub sign-in.</p>
     </main>

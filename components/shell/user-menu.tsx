@@ -10,12 +10,23 @@ const icons = {
   hours: <path d="M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />,
   webhooks: <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" />,
   billing: <path d="M3 7h18v10H3zM3 11h18M7 15h3" />,
+  roadmap: <path d="M4 6h10M4 12h16M4 18h7M17 4l3 2-3 2" />,
   logout: <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10" />,
 };
 
 function Icon({ name }: { name: keyof typeof icons }) {
   return <svg className={s.menuIcon} viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
     strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{icons[name]}</svg>;
+}
+
+const ROADMAP_URL = "https://emuly.userjot.com/roadmap";
+
+/** Open the UserJot widget on the roadmap. Without the widget, the link opens the public roadmap. */
+function openRoadmap(e: React.MouseEvent) {
+  const uj = (window as unknown as { uj?: { open?: (target: { to: string }) => Promise<unknown> } }).uj;
+  if (!uj?.open || e.metaKey || e.ctrlKey || e.shiftKey) return;
+  e.preventDefault();
+  void uj.open({ to: "roadmap" })?.catch?.(() => window.open(ROADMAP_URL, "_blank", "noopener"));
 }
 
 /** Only GitHub's avatar host. Other URLs show the initials. */
@@ -83,6 +94,9 @@ export function UserMenu({ initials, login, avatarUrl }: { initials: string; log
           <Icon name="webhooks" />Webhooks<kbd>Settings</kbd></Link>
         <Link role="menuitem" className={s.menuItem} href="/app#usage" onClick={() => close()}>
           <Icon name="billing" />Usage</Link>
+        <a role="menuitem" className={s.menuItem} href={ROADMAP_URL} target="_blank" rel="noopener"
+          onClick={e => { openRoadmap(e); close(); }}>
+          <Icon name="roadmap" />Roadmap</a>
       </div>
       <form action="/auth/logout" method="post" className={s.menuGroup}>
         <button role="menuitem" type="submit" className={`${s.menuItem} ${s.menuDanger}`}>

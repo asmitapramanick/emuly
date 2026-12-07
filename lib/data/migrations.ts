@@ -517,4 +517,54 @@ export const MIGRATIONS = [
   // and approved codes, so it cannot use the partial agent_device_codes_pending_code index and scanned
   // the table. created_at serves its ORDER BY created_at DESC LIMIT 1.
   `CREATE INDEX agent_device_codes_user_code ON agent_device_codes(user_code, created_at);`,
+  // Bytes per day and route, in and out of Vercel functions: Fast Origin Transfer (lib/diagnostics/meter-bytes.ts).
+  // Anonymous like diagnostic_api: a route template or fixed label, no user, phone, key or IP.
+  `CREATE TABLE diagnostic_api_bytes (
+    day TEXT NOT NULL, route TEXT NOT NULL, bytes_in INTEGER NOT NULL, bytes_out INTEGER NOT NULL, PRIMARY KEY(day, route)
+  );`,
+  // Writable system (docs/writable-system-plan.md): 1 when the emulator boots with -writable-system.
+  // The runner keeps the real flag in $HOME/emuly/system.env; this copy serves reads and the dashboard.
+  `
+  ALTER TABLE phones ADD COLUMN writable_system INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE phones ADD COLUMN writable_system_at TEXT;
+  `,
+  // Time to update the skill (lib/diagnostics/api-usage.ts): one row per caller that sent an old skill
+  // version. caller is a hash of a hash of the agent key or session, never the key. Times are rounded
+  // to the minute. Rows live 180 days, like the other API counts.
+  `CREATE TABLE diagnostic_skill_updates (
+    caller TEXT PRIMARY KEY, old_version TEXT NOT NULL, old_at INTEGER NOT NULL, new_at INTEGER
+  );`,
+  // The GitHub star toast on the phone page (lib/shared/star-prompt.ts): how many times it showed,
+  // when it may show next, and 1 after a click on Star, so it never shows again.
+  `
+  ALTER TABLE display_settings ADD COLUMN star_prompt_shown INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE display_settings ADD COLUMN star_prompt_next_at TEXT;
+  ALTER TABLE display_settings ADD COLUMN star_prompt_done INTEGER NOT NULL DEFAULT 0;
+  `,
+  // One counter the scheduler reads at each sync wake-up (lib/phone/scheduler.ts): 1 row, not the
+  // ~600-row phones join. The triggers raise it when a phone row changes a field the sync tiers use,
+  // or when a user is blocked or unblocked. Unchanged counter: the scheduler keeps its list in memory.
+  `
+  CREATE TABLE scheduler_changes (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL);
+  INSERT INTO scheduler_changes (id, version) VALUES (1, 1);
+  CREATE TRIGGER scheduler_phone_insert AFTER INSERT ON phones BEGIN
+    INSERT INTO scheduler_changes (id, version) VALUES (1, 1) ON CONFLICT(id) DO UPDATE SET version = version + 1;
+  END;
+  CREATE TRIGGER scheduler_phone_delete AFTER DELETE ON phones BEGIN
+    INSERT INTO scheduler_changes (id, version) VALUES (1, 1) ON CONFLICT(id) DO UPDATE SET version = version + 1;
+  END;
+  CREATE TRIGGER scheduler_phone_update AFTER UPDATE OF user_id, state, android_state, codespace_name ON phones
+    WHEN OLD.user_id IS NOT NEW.user_id OR OLD.state IS NOT NEW.state OR OLD.android_state IS NOT NEW.android_state
+      OR OLD.codespace_name IS NOT NEW.codespace_name
+  BEGIN
+    INSERT INTO scheduler_changes (id, version) VALUES (1, 1) ON CONFLICT(id) DO UPDATE SET version = version + 1;
+  END;
+  CREATE TRIGGER scheduler_user_blocked AFTER UPDATE OF blocked ON users WHEN OLD.blocked IS NOT NEW.blocked BEGIN
+    INSERT INTO scheduler_changes (id, version) VALUES (1, 1) ON CONFLICT(id) DO UPDATE SET version = version + 1;
+  END;
+  `,
+  // events_user(user_id) is a prefix of events_user_phone_id(user_id, phone_id, id) and
+  // events_user_kind_ts(user_id, kind, ts), so those two cover every user_id query. Each events
+  // insert wrote one more index entry for nothing. Checked with EXPLAIN QUERY PLAN: all events reads use an index.
+  `DROP INDEX IF EXISTS events_user;`,
 ];

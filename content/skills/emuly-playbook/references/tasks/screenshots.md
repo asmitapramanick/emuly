@@ -1,7 +1,7 @@
 # Screenshots and video in the chat
 
-> Read this file only if the task takes a screenshot or records the screen. If not, stop reading now, and do not read the
-> other files in this folder.
+> Read this file only if the task takes a screenshot, records the screen, or tests with TalkBack. If not, stop reading now,
+> and do not read the other files in this folder.
 
 A screenshot in the chat lets the user see the phone without opening the phone page.
 Showing one is optional. The phone link stays the main way to watch the phone.
@@ -140,7 +140,7 @@ Use the first way that you can.
    agent-device record stop
    ```
 
-3. **The HTTP adb route** (always works, no install). Send
+3. **The HTTP adb route** (only when the screenshot route returns 404 or 503). Send
    `{"args":["exec-out","screencap","-p"]}` to `POST /v1/phones/<id>/adb` and save the raw
    PNG bytes. The commands for your shell are in your machine file,
    `references/machine/<your OS>.md`.
@@ -161,6 +161,34 @@ Use the first way that you can.
 - Give the phone link too if the user may want to see the live screen:
   "Open this link to view the phone now: <browser_url>".
 - Never put the Emuly key or the agent-device token in a file name or a caption.
+
+## TalkBack: test what a screen reader user hears
+
+Taps and swipes through adb do not move TalkBack focus. Use the TalkBack route. Each reply gives
+`spoken`: the text TalkBack said for that step (`null` when it said nothing).
+
+```sh
+POST /v1/phones/<id>/talkback {"action":"on"}        # reply: speech_text true, engine, voice
+POST /v1/phones/<id>/talkback {"action":"next"}      # {"spoken":"Sign in. Button","ms":420}
+POST /v1/phones/<id>/talkback {"action":"activate"}  # double tap on the focused item
+POST /v1/phones/<id>/talkback {"action":"off"}       # always turn it off at the end
+```
+
+- Actions: `next`, `previous`, `activate`, `long_press`, `scroll_forward`, `scroll_back`, `back`,
+  `home`, `focus` with `x` and `y` (a tap point from `GET /ui`), `rate`, `status`, `on`, `off`.
+- Speech speed: `{"action":"rate","rate":1.5}`. `rate` is 0.5 to 4; 1 is normal. It stays until the
+  next `rate` step, and `status` shows it. Set it back to 1 at the end.
+- To read a screen: send `next` until `spoken` repeats. Report items with no label (for example
+  "Button" alone) and items TalkBack skips.
+- While TalkBack is on, normal taps need a double tap. Turn it off before other steps.
+- CLI: `emuly talkback <phone> next`.
+- The first `on` of a new phone installs the Piper voice and can take 10–30 s. The reply has
+  `voice.piper` (`installed`, `installing`, `failed` or `missing`). With `installing`, eSpeak speaks
+  until the next `on`; `spoken` is the same with either voice. Read `engine_note` when it is there.
+- Subtitles: record the screen while you step through TalkBack. After the stop,
+  `GET /v1/phones/<id>/recording/notes?format=srt` returns an SRT file of what TalkBack spoke, timed
+  to the MP4. Save it next to the MP4 with the same name (`emuly-<id>-task.srt`). The plain
+  `recording/notes` reply also has `spoken: [{t_s, text}]`.
 
 ## Put a video in a GitHub PR or issue
 

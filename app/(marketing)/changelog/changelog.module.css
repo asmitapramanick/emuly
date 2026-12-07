@@ -18,7 +18,7 @@
 .date:hover { color: var(--text); }
 .version { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; height: 40px; padding: 0 8px; border: 1px solid var(--line2); border-radius: 10px; font-size: 14px; font-weight: 700; color: var(--text); background: var(--panel); }
 
-.body { position: relative; flex: 1; min-width: 0; padding: 0 0 72px 32px; border-left: 1px solid var(--line2); }
+.body { position: relative; flex: 1; min-width: 0; padding: 0 0 160px 32px; border-left: 1px solid var(--line2); }
 .dot { position: absolute; left: -6px; top: 10px; width: 11px; height: 11px; border-radius: 50%; background: var(--text); }
 .entry:target .dot { background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
 .body > h2 { font: 650 26px/1.25 var(--font-display), sans-serif; letter-spacing: -.025em; margin: 0 0 10px; text-wrap: balance; }
@@ -26,7 +26,11 @@
 .tags { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 0 0 24px; }
 .tags li { height: 24px; display: inline-flex; align-items: center; padding: 0 10px; font-size: 12px; font-weight: 500; border: 1px solid var(--line2); border-radius: 999px; background: var(--panel); color: var(--dim); }
 
-.media { position: relative; isolation: isolate; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 12px; border: 1px solid var(--line2); background: var(--panel); margin: 0 0 24px; }
+.media { margin: 0 0 16px; }
+.watch { display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px 4px 4px; border: 1px solid var(--line2); border-radius: 999px; background: var(--panel); color: var(--text); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; transition: border-color .15s, background .15s; }
+.watch svg { box-sizing: content-box; padding: 6px 5px 6px 7px; border-radius: 50%; background: var(--accent); color: #fff; }
+.watch:hover, .watch:focus-visible { border-color: var(--accent); }
+.watch[aria-busy="true"] { cursor: progress; }
 .preview { position: absolute; inset: 0; }
 .poster { object-fit: cover; }
 .play, .videoLoading { position: absolute; inset: 0; display: grid; place-items: center; }
@@ -123,16 +127,18 @@ html:has(.theater[open]) { overflow: hidden; }
 .point { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .points .tryButton {
   flex: none;
-  min-height: 18px;
-  padding: 0 5px;
-  border: 1px solid var(--control-line);
-  border-radius: 4px;
-  font-size: 11px;
-  background: transparent;
+  min-height: 24px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--accent-soft);
   color: var(--accent);
-  font-weight: 500;
-  line-height: 1.2;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
+  transition: border-color .15s, background .15s;
 }
 .points .tryButton:not(:disabled):hover, .points .tryButton:focus-visible {
   border-color: var(--accent);
@@ -159,7 +165,7 @@ html:has(.theater[open]) { overflow: hidden; }
   .sticky { position: static; display: flex; align-items: center; gap: 12px; padding: 0 0 16px; }
   .date { margin: 0; }
   .version { height: 28px; min-width: 32px; font-size: 12px; border-radius: 8px; }
-  .body { padding: 0 0 48px 0; border-left: 0; }
+  .body { padding: 0 0 96px 0; border-left: 0; }
   .dot { display: none; }
   .body > h2 { font-size: 22px; }
   .sep, .brand h1 { font-size: 16px; }

@@ -5,8 +5,9 @@ export const LOW_RAM: Article = {
   title: "Android emulator for a low-RAM laptop (4 GB or 8 GB)",
   description: "How to test Android apps on a laptop with 4 GB or 8 GB of RAM: lighter emulator settings, a real phone over USB, or a free cloud emulator that runs in your browser.",
   answer: "On a 4 GB laptop, do not run the Android emulator locally. Use a real phone over USB, or a cloud emulator such as [Emuly](/), which runs Android on a remote machine and only shows the screen in your browser. On an 8 GB laptop, a local emulator can work if you close Android Studio and use small settings, but it will be slow.",
-  checked: "November 2026",
-  readMin: 5,
+  published: "2026-11-29",
+  updated: "2026-12-06",
+  readMin: 6,
   keywords: ["Android emulator low RAM", "Android emulator 4GB RAM", "Android emulator 8GB RAM", "lightweight Android emulator", "Android emulator for low end PC", "Android emulator without Android Studio"],
   sections: [
     { id: "why", title: "Why the emulator needs so much memory", blocks: [
@@ -24,6 +25,12 @@ export const LOW_RAM: Article = {
     { id: "cloud", title: "Option 1: a free cloud emulator", blocks: [
       { p: "A cloud emulator runs Android on a remote machine. Your laptop only shows a video of the screen and sends your taps. So the RAM on your laptop does not matter." },
       { p: "Emuly starts the emulator in a GitHub Codespace on your own account: a 4-core machine with 16 GB of RAM and hardware acceleration. Android gets 8 GB of that memory, so apps stay open. It uses the Codespaces hours in your GitHub plan, so it is free." },
+      { list: [
+        ["Your laptop stays free", "A local emulator fights your IDE, browser and Gradle for the same RAM and CPU. With Emuly, your laptop only shows a video, so you keep working while the phone runs."],
+        ["The machine runs only the emulator", "Nothing else runs on the codespace, so Android gets all of its resources and feels smooth."],
+        ["Apps stay open", "We measured both settings on the same codespace. With the default RAM, Android had 2000 MB free and killed 4 apps. With 8 GB, it had 5938 MB free and killed 0 apps. Boot took about 33 s in both cases."],
+        ["Many phones at once", "Each phone runs in its own codespace. Your agents can test on several phones at the same time, and your laptop does not slow down."],
+      ] },
       { facts: true },
       { steps: [
         "Open [emuly.xyz](/) and click **Copy prompt**.",
@@ -62,7 +69,7 @@ export const LOW_RAM: Article = {
   ],
   related: [
     { href: "/android-emulator-without-vt-x", title: "Run an Android emulator without VT-x or virtualization" },
-    { href: "/android-emulator-in-github-codespaces", title: "Run Android Studio's emulator in GitHub Codespaces" },
+    { href: "/android-emulator-in-github-codespaces", title: "Run the Android emulator in GitHub Codespaces" },
     { href: "/compare", title: "Free Android emulators online, compared" },
   ],
 };

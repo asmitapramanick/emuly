@@ -157,3 +157,69 @@ test("a multipart /adb install gets the app-installs hint once the route notes i
   const reply = await finish(json({ exit_code: 0 }));
   assert.deepEqual((await reply.json() as { hints?: { code: string }[] }).hints?.map(h => h.code), ["use_app_installs"]);
 });
+
+test("emuly install itself gets no app-installs hint", async () => {
+  const reply = await createHintBox().begin(tapReq(["install", "@file0"], { ...key, "x-emuly-client": "cli/abcdef0" }))(json({ exit_code: 0 }));
+  assert.equal((await reply.json() as { hints?: unknown[] }).hints, undefined);
+});
+
+test("a second chunked APK upload within 10 minutes gets the build-loop hint; later chunks and failures do not count", async () => {
+  let now = 0;
+  const box = createHintBox(() => now);
+  const chunk = (op: string, offset: number, response = json({ stage: "uploading" })) => box.begin(new Request(`${base}/v1/phones/p1/app-installs/${op}/content`,
+    { method: "PUT", headers: { ...key, "x-upload-offset": String(offset) } }))(response);
+  const hintOf = async (response: Response) => ((await response.json()) as { hints?: { code: string }[] }).hints?.[0]?.code;
+  assert.equal(await hintOf(await chunk("a", 0)), undefined);
+  assert.equal(await hintOf(await chunk("a", 4_194_304)), undefined, "a later chunk of the same upload does not count");
+  assert.equal(await hintOf(await chunk("b", 0, Response.json({ error: "x" }, { status: 409 }))), undefined, "a refused chunk does not count");
+  now += 60_000;
+  assert.equal(await hintOf(await chunk("c", 0)), "use_dev_loop");
+  now += 11 * 60_000;
+  assert.equal(await hintOf(await chunk("d", 0)), undefined, "the first upload is too old, so this is not a loop yet");
+});
+
+test("direct uploads (POST app-installs?direct=1) count for the build-loop hint; their relay fallback does not count again", async () => {
+  let now = 0;
+  const box = createHintBox(() => now);
+  const create = () => box.begin(new Request(`${base}/v1/phones/p1/app-installs?direct=1`, { method: "POST", headers: key }))(json({ stage: "uploading" }));
+  const relay = () => box.begin(new Request(`${base}/v1/phones/p1/app-installs/a/content`, { method: "PUT", headers: { ...key, "x-upload-offset": "0" } }))(json({ stage: "uploading" }));
+  const hintOf = async (response: Response) => ((await response.json()) as { hints?: { code: string }[] }).hints?.[0]?.code;
+  assert.equal(await hintOf(await create()), undefined);
+  now += 1_000;
+  assert.equal(await hintOf(await relay()), undefined, "the direct chunks failed and fell back: still one upload");
+  now += 60_000;
+  assert.equal(await hintOf(await create()), "use_dev_loop");
+});
+
+test("a UI dump through /adb gets the /ui hint, also on a failed dump", async () => {
+  const box = createHintBox();
+  const shell = await box.begin(tapReq(["shell", "uiautomator dump /sdcard/ui.xml"]))(json({ exit_code: 0 }));
+  assert.deepEqual(await shell.json(), { exit_code: 0, hints: [{ code: "use_ui_route", message: HINTS.use_ui_route }] });
+  const other = createHintBox();
+  const tty = await other.begin(tapReq(["exec-out", "uiautomator", "dump", "/dev/tty"]))(Response.json({ error: "x" }, { status: 503 }));
+  assert.deepEqual(await tty.json(), { error: "x", hints: [{ code: "use_ui_route", message: HINTS.use_ui_route }] });
+});
+
+test("TalkBack the hard way gets the /talkback hint: raw touch also on errors, settings only on success", async () => {
+  const hintOf = async (args: string[], response: Response) =>
+    ((await (await createHintBox().begin(tapReq(args))(response)).json()) as { hints?: { code: string }[] }).hints?.[0]?.code;
+  const refused = () => Response.json({ error: "invalid_input" }, { status: 400 });
+  assert.equal(await hintOf(["emu", "event", "send", "EV_ABS:ABS_MT_SLOT:0"], refused()), "use_talkback_route");
+  assert.equal(await hintOf(["shell", "sendevent /dev/input/event2 3 57 1"], json({ exit_code: 1 })), "use_talkback_route");
+  assert.equal(await hintOf(["shell", "settings put secure enabled_accessibility_services com.google.android.marvin.talkback/.TalkBackService"], json({ exit_code: 0 })), "use_talkback_route");
+  assert.equal(await hintOf(["shell", "settings get secure enabled_accessibility_services"], refused()), undefined);
+  // An app start that names TalkBack is about TalkBack, not about opening an app.
+  assert.equal(await hintOf(["shell", "am start -n com.google.android.marvin.talkback/.TalkBackPreferencesActivity"], json({ exit_code: 0 })), "use_talkback_route");
+  assert.equal(await hintOf(["shell", "am start -n com.example/.Main"], json({ exit_code: 0 })), "use_apps_open");
+  assert.equal(await hintOf(["shell", "getevent -lp"], json({ exit_code: 0 })), undefined);
+});
+
+test("A tap or swipe through /adb while TalkBack is on gets the talkback hint; with TalkBack off, the tap hint", async () => {
+  const hintOf = async (args: string[], response: Response) =>
+    ((await (await createHintBox().begin(tapReq(args))(response)).json()) as { hints?: { code: string }[] }).hints?.[0]?.code;
+  const on = () => Response.json({ exit_code: 0, talkback_on: true }, { headers: { "x-emuly-talkback": "on" } });
+  assert.equal(await hintOf(["shell", "input tap 100 200"], on()), "use_talkback_route");
+  assert.equal(await hintOf(["shell", "input swipe 1 2 3 4"], on()), "use_talkback_route");
+  assert.equal(await hintOf(["shell", "input tap 100 200"], json({ exit_code: 0 })), "tap_by_element");
+  assert.equal(await hintOf(["shell", "input keyevent 4"], on()), undefined);
+});

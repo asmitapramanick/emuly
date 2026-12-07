@@ -12,13 +12,13 @@ import { AGENT_DEVICE_VERSION } from "../agent-device-version.ts";
 import { collectProgress, measure, progressCursor, diagnosticHealth, diagnosticOperation } from "../diagnostics/diagnostics.ts";
 import { validateStep, type Step } from "../diagnostics/diagnostic-contract.ts";
 import type { RunnerHealth } from "./runner-update.ts";
-import { runnerEventsFile } from "./runner-events.ts";
+import { runnerEventsBypass, runnerEventsFile } from "./runner-events.ts";
 import { env } from "../env.ts";
 // Must match the version that phone/runner/runner.mjs reports in GET /health.
 export { RUNNER_VERSION };
 
 /** Files copied into each codespace, relative to `phone/` in this repository. */
-export const FILES = ["scripts/progress.sh", "scripts/node-path.sh", "scripts/read-progress.py", "scripts/bounded-log.py", "scripts/setup.sh", "scripts/boot.sh", "scripts/stop.sh", "scripts/start-runner.sh", "scripts/autostart.sh", "runner/runner.mjs", "runner/agent-device-proxy.mjs", "runner/apps.mjs", "runner/apps-protocol.mjs", "runner/adb-protocol.mjs", "runner/adb-replay.mjs", "runner/routes.mjs", "runner/apk-download.mjs", "runner/safe-download.mjs", "runner/file-fetch.mjs", "runner/scrcpy.mjs", "runner/scrcpy-hub.mjs", "runner/scrcpy-protocol.mjs", "runner/paste-text.mjs", "runner/recording.mjs", "runner/grid.mjs", "runner/ui-tree.mjs", "runner/mp4-mux.mjs", "runner/links.mjs", "runner/links-protocol.mjs", "runner/direct-ticket.mjs", "runner/direct-server.mjs", "runner/events.mjs", "runner/latest-queue.mjs", "runner/install-notifier.mjs", "runner/links-notifier.mjs", "runner/runner-key.mjs", "runner/egress.mjs", "runner/egress-dns.mjs", "runner/ip-policy.mjs", "runner/contracts.mjs", "scripts/ports.sh", "scripts/env.sh", "scripts/launch-setup.sh"];
+export const FILES = ["scripts/progress.sh", "scripts/node-path.sh", "scripts/read-progress.py", "scripts/bounded-log.py", "scripts/setup.sh", "scripts/boot.sh", "scripts/stop.sh", "scripts/start-runner.sh", "scripts/autostart.sh", "runner/runner.mjs", "runner/agent-device-proxy.mjs", "runner/apps.mjs", "runner/apps-protocol.mjs", "runner/adb-protocol.mjs", "runner/adb-replay.mjs", "runner/routes.mjs", "runner/apk-download.mjs", "runner/safe-download.mjs", "runner/file-fetch.mjs", "runner/scrcpy.mjs", "runner/scrcpy-hub.mjs", "runner/scrcpy-protocol.mjs", "runner/paste-text.mjs", "runner/recording.mjs", "runner/grid.mjs", "runner/ui-tree.mjs", "runner/talkback.mjs", "runner/talkback-route.mjs", "runner/mp4-mux.mjs", "runner/links.mjs", "runner/links-protocol.mjs", "runner/direct-ticket.mjs", "runner/direct-server.mjs", "runner/events.mjs", "runner/latest-queue.mjs", "runner/install-notifier.mjs", "runner/links-notifier.mjs", "runner/runner-key.mjs", "runner/egress.mjs", "runner/egress-dns.mjs", "runner/ip-policy.mjs", "runner/system-write.mjs", "runner/contracts.mjs", "scripts/ports.sh", "scripts/env.sh", "scripts/launch-setup.sh"];
 
 /** The pinned version reaches shell scripts, so refuse anything that is not a plain release version. */
 function agentDeviceExport() {
@@ -219,7 +219,7 @@ export function createPhoneSetup({ token, exec = codespaceExec }: {
   return Object.assign(async function setupPhone(userId: number, codespaceName: string, preset = DEFAULT_DEVICE_PRESET): Promise<SetupResult> {
     const secret = await measure("credential_lookup", () => token(userId));
     const runnerKey = runnerSecret(codespaceName);
-    const events = runnerEventsFile(codespaceName, { baseUrl: process.env.EMULY_BASE_URL, secret: env.tokenKeys[0] });
+    const events = runnerEventsFile(codespaceName, { baseUrl: process.env.EMULY_BASE_URL, secret: env.tokenKeys[0], bypass: runnerEventsBypass() });
     let result;
     try {
       result = await exec({ token: secret, codespaceName, command: "bash --noprofile --norc -s", stdin: setupScript(undefined, await progressCursor(), preset, directKeyFile(codespaceName), events, runnerKey), timeoutMs: 90_000, outputLimit: 32768 });

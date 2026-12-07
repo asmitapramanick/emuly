@@ -62,6 +62,11 @@ export function NewPhone({ usage, stopped = 0 }: { usage: Usage; stopped?: numbe
   // The refusal hides once the user stops phones; a new create result shows again.
   const [dismissed, setDismissed] = useState<object | null>(null);
   const [result, action, pending] = useActionState(mutatePhone, { message: "" });
+  const router = useRouter();
+  // A created phone opens its page at once. The link below stays as a fallback.
+  useEffect(() => {
+    if (result.phoneId) router.push(phoneHref(result.phoneId));
+  }, [result, router]);
   return <>
     <Button onClick={() => { void show(); }}>New phone</Button>
     {open && <Dialog title="New phone" close={() => { if (!pending) setOpen(false); }}>
@@ -141,20 +146,17 @@ const STALE_AFTER_HIDE_MS = 5 * 60_000;
 /** A broken stream renders the page at most this often, so the page still moves without it. */
 const BROKEN_STREAM_MS = 30_000;
 /**
- * With no phone active, a visible tab with no input for this long closes its stream, so it uses no
- * Vercel Active CPU (the stream was 24% of it on 3 Dec 2026, mostly from open tabs nobody used).
- * Any input or focus opens it again, and the first message's version renders the page if anything changed.
- *
- * TODO: while closed, a change the person did not cause (an agent starts a phone, an idle warning, a setup
- * error) shows only on the next input. Options, from the 3 Dec 2026 review:
- * - Web Push: the start request queues a push that the VM scheduler sends next to webhooks; a service
- *   worker posts `emuly:wake` to the tab (reconnect) and shows the reason ("phone-x is starting, started by
- *   agent key 'laptop'"). Opt-in, needs VAPID keys, sealed subscriptions in reencrypt.ts, an allowlist of
- *   push hosts, and dev-service-worker.tsx must stop removing the worker.
- * - Before closing, read every 15 s instead of 4 s: a smaller saving, but at most 15 s late.
- * - Move /app/events to the VM: no Vercel CPU at all, and no delay; the VM needs public HTTPS.
+ * A visible tab closes its stream after this long with no use, so it keeps no Vercel function alive
+ * (the stream was most of the Fluid provisioned memory on 4 Dec 2026).
+ * - No phone active: no input for this long.
+ * - A phone active: also no change or agent action for this long, and the window is not in focus.
+ *   So a phone page on a second screen stays live while an agent works on it.
+ * While closed, the tab sends one short check each CHECK_MS (`/app/events?check=1`). A change, such as an
+ * agent that starts a phone or acts, opens the stream again. Any input or focus opens it at once.
  */
 const IDLE_CLOSE_MS = 10 * 60_000;
+/** How often a tab with a closed idle stream checks for a change. */
+const CHECK_MS = 30_000;
 /** Input events that mark the tab as used. */
 const INPUT_EVENTS = ["pointermove", "pointerdown", "keydown", "wheel", "touchstart", "focus"] as const;
 
@@ -186,14 +188,26 @@ export function PhoneRefresh({ phoneId, version, active = true, refresh: refresh
     let brokenSince: number | null = null;
     let hiddenAt: number | null = null;
     let lastInput = performance.now();
+    // The last change or agent action the stream carried.
+    let lastActivity = performance.now();
     let idleClosed = false;
+    // Compare even the first idle check with the last key the stream delivered. Taking a new baseline
+    // on that check would swallow changes made between closing the stream and the first poll.
+    let streamKey: string | undefined;
+    // Keep the phone's last delivered action cursor when we replace the EventSource after idle.
+    let actionCursor: number | undefined;
+    let firstIdleCheck = false;
+    let idleRequest: AbortController | undefined;
     const connect = () => {
+      idleRequest?.abort();
       stream?.close();
       stream = undefined;
       // A hidden tab opens no stream, so it keeps idleClosed: the visible connect then knows to refresh.
       if (document.hidden) return;
       idleClosed = false;
-      stream = new EventSource(phoneId ? `/app/events?phone=${encodeURIComponent(phoneId)}` : "/app/events");
+      streamKey = undefined;
+      const after = actionCursor === undefined ? "" : `&after=${actionCursor}`;
+      stream = new EventSource(phoneId ? `/app/events?phone=${encodeURIComponent(phoneId)}${after}` : "/app/events");
       stream.onmessage = event => {
         brokenSince = null;
         let message: ReturnType<typeof parseDashboardMessage>;
@@ -203,12 +217,17 @@ export function PhoneRefresh({ phoneId, version, active = true, refresh: refresh
           changed();
           return;
         }
+        streamKey = message.changeKey;
+        const actions = message.actions.filter(item => actionCursor === undefined || item.id > actionCursor);
         if (phoneId) {
-          window.dispatchEvent(new CustomEvent("emuly:actions", { detail: { phoneId, actions: message.actions, display: message.display } }));
+          const cursor = Number(event.lastEventId);
+          if (event.lastEventId && Number.isSafeInteger(cursor)) actionCursor = Math.max(actionCursor ?? 0, cursor);
+          window.dispatchEvent(new CustomEvent("emuly:actions", { detail: { phoneId, actions, display: message.display } }));
           if (message.log.length) window.dispatchEvent(new CustomEvent("emuly:log", { detail: { phoneId, rows: message.log } }));
         }
         const isChange = dashboardChanged(last, message.version);
         last = message.version;
+        if (isChange || (phoneId && actions.length)) lastActivity = performance.now();
         if (isChange) changed();
         window.dispatchEvent(new CustomEvent("emuly:installs", { detail: message.installs }));
         window.dispatchEvent(new CustomEvent("emuly:links", { detail: message.links }));
@@ -238,17 +257,40 @@ export function PhoneRefresh({ phoneId, version, active = true, refresh: refresh
       if (brokenSince !== null && performance.now() - brokenSince >= BROKEN_STREAM_MS) refresh();
     }, BROKEN_STREAM_MS);
     const idleTimer = setInterval(() => {
-      if (!stream || activeRef.current || performance.now() - lastInput < IDLE_CLOSE_MS) return;
+      const now = performance.now();
+      if (!stream || streamKey === undefined || now - lastInput < IDLE_CLOSE_MS) return;
+      if (activeRef.current && (document.hasFocus() || now - lastActivity < IDLE_CLOSE_MS)) return;
       stream.close();
       stream = undefined;
       brokenSince = null;
       idleClosed = true;
+      firstIdleCheck = true;
     }, 30_000);
+    const checkTimer = setInterval(() => {
+      if (!idleClosed || streamKey === undefined || idleRequest || document.hidden) return;
+      const since = streamKey;
+      idleRequest = new AbortController();
+      const { signal } = idleRequest;
+      const idle = firstIdleCheck ? "&idle=1" : "";
+      fetch(`/app/events?check=1&since=${encodeURIComponent(since)}${idle}`, { cache: "no-store", signal })
+        .then(async response => {
+          if (!response.ok) return;
+          const { key } = await response.json() as { key?: unknown };
+          if (signal.aborted || typeof key !== "string") return;
+          firstIdleCheck = false;
+          // Still closed and visible: a change opens the stream, and the page renders once, like onInput.
+          if (key !== since && !document.hidden) { lastActivity = performance.now(); connect(); refresh(); }
+        })
+        .catch(() => { /* The next check tries again. */ })
+        .finally(() => { idleRequest = undefined; });
+    }, CHECK_MS);
     document.addEventListener("visibilitychange", onVisibility);
     for (const name of INPUT_EVENTS) window.addEventListener(name, onInput, { passive: true, capture: true });
     return () => {
       clearInterval(timer);
       clearInterval(idleTimer);
+      clearInterval(checkTimer);
+      idleRequest?.abort();
       stream?.close();
       document.removeEventListener("visibilitychange", onVisibility);
       for (const name of INPUT_EVENTS) window.removeEventListener(name, onInput, { capture: true });

@@ -20,6 +20,8 @@ export const metadata: Metadata = {
   description: SITE_DESCRIPTION,
   keywords: ["Android emulator in the cloud", "free Android emulator", "online Android emulator", "Android emulator for AI agents", "GitHub Codespaces Android", "cloud phone for testing"],
   alternates: { canonical: "/", types: { "text/markdown": "/index.md" } },
+  // Jam OpenAEO challenge: proves we own emuly.xyz. Remove after the challenge ends.
+  other: { "jam-challenge": "jam-467c5bd17d" },
 };
 
 const AGENTS = [
@@ -93,7 +95,7 @@ export default function LandingPage() {
       </section>
     </main>
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd(env.baseUrl)).replace(/</g, "\\u003c") }} />
-    <footer className={s.footer}><span>Emuly — your codespace, your phone.</span>{/* Footer links: Changelog and FAQ only. Do not add a Self-host link here; the owner removed it on purpose. */}<nav aria-label="Footer"><Link href="/changelog">Changelog</Link><Link href="/faq">FAQ</Link></nav></footer>
+    <footer className={s.footer}><span>Emuly — your codespace, your phone.</span>{/* Footer links: Changelog, FAQ, Privacy and Contact only. Do not add a Self-host link here; the owner removed it on purpose. */}<nav aria-label="Footer"><Link href="/changelog">Changelog</Link><Link href="/faq">FAQ</Link><Link href="/privacy">Privacy</Link><a href="mailto:hi@codewarnab.in">Contact</a></nav></footer>
   </div>;
 }
 

@@ -23,6 +23,9 @@ import { ACTIVE_STATES, viewVersion } from "../../../../../lib/phone/view-versio
 import { DangerPanel } from "@/components/phone/danger-panel";
 import { Pill } from "@/components/ui/pill";
 import { streamQuality } from "../../../../../lib/shared/display-settings";
+import { starPrompt } from "../../../../../lib/shared/star-prompt";
+import { StarPrompt } from "@/components/phone/star-prompt";
+import { REPO_URL } from "../../../../../lib/site-content";
 import { PhoneApps } from "@/components/phone/phone-apps";
 import { installPushOn } from "../../../../../lib/phone/install-view";
 import { linksPushOn } from "../../../../../lib/phone/links-state";
@@ -74,7 +77,7 @@ async function StoredPhone({ phone, user, search }: {
 }) {
   const screenReady = !phone.keeping && phone.state === "running" && phone.android_state === "ready";
   const linksPush = linksPushOn(phone.runner_version, runnerEventsUrl(process.env.EMULY_BASE_URL));
-  const [{ tab: rawTab }, syncError, events, phones, quality, links] = await Promise.all([
+  const [{ tab: rawTab }, syncError, events, phones, quality, links, starDue] = await Promise.all([
     search,
     lastSyncError(user.id),
     phoneEvents(user.id, phone.id),
@@ -82,6 +85,8 @@ async function StoredPhone({ phone, user, search }: {
     screenReady ? streamQuality(asyncDb(), user.id) : undefined,
     // Speed: the runner's pushed links, so the Links panel needs no runner read through GitHub (1 to 4 s).
     linksPush && phone.state === "running" ? storedLinks(asyncDb(), user.id, phone.id) : null,
+    // The GitHub star toast, only while the screen is live. A failed read just skips it.
+    screenReady ? starPrompt(asyncDb(), user.id).catch(() => false) : false,
   ]);
   const tab = (rawTab && tabSet.has(rawTab) ? rawTab : "log") as Tab;
   const status = phoneStatus(phone);
@@ -100,6 +105,7 @@ async function StoredPhone({ phone, user, search }: {
       {/* Always open: the stream carries agent actions. A sync error only turns the page refresh off. */}
       <PhoneRefresh phoneId={phone.id} version={viewVersion(phones, syncError)} active={phones.some(item => ACTIVE_STATES.has(item.state))} refresh={!syncError || syncError.kind === "other"} />
         <h1 className={s.srOnly}>Phone details</h1>
+      {starDue && <StarPrompt key={phone.id} phoneId={phone.id} repoUrl={REPO_URL} />}
       <section className={`${s.stage} ${s.disconnected} ${screenReady ? s.liveStage : ""}`} aria-label="Phone screen">
         {screenReady &&
           <PhoneScreen key={phone.id} id={phone.id} resting={false} aspect={screenAspect(phone.device_preset)} live quality={quality} />}

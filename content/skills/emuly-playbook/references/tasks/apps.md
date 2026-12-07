@@ -9,6 +9,12 @@ same key and base URL as the API. It checks the size and picks `/adb`, `/adb/upl
 endpoint. It prints one line of JSON with `ok`, `route` and the adb output. Use the routes below
 only when the CLI cannot run.
 
+**Build and install again and again?** Run `node emuly.mjs dev <phone>` once
+(`references/tasks/native-adb.md`). Your local `adb` then sees the phone, so `adb install -r app.apk`,
+Gradle `installDebug` and Android Studio work with no upload through Emuly. On Android 11+, add
+`--incremental`: the app opens before the last bytes arrive. adb falls back to a normal install when
+the APK has no v4 signature.
+
 A failed Apps or file-fetch request answers `{"error": "<code>", "message": "<text>"}`, the same
 shape as every other `/v1` route. Show `message` to the user. Act on `error`.
 
@@ -26,10 +32,13 @@ first file. The runner picks a temporary path, uses it for one command, and dele
 Limits: 4 MB of files on this route, 100 MB per pull or bugreport. A `@fileN` that was not
 uploaded, or an uploaded file that args never references, is rejected before adb runs.
 
-## Large files (over 4 MB, up to 1 GiB)
+## Large files (over 4 MB, up to 16 MB)
 
 The `/adb` route cannot take more than 4 MB: the host refuses a larger body with an HTML page.
-Check the file size first. For a larger `install`, `install-multiple` or `push`, use two steps:
+Check the file size first. For a larger `install`, `install-multiple` or `push`, use two steps.
+The PUT goes through GitHub's port proxy, which refuses one body over 16 MiB. So for more than
+16 MiB in total, step 1 answers `413 upload_too_large` with the route to use:
+an APK goes to the Apps endpoint with `?direct=1` (below), and a large push uses `file-fetches`.
 
 1. `POST /v1/phones/<id>/adb/upload` with JSON
    `{"args":["push","@file0","/sdcard/Download/x.zip"],"files":[{"name":"x.zip","size":N,"sha256":"<hex>"}]}`.
@@ -74,13 +83,24 @@ Error codes in `error_code`: `invalid_url`, `private_url`, `redirect_limit`, `do
 
 ## Install an APK with the Apps endpoint (alternative)
 
-`POST /v1/phones/<id>/app-installs` is better for large files, direct URLs and install
-progress. Every operation needs a fresh UUID in `key`.
+Use this endpoint for an APK at a public HTTPS URL: the codespace downloads it. For a local APK,
+use the CLI. Without the CLI, use `/adb/upload` (above) up to 16 MB. Send a local APK here when it
+is over 16 MB, when `/adb/upload` returns `503 direct_upload_unavailable`, or when the PUT
+cannot reach `app.github.dev`. Every operation needs a fresh UUID in `key`.
+
+**Straight to the phone:** create the upload with `POST /v1/phones/<id>/app-installs?direct=1`.
+If the answer has `direct: {url, ticket, exp}`, send each chunk to
+`PUT <direct.url>/app-installs/<operation-id>/content` with `Authorization: Emuly-Chunk <direct.ticket>`
+and the same chunk headers as below. Send no `Origin` header. The ticket is valid for 10 min.
+If a direct chunk fails, send that chunk and the rest to the Emuly URL below. Then call `complete` on Emuly.
 
 - **Direct HTTPS URL:** body `{"source":"url","key":"<uuid>","url":"https://..."}`. Then poll
   `GET /v1/phones/<id>/app-installs/<operation-id>`.
 - **Older version:** add `"allowDowngrade":true` to either body. It installs an older build and keeps the app data.
-- **Local file:** body `{"source":"upload","key":"<uuid>","filename":"app.apk","totalBytes":N}`.
+- **Local file:** body `{"source":"upload","key":"<uuid>","filename":"app.apk","totalBytes":N,"sha256":"<hex>"}`.
+  `sha256` (lowercase SHA-256 of the APK) is optional. If the phone already has that APK, the answer
+  has `"cached": true` and a `hint`: skip the chunks and call `complete` at once.
+  Send the chunks only if you need a fresh upload of the file.
   Send 4 MiB chunks with `PUT /v1/phones/<id>/app-installs/<operation-id>/content`. Each chunk
   needs `content-type: application/octet-stream`, `x-upload-offset` and `x-chunk-sha256`
   (lowercase SHA-256 of that chunk). Finish with
@@ -103,9 +123,13 @@ the app first, or `"clear_data": true` to wipe its data first (like `pm clear`).
 
 ## Chunked APK upload (no CLI)
 
-Prefer `node emuly.mjs install`. Use these calls only when the CLI cannot run.
+Prefer `node emuly.mjs install`, then `/adb/upload` up to 16 MB, then the direct chunks above
+(`?direct=1`). Send chunks to Emuly only when those fail: each chunk passes through Emuly's server,
+so this route is the slowest.
 
-Create an `upload` operation, then send 4 MiB chunks with
+Create an `upload` operation with `sha256`. If the answer has `"cached": true`, skip the chunks and
+call `complete`. If `complete` returns `409 cache_missing`, send the chunks and call `complete` again.
+Otherwise send 4 MiB chunks with
 `PUT /v1/phones/<id>/app-installs/<operation-id>/content`. Each chunk needs
 `content-type: application/octet-stream`, `x-upload-offset` and `x-chunk-sha256`
 (lowercase SHA-256 of that chunk). Finish with
@@ -118,10 +142,13 @@ This script works on Linux and macOS:
 file="$HOME/app.apk"
 opkey=$(cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen | tr '[:upper:]' '[:lower:]')
 total=$(wc -c < "$file" | tr -d ' ')
+apksha=$( (sha256sum "$file" 2>/dev/null || shasum -a 256 "$file") | cut -d' ' -f1)
 op=$(curl -sS -X POST "$base/v1/phones/$id/app-installs" -H "$auth" -H "$skill" -H "content-type: application/json" \
-  --data "{\"source\":\"upload\",\"key\":\"$opkey\",\"filename\":\"$(basename "$file")\",\"totalBytes\":$total}")
+  --data "{\"source\":\"upload\",\"key\":\"$opkey\",\"filename\":\"$(basename "$file")\",\"totalBytes\":$total,\"sha256\":\"$apksha\"}")
 opid=$(printf '%s' "$op" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
 offset=0
+# The phone already has this APK: send no chunks.
+case "$op" in *'"cached":true'*) offset=$total ;; esac
 while [ "$offset" -lt "$total" ]; do
   chunk=$(mktemp)
   dd if="$file" of="$chunk" bs=4194304 skip=$((offset / 4194304)) count=1 2>/dev/null

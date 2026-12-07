@@ -4,6 +4,7 @@ import { asyncDb } from "../../../../../../lib/data/async-db";
 import { crossOrigin } from "../../../../../../lib/auth/origin";
 import { takeSharedStreamTicket } from "../../../../../../lib/phone/shared-stream-ticket";
 import { runnerStream } from "../../../../../../lib/phone/phone-runner";
+import { messageSize, relayMeter } from "../../../../../../lib/phone/relay-meter";
 
 // TODO: move this relay off Vercel to a Cloudflare Worker. It is the video path for networks that
 // block *.app.github.dev (for example Reliance Jio DNS), so it cannot go away. On Vercel each viewer
@@ -29,10 +30,12 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     await new Promise<void>((resolve, reject) => { connection.once("open", resolve); connection.once("error", reject); });
     let browser: WebSocket | undefined;
     let closed = false;
+    const meter = relayMeter({ userId: ticket.userId, id }, "relay_video");
     const close = () => {
       if (closed) return;
       closed = true;
       clearTimeout(deadline);
+      meter.end();
       connection.terminate();
       browser?.close(1012, "Reconnect");
       lease!.signal.removeEventListener("abort", close);
@@ -49,11 +52,14 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
         socket.on("error", close);
         socket.on("close", close);
         socket.on("message", (data: WebSocketData, binary: boolean) => {
-          if (binary || (Array.isArray(data) ? data.reduce((n, part) => n + part.byteLength, 0) : data.byteLength) > 16_384 || connection.bufferedAmount > 65_536) return close();
+          const size = messageSize(data);
+          if (binary || size > 16_384 || connection.bufferedAmount > 65_536) return close();
+          meter.add(size);
           connection.send(data, { binary: false });
         });
         connection.on("message", (data, binary) => {
           if (socket.bufferedAmount > 4 * 1024 * 1024) return close();
+          meter.add(messageSize(data));
           socket.send(data, { binary });
         });
       }, { maxPayload: 16_384 });

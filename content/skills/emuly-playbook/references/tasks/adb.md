@@ -13,7 +13,8 @@ Only these first arguments are accepted: `shell`, `exec-out`, `logcat`, `get-sta
 message that names a replacement. The blocked list includes `sideload`, `backup`,
 `restore`, `sync`, `keygen`, `ppp`, `forward`, `reverse`, `root`, `unroot`, `reboot`,
 `connect`, `disconnect`, `kill-server`, `start-server`, `tcpip`, `usb`, and global
-options such as `-s`, `-H`, `-P`, `-L`. Never send a runner-side path: file commands
+options such as `-s`, `-H`, `-P`, `-L`. For a CA certificate or a writable `/system`, use
+`references/tasks/system.md`, not `root` or `remount`. Never send a runner-side path: file commands
 upload bytes through the API, and the runner chooses its own temporary path.
 
 **Files.** Read a file from the phone with `["pull","/path/on/phone"]`: the reply is the file itself
@@ -114,10 +115,10 @@ The phone must be running with Android ready. Otherwise the route returns **409*
 message telling you to start it. A missing or stopped phone returns **404** or **409**;
 do not create a phone to work around it.
 
-**Screenshots:** the route detects `["exec-out","screencap","-p"]` and returns raw PNG bytes
-instead of JSON. Save them to a file. Sending `Accept: image/png` also asks for raw bytes;
-use it only with screenshot calls. For a smaller image, use `GET /v1/phones/<id>/screenshot?scale=0.5`
-(see `references/tasks/screenshots.md`).
+**Screenshots:** use `GET /v1/phones/<id>/screenshot?scale=0.5`, not this route
+(see `references/tasks/screenshots.md`). It is about a quarter of the bytes and image tokens.
+Only for an older runner without that route: this route detects `["exec-out","screencap","-p"]`
+and returns raw PNG bytes instead of JSON. Save them to a file.
 
 **Read the screen as text:** `GET <base>/v1/phones/<id>/ui` with the same header. It returns
 short JSON, not XML:

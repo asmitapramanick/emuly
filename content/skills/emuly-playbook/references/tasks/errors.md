@@ -42,6 +42,10 @@ A signed request did not match. Do not retry with the same body.
 Another request for this phone is still running. Wait `retry_after` seconds and send the same request,
 at most `max_retries` times.
 
+## cache_missing
+The phone no longer has the APK that the install offered to reuse. Send the chunks, then call
+`complete` again.
+
 ## cancelled
 Someone cancelled the install or file fetch. Start it again only if you or the user still want it.
 
@@ -271,6 +275,12 @@ The upload area is full. Wait for other uploads to finish, or cancel old ones.
 ## storage_full
 The phone has no free storage. Ask the user before you delete apps or files.
 
+## talkback_failed
+A TalkBack step failed on the phone. Send the same step again. If it fails twice, send `{"action":"off"}`, then `{"action":"on"}`.
+
+## talkback_off
+TalkBack is off. Send `{"action":"on"}` to the same route (the reply's `fix`), then repeat the step.
+
 ## timeout
 The phone did not answer in time, often just after boot. Wait `retry_after`, then send the same request.
 
@@ -311,7 +321,9 @@ The APK needs another Android version. Use an APK for this phone's Android versi
 The direct upload failed on the phone. Retry the chunk once, or use the CLI.
 
 ## upload_too_large
-The body is too big for this route. For an APK, use `POST /v1/phones/<id>/app-installs`, or the CLI.
+The body is too big for this route. For an APK, use the CLI, or `POST /v1/phones/<id>/app-installs?direct=1`
+and send 4 MiB chunks (`references/tasks/apps.md`). `/adb/upload` takes at most 16 MB, because GitHub's
+port proxy refuses a larger body. Follow `fix` when the answer has one.
 
 ## verification_failed
 Android did not confirm the installed version. List apps, then install again if it is not there.

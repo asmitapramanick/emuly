@@ -23,3 +23,26 @@ export function notesVtt(notes: RecordingNote[], durationMs?: number) {
   });
   return ["WEBVTT", ...cues].join("\n\n") + "\n";
 }
+
+/** 61.5 -> "00:01:01,500" (SRT uses a comma). */
+const srtTime = (seconds: number) => vttTime(seconds).replace(".", ",");
+
+/**
+ * SRT subtitles of what TalkBack spoke during a recording (GET .../recording/notes?format=srt).
+ * A line shows until the next line, or for about the time it takes to say it (1 s + 60 ms a
+ * character, at most 6 s), and never past the video end.
+ */
+export function spokenSrt(lines: RecordingNote[], durationMs?: number) {
+  const end = durationMs === undefined ? Infinity : durationMs / 1000;
+  // A blank line inside a cue ends it early, so join lines. A cue with no text, or one that starts
+  // at or after the video end, breaks some players (ffmpeg drops it and renumbers).
+  const kept = lines.map(line => ({ t_s: line.t_s, text: line.text.replace(/\s*\r?\n\s*/g, " ").trim() }))
+    .filter(line => line.text && line.t_s < end);
+  const cues = kept.map((line, index) => {
+    const said = Math.min(6, 1 + line.text.length * 0.06);
+    const next = kept[index + 1]?.t_s ?? Infinity;
+    const stop = Math.max(Math.min(line.t_s + said, next, end), Math.min(line.t_s + 0.1, end));
+    return `${index + 1}\n${srtTime(line.t_s)} --> ${srtTime(stop)}\n${line.text}`;
+  });
+  return cues.length ? cues.join("\n\n") + "\n" : "";
+}

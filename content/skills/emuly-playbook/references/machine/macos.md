@@ -67,10 +67,10 @@ Call it with any argument array from `references/tasks/adb.md`:
 emulyadb '["shell","input","tap","540","1200"]'
 ~~~
 
-Save a screenshot:
+Save a screenshot. `scale=0.5` is about a quarter of the bytes and image tokens. Drop it for a full-size picture for the user:
 
 ~~~bash
-curl -sS -X POST "$base/v1/phones/$id/adb" -H "$auth" -H "$skill" -H "content-type: application/json" --data '{"args":["exec-out","screencap","-p"]}' -o "$scratch/emuly-$id-screen.png"   # scratch: a temp folder, never the repo
+curl -sS "$base/v1/phones/$id/screenshot?scale=0.5" -H "$auth" -H "$skill" -o "$scratch/emuly-$id-screen.png"   # scratch: a temp folder, never the repo
 ~~~
 
 On a local Mac, `open "$scratch/emuly-$id-screen.png"` shows it in Preview, if the user wants it.

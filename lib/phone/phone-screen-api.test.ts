@@ -49,3 +49,15 @@ test("screens return only PNG bytes with private no-store headers, and hide upst
   assert.equal(failure.status, 502);
   assert.doesNotMatch(await failure.text(), /synthetic-private-token/);
 });
+
+test("the preview card asks the runner for a quarter-scale PNG; other values get the full PNG", async () => {
+  const queries: unknown[] = [];
+  const bytes = Buffer.from("89504e470d0a1a0a00000000", "hex");
+  const api = createPhoneScreenApi({ user: async () => ({ id: 1 }),
+    phone: () => ({ state: "running", android_state: "ready" }),
+    runner: async (_user, _id, _path, _body, query) => { queries.push(query); return new Response(bytes, { headers: { "Content-Type": "image/png" } }); } });
+  for (const search of ["?size=thumb", "", "?size=huge", "?scale=0.01"]) {
+    assert.equal((await api(new Request(`https://emuly.test/screen.png${search}`), "phone-aaaa")).status, 200);
+  }
+  assert.deepEqual(queries, [{ scale: "0.25" }, undefined, undefined, undefined]);
+});

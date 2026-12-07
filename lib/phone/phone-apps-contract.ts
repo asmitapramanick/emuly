@@ -9,4 +9,6 @@ export type AppInstall = {
   packageId?: string; versionCode?: string; errorCode?: string; message?: string;
   /** Server URLs inside the APK that the phone cannot reach without a link. */
   serverUrls?: { url: string; host: string; port: number }[];
+  /** The phone already has this APK (same sha256): complete with no chunks installs it. */
+  cached?: boolean; hint?: string;
 };

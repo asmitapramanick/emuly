@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createClient, transaction } from "./async-database.ts";
 import { migrateHosted } from "./hosted-migrations.ts";
-import { withLease, CoordinationBusyError, independentWork, holdLease, leaseHeld } from "./coordination.ts";
+import { withLease, CoordinationBusyError, independentWork, holdLease, leaseHeld, purgeOldLeases } from "./coordination.ts";
 
 test("database leases exclude competing work and fence a worker after lease takeover", async () => {
   const database = createClient({ url: "file::memory:" });
@@ -23,7 +23,23 @@ test("database leases exclude competing work and fence a worker after lease take
     await withLease(database, "unrelated", async () => {});
     await database.execute("UPDATE coordination_leases SET expires_at = 0 WHERE resource = 'fixture'");
     await independentWork(() => withLease(database, "fixture", async () => { release(); await rejected; }));
-    assert.equal((await database.execute("SELECT * FROM coordination_leases")).rows.length, 0);
+    assert.equal(await leaseHeld(database, "fixture"), false, "released: the lease is free");
+    assert.equal(await leaseHeld(database, "unrelated"), false);
+  } finally { database.close(); }
+});
+
+test("a released lease is free at once, its row is reused, and the hourly purge removes only rows a day old", async () => {
+  const database = createClient({ url: "file::memory:" });
+  try {
+    await migrateHosted(database);
+    await withLease(database, "phones:5", async () => {});
+    await withLease(database, "phones:5", async () => {}, 0);
+    const rows = (await database.execute("SELECT rowid FROM coordination_leases WHERE resource = 'phones:5'")).rows;
+    assert.equal(rows.length, 1, "the second claim updated the same row");
+    await database.execute("INSERT INTO coordination_leases (resource, owner, expires_at) VALUES ('boot:old', 'o', 1)");
+    await purgeOldLeases(database);
+    const left = (await database.execute("SELECT resource FROM coordination_leases ORDER BY resource")).rows.map(row => row.resource);
+    assert.deepEqual(left, ["phones:5"]);
   } finally { database.close(); }
 });
 

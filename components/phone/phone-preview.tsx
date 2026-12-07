@@ -23,7 +23,7 @@ export function PhonePreview({ id, ready, wide, children }: { id?: string; ready
       controller = request;
       let next = "";
       try {
-        const response = await fetch(`/app/phones/${encodeURIComponent(id!)}/screen.png`, {
+        const response = await fetch(`/app/phones/${encodeURIComponent(id!)}/screen.png?size=thumb`, {
           cache: "no-store", signal: AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]),
         });
         if (!response.ok) return;

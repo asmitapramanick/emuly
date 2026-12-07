@@ -22,11 +22,11 @@ Use the first rule that fits:
 A create returns **201** with the `id`, a `wait` path and `open_phone`. A start returns **202** with `status: "starting"`, a `wait` path and `open_phone`. If the phone is already
 ready, it returns **200** with `status: "ready"`, and nothing changes. Call
 `GET /v1/phones/<id>?wait_for=ready&timeout_s=60`. The server holds the request and answers
-when Android is ready, when the start fails, or after 60 s. The answer has
-`wait: {for, done, failed, timed_out}`:
+when Android is ready, when the start fails, or after at most 25 s. The answer has
+`done` and `wait: {for, done, failed, timed_out}`. The top-level `done` is the same as `wait.done`:
 
 - `done: true`: the phone is running and Android is ready.
-- `timed_out: true`: it still boots. Send a short progress line, then call the same URL again.
+- `timed_out: true`: it still boots. Send a short progress line, wait `retry_after` seconds, then call the same URL again.
   Use `boot.stage` and `boot.elapsed_s` in that line, for example "emulator_booting, 3 min".
 - `failed: true`: read `state` and `android_state`, and tell the user.
 
@@ -43,7 +43,7 @@ Booting can take several minutes. Do not create a second phone while the first o
 
 `POST /v1/phones/<id>/stop` returns **202** at once with `status: "stopping"`. Android then
 saves its state, and GitHub stops the codespace. This takes about 1-2 minutes. To know when
-it ends, call `GET /v1/phones/<id>?wait_for=stopped&timeout_s=120`. If the phone is already
+it ends, call `GET /v1/phones/<id>?wait_for=stopped&timeout_s=120`, and call it again while `timed_out` is true. If the phone is already
 stopped, the stop returns **200** with `status: "stopped"`, and nothing changes. Tell the user that the stop
 started, and do not wait for it unless the next step needs a stopped phone. A webhook gets
 `phone.stopped` when it ends (see `references/tasks/delete-and-errors.md`).

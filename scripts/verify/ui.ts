@@ -222,6 +222,30 @@ const SCENARIOS: [string, Scenario][] = [
       return "the action reaches the screen overlay (emuly:actions); drawing the mark needs the video (Part C)";
     } finally { await tab.close(); }
   }],
+  ["idle stream: the first check sees an install and replays the agent tap", async ({ world, sim, browser }) => {
+    await world.database.execute({ sql: "UPDATE phones SET display_size = '1080x2400' WHERE id = ?", args: [RUN.id] });
+    const tab = await open(browser, world, phonePath(RUN.id, "apps"), { clock: true, setup: async context => {
+      await context.addInitScript(() => { document.hasFocus = () => false; });
+    } });
+    try {
+      await appsPanel(tab.page).waitFor({ timeout: 10_000 });
+      await tab.stream();
+      // The request starts only after the stream closes. Deliver the push before the first check reaches the server.
+      let tapId = 0;
+      await tab.page.route(/\/app\/events\?check=1(?:&|$)/, async route => {
+        tapId = await insertAction(world.database, ["shell", "input", "tap", "20", "30"]);
+        await pushInstall(sim, 1, operation({ stage: "installing", filename: "ui-after-idle.apk" }));
+        await route.continue();
+      }, { times: 1 });
+      await tab.page.clock.fastForward(631_000);
+      await progress(tab.page).getByText("ui-after-idle.apk").waitFor({ timeout: 8000 });
+      await until(async () => {
+        const delivered = await tab.page.evaluate(id => (window as unknown as { verifyActions: number[] }).verifyActions.filter(action => action === id).length, tapId);
+        check(delivered === 1, `the tap that woke the stream was delivered ${delivered} times`);
+      }, 3000);
+      tab.done({ ignore: /EventSource|events/ });
+    } finally { await tab.close(); }
+  }],
   ["install backstop: no push for 60 s asks once, 120 s asks again (fake clock)", async ({ world, sim, browser }) => {
     const tab = await open(browser, world, phonePath(RUN.id, "apps"), { clock: true });
     try {
@@ -460,11 +484,10 @@ const pushInstall = (sim: Sim, seq: number, op: Record<string, unknown>, codespa
   sim.raw({ type: "install.state", seq, operation: op }, { codespace });
 
 /** An agent key row, as recordPhoneAdb in lib/phone/phone-activity.ts writes it. */
-async function insertAction(database: Client) {
-  const args = ["shell", "input", "keyevent", "4"];
+async function insertAction(database: Client, args = ["shell", "input", "keyevent", "4"]) {
   const next = Number((await database.execute("SELECT coalesce(max(id), 0) + 1 AS n FROM events")).rows[0]?.n);
   await database.execute({ sql: "INSERT INTO events (id, user_id, phone_id, ts, kind, message, meta) VALUES (?, 1, ?, ?, 'adb', ?, ?)",
-    args: [next, RUN.id, new Date().toISOString(), `adb shell input keyevent 4 [agent key ${next}]`, adbEventMeta(args, 0, 1)] });
+    args: [next, RUN.id, new Date().toISOString(), `adb ${args.join(" ")} [agent key ${next}]`, adbEventMeta(args, 0, 1)] });
   return next;
 }
 

@@ -15,6 +15,7 @@ type Snapshot = Awaited<ReturnType<typeof readSnapshot>>;
 /** The phone page's stream also carries that phone's agent actions. The route checked the phone is the user's. */
 export type PhoneFeedOptions = {
   phoneId: string;
+  afterActionId?: number | undefined;
   /** Reads the display size from the runner. Null when the runner cannot tell. */
   readDisplay: (userId: number, phoneId: string) => Promise<Display | null>;
   now?: () => number;
@@ -32,6 +33,8 @@ const RUNNING_MS = 1500;
 const RUNNING_FOR_MS = 5 * 60_000;
 /** A runner that could not tell the display size is asked again at most this often. */
 const DISPLAY_RETRY_MS = 60_000;
+/** One missed idle check can take 30 s. Leave room for the next check without replaying old marks. */
+const ACTION_REPLAY_MS = 60_000;
 
 export function dashboardEventReader(database: DatabaseQueries, session: Session, phone?: PhoneFeedOptions) {
   let previousVersion: unknown;
@@ -51,12 +54,7 @@ export function dashboardEventReader(database: DatabaseQueries, session: Session
   let logCursor: number | undefined;
   let moreLog = false;
   const read = async () => {
-    const authorized = (await database.execute({
-      sql: `SELECT COALESCE(c.version, 0) AS version, COALESCE(c.install_version, 0) AS install_version FROM sessions s
-        JOIN users u ON u.id = s.user_id LEFT JOIN user_changes c ON c.user_id = s.user_id
-        WHERE s.id = ? AND s.user_id = ? AND u.blocked = 0 AND s.expires_at > ?`,
-      args: [session.id, session.userId, new Date().toISOString()],
-    })).rows[0];
+    const authorized = await readChangeVersions(database, session);
     if (!authorized) return undefined;
     const plan = planReads({ version: previousVersion, installVersion: previousInstallVersion, hasSnapshot: snapshot !== undefined,
       seeded: cursor !== undefined, moreActions, moreLog }, { version: authorized.version, installVersion: authorized.install_version }, phone !== undefined);
@@ -64,7 +62,7 @@ export function dashboardEventReader(database: DatabaseQueries, session: Session
 
     // An install push changes only install_version, so the costly phone reads are reused.
     // A links push changes it the same way. The reads run at once, so they add no wait.
-    const [current, nextInstalls, nextLinks, seed, batch, logBatch] = await Promise.all([
+    const [current, nextInstalls, nextLinks, seed, liveBatch, logBatch] = await Promise.all([
       plan.snapshot ? readSnapshot(database, session.userId) : Promise.resolve(snapshot!),
       plan.pushed ? readInstalls(database, session.userId) : Promise.resolve(installs),
       plan.pushed ? readLinks(database, session.userId) : Promise.resolve(links),
@@ -72,6 +70,13 @@ export function dashboardEventReader(database: DatabaseQueries, session: Session
       plan.actions ? readPhoneActions(database, session.userId, phone!.phoneId, cursor!) : Promise.resolve(undefined),
       plan.log ? readPhoneLog(database, session.userId, phone!.phoneId, logCursor!) : Promise.resolve(undefined),
     ]);
+    // Read the newest actions after seeding. Advancing to at least the seed skips expired or capped
+    // replay rows while leaving any writes after this read for the next live tick.
+    const after = phone?.afterActionId;
+    const replay = seed !== undefined && after !== undefined && after < seed
+      ? await readPhoneActions(database, session.userId, phone!.phoneId, after, new Date(now() - ACTION_REPLAY_MS).toISOString())
+      : undefined;
+    const batch = replay ?? liveBatch;
     // Keep the versions from before the reads so a concurrent write forces another snapshot.
     snapshot = current;
     installs = nextInstalls;
@@ -79,7 +84,8 @@ export function dashboardEventReader(database: DatabaseQueries, session: Session
     previousVersion = authorized.version;
     previousInstallVersion = authorized.install_version;
     // The page renders the same key from the same data, so a reconnect with no change never renders.
-    const message = { version: viewVersion(current.phones, current.syncError), ...current, installs, links };
+    const message = { version: viewVersion(current.phones, current.syncError),
+      changeKey: formatChangeKey(authorized.version, authorized.install_version), ...current, installs, links };
     if (!phone) return message;
 
     if (seed !== undefined) cursor = logCursor = seed;
@@ -91,14 +97,14 @@ export function dashboardEventReader(database: DatabaseQueries, session: Session
     }
     let actions: AgentActionEvent[] = [];
     if (batch) {
-      cursor = batch.last;
-      moreActions = batch.full;
+      cursor = Math.max(cursor!, batch.last);
+      moreActions = !replay && batch.full;
       actions = batch.actions;
       display = parseDisplaySize(batch.displaySize);
       if (actions.length) lastActionAt = now();
       if (!display && actions.some(item => item.action.type === "tap" || item.action.type === "swipe")) display = await fillDisplay(phone);
     }
-    return { ...message, actions, display, log };
+    return { ...message, actionCursor: cursor, actions, display, log };
   };
 
   /** Reads the size from the runner once and stores it, so later streams need no runner call. */
@@ -125,6 +131,29 @@ export function dashboardEventReader(database: DatabaseQueries, session: Session
     return phoneReadDelay(defaultMs, now() - lastActionAt, running);
   };
   return Object.assign(read, { nextDelay });
+}
+
+/**
+ * The user's change counters, or undefined when the session is no longer valid. Every phone change,
+ * agent action (adb row), install and links push raises one of them. One small read.
+ */
+export async function readChangeVersions(database: DatabaseQueries, session: Session) {
+  return (await database.execute({
+    sql: `SELECT COALESCE(c.version, 0) AS version, COALESCE(c.install_version, 0) AS install_version FROM sessions s
+      JOIN users u ON u.id = s.user_id LEFT JOIN user_changes c ON c.user_id = s.user_id
+      WHERE s.id = ? AND s.user_id = ? AND u.blocked = 0 AND s.expires_at > ?`,
+    args: [session.id, session.userId, new Date().toISOString()],
+  })).rows[0];
+}
+
+/** The 30 s check of a tab whose stream is closed: one key that changes when anything changes. */
+export async function changeKey(database: DatabaseQueries, session: Session): Promise<string | undefined> {
+  const row = await readChangeVersions(database, session);
+  return row ? formatChangeKey(row.version, row.install_version) : undefined;
+}
+
+function formatChangeKey(version: unknown, installVersion: unknown): string {
+  return `${String(version)}.${String(installVersion)}`;
 }
 
 export type ReadState = { version: unknown; installVersion: unknown; hasSnapshot: boolean; seeded: boolean; moreActions: boolean; moreLog: boolean };

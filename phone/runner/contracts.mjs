@@ -57,8 +57,19 @@ const INSTALL_FLAGS = new Set(["-r", "-t", "-g", "-d", "--abi"]);
  */
 const isCodespaceName = name => typeof name === "string" && /^[\w-]{1,100}$/.test(name);
 
+/** POST /talkback actions (phone/runner/talkback.mjs). The server checks the same list. */
+const TALKBACK_ACTIONS = /** @type {const} */ (["on", "off", "status", "next", "previous", "activate", "long_press", "scroll_forward", "scroll_back", "back", "home", "focus", "rate"]);
+
+/** TalkBack speech rate ({"action":"rate","rate":1.5}): 1 is normal. Android stores it in percent (tts_default_rate). */
+const TALKBACK_RATE = /** @type {const} */ ({ min: 0.5, max: 4 });
+/**
+ * The rate in percent for `settings put secure tts_default_rate`, or undefined when `rate` is not a number in range.
+ * @param {unknown} rate @returns {number | undefined}
+ */
+const talkbackRatePercent = rate => typeof rate === "number" && rate >= TALKBACK_RATE.min && rate <= TALKBACK_RATE.max ? Math.round(rate * 100) : undefined;
+
 /** The runner reports this in /health. A server with another number updates the runner. */
-const RUNNER_VERSION = 57;
+const RUNNER_VERSION = 74;
 
 export { PORTS, RESERVED_PORTS, EMULATOR_SERIAL, runnerHost, FRAME, RELAY_CHUNK, CLOSE, FATAL_STATUSES,
-  INLINE_MAX, APK_CHUNK_BYTES, INSTALL_FLAGS, RUNNER_VERSION, isCodespaceName };
+  INLINE_MAX, APK_CHUNK_BYTES, INSTALL_FLAGS, RUNNER_VERSION, TALKBACK_ACTIONS, TALKBACK_RATE, talkbackRatePercent, isCodespaceName };

@@ -28,6 +28,8 @@ import { createHash } from "node:crypto";
  */
 
 export const HINTS = {
+  use_talkback_route: "TalkBack: POST /v1/phones/<id>/talkback {\"action\":\"on\"}, then next, previous, activate. "
+    + "Taps through adb do not move TalkBack focus. Each reply gives what TalkBack said.",
   use_screenshot_route: "Screenshots: GET /v1/phones/<id>/screenshot?scale=0.5 - same screen, ~1/4 of the image tokens, "
     + "shared within 1 s. Drop scale for a full-size picture for the user.",
   tap_by_element: "Taps at guessed points miss when the layout moves. agent-device clicks real buttons by text and waits for them. "
@@ -36,10 +38,16 @@ export const HINTS = {
   use_apps_open: "Opening apps: POST /v1/phones/<id>/apps/open {\"packageId\":\"com.app\"} finds the launcher activity for you; "
     + "add \"restart\":true to force-stop first or \"clear_data\":true to reset the app. The reply names the app in front. "
     + "GET /v1/phones/<id>/apps lists the packages.",
-  use_app_installs: "For an APK, POST /v1/phones/<id>/app-installs takes the file or a URL and reports progress. "
-    + "A URL skips the upload. emuly-playbook references/tasks/apps.md.",
+  use_app_installs: "For an APK: emuly install <phone> app.apk sends it straight to the phone. In a build-and-install loop, "
+    + "run emuly dev <phone> once, then use local adb install (add --incremental on Android 11+): no upload through Emuly. "
+    + "A public URL: POST /v1/phones/<id>/app-installs with source url. emuly-playbook references/tasks/apps.md.",
+  use_dev_loop: "You upload whole APKs again and again. Run emuly dev <phone> once, "
+    + "then use local adb install (add --incremental on Android 11+): Gradle and Android Studio install from your machine, and the app opens before the last bytes arrive. "
+    + "Or use emuly install <phone> app.apk. emuly-playbook references/tasks/apps.md.",
   use_pull: "Reading files: POST /v1/phones/<id>/adb {\"args\":[\"pull\",\"/path/on/phone\"]} returns the file itself (up to 100 MB), "
     + "with no base64 and no 5 MB text limit. Save it with curl -o.",
+  use_ui_route: "Reading the screen: GET /v1/phones/<id>/ui returns each element with its text, id and tap point, "
+    + "in one call, as JSON. No dump, pull or XML. It waits for the screen to settle and retries for you.",
   use_links: "To reach a server on your machine from the phone, use POST /v1/phones/<id>/links. "
     + "GET /v1/phones/<id>/net-check tests the route. emuly-playbook references/tasks/local-servers.md.",
 } as const;
@@ -47,6 +55,16 @@ export type HintCode = keyof typeof HINTS;
 export type Hint = { code: HintCode; message: string };
 
 const RESEND_MS = 10 * 60_000;
+/** Two chunked APK uploads within this time mean a build loop: use_dev_loop. */
+const LOOP_MS = 10 * 60_000;
+/** An upload whose chunks go straight to the phone (emuly install, APK over 16 MiB): Emuly sees only this create. */
+const isDirectStart = (request: Request) => request.method === "POST" && new URL(request.url).searchParams.get("direct") === "1"
+  && /^\/v1\/phones\/[^/]+\/app-installs\/?$/.test(new URL(request.url).pathname);
+/** A direct upload falls back to relay chunks at once, so a relay start this soon after one is the same upload. */
+const FALLBACK_MS = 2 * 60_000;
+/** The first chunk of a chunked APK upload through Emuly, which sends the whole APK through Vercel. */
+const isRelayStart = (request: Request) => request.method === "PUT" && request.headers.get("x-upload-offset") === "0"
+  && /^\/v1\/phones\/[^/]+\/app-installs\/[^/]+\/content\/?$/.test(new URL(request.url).pathname);
 const MAX_CALLERS = 5_000;
 const BODY_LIMIT = 64 * 1024;
 
@@ -58,12 +76,12 @@ export type HintBox = { begin(request: Request): (response: Response) => Promise
 
 export function createHintBox(now: () => number = Date.now): HintBox {
   // caller -> owed codes and when each code last went out in JSON.
-  const callers = new Map<string, { owed: Set<HintCode>; sentAt: Map<HintCode, number> }>();
+  const callers = new Map<string, { owed: Set<HintCode>; sentAt: Map<HintCode, number>; uploads: number[]; directAt?: number }>();
 
   function stateOf(caller: string) {
     let state = callers.get(caller);
     if (!state) {
-      state = { owed: new Set(), sentAt: new Map() };
+      state = { owed: new Set(), sentAt: new Map(), uploads: [] };
       callers.set(caller, state);
       if (callers.size > MAX_CALLERS) callers.delete(callers.keys().next().value!);
     }
@@ -88,11 +106,29 @@ export function createHintBox(now: () => number = Date.now): HintBox {
     // A 401 means the Bearer value is not a real key. Keep it out of the Map, so random values
     // cannot push real callers out (MAX_CALLERS) and reset their limit.
     if (response.status === 401) return response;
-    const trigger = triggerOf(request, response, sent);
+    let trigger = triggerOf(request, response, sent) ?? loopOf(caller, request, response);
+    // `emuly install` sends a small APK through /adb itself. Telling it to use `emuly install` is noise.
+    if (trigger === "use_app_installs" && isCli(request.headers.get("x-emuly-client"))) trigger = undefined;
     if (trigger) owe(caller, trigger);
     // A binary reply cannot carry a hints field: send the hint in headers now. It stays owed for the next JSON reply.
     if (!isJson(response)) return trigger ? withHeaders(response, { code: trigger, message: HINTS[trigger] }) : response;
     return flushOwed(caller, response);
+  }
+
+  /**
+   * A build loop: the second chunked APK upload by one caller within LOOP_MS. Each such upload sends the
+   * whole APK through Vercel (Fast Origin Transfer); emuly dev with local adb sends none. Counts only the
+   * first chunk (offset 0) of an accepted upload, so a retried chunk or a large APK counts once.
+   */
+  function loopOf(caller: string, request: Request, response: Response): HintCode | undefined {
+    const direct = isDirectStart(request);
+    if (!response.ok || !(direct || isRelayStart(request))) return undefined;
+    const state = stateOf(caller);
+    const at = now();
+    if (direct) state.directAt = at;
+    else if (state.directAt !== undefined && at - state.directAt < FALLBACK_MS) return undefined;
+    state.uploads = [...state.uploads.filter(time => at - time < LOOP_MS), at];
+    return state.uploads.length >= 2 ? "use_dev_loop" : undefined;
   }
 
   /** Adds the caller's owed hints to a JSON object reply. */
@@ -125,6 +161,8 @@ const notedArgs = new WeakMap<Request, unknown[]>();
 export function noteAdbArgs(request: Request, args: unknown[]) { notedArgs.set(request, args); }
 
 const isAdb = (request: Request) => request.method === "POST" && /^\/v1\/phones\/[^/]+\/adb\/?$/.test(new URL(request.url).pathname);
+/** The emuly CLI sends "cli/<version>", or "cli" when it cannot read its own version (bin/emuly.mjs). */
+const isCli = (client: string | null) => client === "cli" || !!client?.startsWith("cli/");
 
 /** What a hint rule sees: the /adb args, the shell commands in them, and the reply. */
 type Call = { args: unknown[]; commands: string[]; response: Response };
@@ -138,6 +176,15 @@ type Call = { args: unknown[]; commands: string[]; response: Response };
  * the agent may still need that output. Put a new row where its advice should win.
  */
 const RULES: { code: HintCode; onErrors: boolean; match(call: Call): boolean }[] = [
+  // TalkBack the hard way (docs/talkback-plan.md, Phase 3b). Raw touch input fails or is refused, so it hints on errors too.
+  { code: "use_talkback_route", onErrors: true, match: ({ args, commands }) => (args[0] === "emu" && args[1] === "event")
+    || commands.some(c => /^(?:sendevent\s|hid\s)|\/dev\/(?:uhid|input\/)/.test(c)) },
+  { code: "use_talkback_route", onErrors: false, match: ({ commands }) => commands.some(c =>
+    /^settings\s+(?:put|get)\s+secure\s+(?:enabled_accessibility_services|accessibility_enabled)\b/.test(c)
+    || /^cmd\s+accessibility\b/.test(c) || (/^am\s+(?:start|startservice|start-foreground-service)\b/.test(c) && /talkback/i.test(c))) },
+  // Taps and swipes through adb while TalkBack is on: they do not move TalkBack focus (the runner says TalkBack is on).
+  { code: "use_talkback_route", onErrors: false, match: ({ commands, response }) => response.headers.get("x-emuly-talkback") === "on"
+    && commands.some(c => /^input\s+(?:touchscreen\s+)?(?:tap|swipe|draganddrop)\b/.test(c)) },
   { code: "use_apps_open", onErrors: true, match: ({ commands }) => commands.some(c =>
     /^(?:(?:am|cmd\s+activity)\s+start(?:-activity)?(?=\s|$)|monkey\s+.*-p\s)/.test(c)) },
   // `adb install`, not `shell pm install`, which reads a file already on the phone.
@@ -146,6 +193,9 @@ const RULES: { code: HintCode; onErrors: boolean; match(call: Call): boolean }[]
   // base64 is always a binary read. cat only when the output was over 5 MB or not text (the runner says so).
   { code: "use_pull", onErrors: true, match: ({ commands, response }) => commands.some(c => /^base64\s+\S/.test(c))
     || (commands.some(c => /^cat\s+\S/.test(c)) && (response.status === 413 || response.headers.get("x-emuly-output") === "binary")) },
+  // A UI dump through /adb (`shell uiautomator dump`, `exec-out uiautomator dump /dev/tty`): /ui does it in one call.
+  { code: "use_ui_route", onErrors: true, match: ({ args, commands }) => commands.some(c => /^uiautomator\s+dump\b/.test(c))
+    || (args[0] === "exec-out" && args.slice(1).join(" ").trim().startsWith("uiautomator dump")) },
   // `/adb` answers screencap with image/png; pull and bugreport answer octet-stream.
   { code: "use_screenshot_route", onErrors: false, match: ({ response }) => (response.headers.get("content-type") ?? "").startsWith("image/png") },
   { code: "tap_by_element", onErrors: false, match: ({ commands }) => commands.some(c => /^input\s+(?:touchscreen\s+)?tap\s+\d/.test(c)) },

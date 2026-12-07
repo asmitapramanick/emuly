@@ -86,9 +86,19 @@ export function createAccessTokenProvider({ database, encrypt = seal, decrypt = 
       if (saving || (error instanceof SignInError && error.code === "unavailable")) throw new TokenUnavailableError();
       // Never propagate upstream errors: they may contain credentials or response bodies.
       // A stale refresher must not invalidate sessions after another instance rotates tokens.
-      await transaction(database, queries => queries.execute({ sql: `DELETE FROM sessions WHERE user_id = ?
-        AND EXISTS (SELECT 1 FROM users WHERE id = ? AND refresh_cipher IS ?)`,
-        args: [userId, userId, row.refresh_cipher] }));
+      await transaction(database, async queries => {
+        await queries.execute({ sql: `DELETE FROM sessions WHERE user_id = ?
+          AND EXISTS (SELECT 1 FROM users WHERE id = ? AND refresh_cipher IS ?)`,
+          args: [userId, userId, row.refresh_cipher] });
+        // Dead grant. Background work (idle stop, sync, keep-awake) cannot act for this user until
+        // they sign in again, and the sign-in writes a new pair (app/auth/callback/route.ts).
+        // Why clear it: when a user revokes Emuly's GitHub access while a phone runs, every
+        // scheduler tick tried this same refresh again, failed, and wrote error events forever.
+        // A NULL refresh_cipher is the mark that lets that work skip the user with no GitHub call
+        // (lib/phone/idle-stop.ts). The same guard as above keeps a newer pair from another instance.
+        await queries.execute({ sql: `UPDATE users SET refresh_cipher = NULL, refresh_expires_at = NULL
+          WHERE id = ? AND refresh_cipher IS ?`, args: [userId, row.refresh_cipher] });
+      });
       throw new Error("Sign in again");
     }
   }

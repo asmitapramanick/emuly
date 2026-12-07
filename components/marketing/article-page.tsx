@@ -5,7 +5,7 @@ import { ThemeToggle } from "@/components/shell/theme-toggle";
 import { Brand } from "@/components/shell/topbar";
 import { KeyFacts } from "./key-facts";
 import { CodeBlock } from "./code-block";
-import { articleJsonLd, type Article, type Block } from "../../lib/articles/article";
+import { AUTHOR, articleJsonLd, formatDate, type Article, type Block } from "../../lib/articles/article";
 import s from "../../app/(marketing)/compare/compare.module.css";
 
 export function articleMetadata(a: Article): Metadata {
@@ -40,7 +40,7 @@ function BlockView({ block }: { block: Block }) {
   if ("code" in block) return <CodeBlock code={block.code} title={block.title} />;
   if ("steps" in block) return <ol className={s.steps}>{block.steps.map((x, i) => <li key={i}>{inline(x)}</li>)}</ol>;
   if ("list" in block) return <ul className={s.bullets}>{block.list.map(([k, v]) => <li key={k}><strong>{k}:</strong> {inline(v)}</li>)}</ul>;
-  const { head, rows, us } = block.table;
+  const { head, rows, us, checked } = block.table;
   return <div className={s.tableWrap}>
     <table className={s.table}>
       <thead><tr>{head.map(h => <th key={h} scope="col">{h}</th>)}</tr></thead>
@@ -48,6 +48,7 @@ function BlockView({ block }: { block: Block }) {
         <th scope="row">{r[0]}</th>{r.slice(1).map((c, i) => <td key={i} className={i === r.length - 2 ? s.wrapCell : undefined}>{inline(c)}</td>)}
       </tr>)}</tbody>
     </table>
+    {checked && <p className={s.note}>Checked <time dateTime={checked}>{formatDate(checked)}</time> on each service&apos;s own page.</p>}
   </div>;
 }
 
@@ -57,23 +58,48 @@ export function ArticlePage({ article: a }: { article: Article }) {
     <nav className={s.nav} aria-label="Main"><Brand /><div><ThemeToggle /><Link href="/">Home</Link></div></nav>
     <main id="main-content" tabIndex={-1} className={s.article}>
       <header className={s.head}>
-        <p className={s.meta}><time>{a.checked}</time> · {a.readMin} min read</p>
         <h1>{a.title}</h1>
-        <KeyFacts />
+        <p className={s.byline}>
+          <img src={AUTHOR.image} alt="" width={28} height={28} loading="lazy" />
+          <span>By <a href={AUTHOR.url} rel="author noopener" target="_blank">{AUTHOR.name}</a></span>
+          <span>Updated <time dateTime={a.updated}>{formatDate(a.updated)}</time></span>
+          <span>{a.readMin} min read</span>
+        </p>
+        {a.tested && <p className={s.tested}>Tested on {formatDate(a.updated)}, {a.tested}.</p>}
       </header>
       <nav className={s.toc} aria-label="On this page">
         <ul>{a.sections.map(x => <li key={x.id}><a href={`#${x.id}`}>{x.title}</a></li>)}</ul>
       </nav>
       <p className={s.answer}>{inline(a.answer)}</p>
-      {a.sections.map(x => <section key={x.id} aria-labelledby={x.id}>
+      {a.sections.map((x, i) => <section key={x.id} aria-labelledby={x.id}>
         <h2 id={x.id}>{x.title}</h2>
-        {x.blocks.map((b, i) => <BlockView key={i} block={b} />)}
+        {x.blocks.map((b, j) => <BlockView key={j} block={b} />)}
+        {i === 0 && a.sections.length > 2 && <p className={s.midCta}>Skip the setup: <Link href="/">start a free Android phone</Link> in your browser. One prompt and a GitHub sign-in.</p>}
       </section>)}
+      {a.notFor && <section aria-labelledby="not-for">
+        <h2 id="not-for">Pick something else if</h2>
+        <ul className={s.bullets}>{a.notFor.map(([k, v]) => <li key={k}><strong>{k}:</strong> {inline(v)}</li>)}</ul>
+      </section>}
+      {a.faq && <section aria-labelledby="faq">
+        <h2 id="faq">FAQ</h2>
+        <dl>{a.faq.map(([q, x]) => <div key={q}><dt><strong>{q}</strong></dt><dd>{inline(x)}</dd></div>)}</dl>
+      </section>}
       <aside className={s.related} aria-label="Related guides">
         <p className={s.relatedTitle}>Related</p>
         <ul>{a.related.map(r => <li key={r.href}><Link href={r.href}>{r.title}</Link></li>)}</ul>
       </aside>
-      <p className={s.end}>Want to try it? <Link href="/">Start a free phone</Link>. It takes one prompt and a GitHub sign-in.</p>
+      <aside className={s.author} aria-label="About the author">
+        <img src={AUTHOR.image} alt="" width={48} height={48} loading="lazy" />
+        <div>
+          <p><a href={AUTHOR.url} rel="author noopener" target="_blank">{AUTHOR.name}</a></p>
+          <p>{AUTHOR.bio}</p>
+          <p className={s.dates}>Published <time dateTime={a.published}>{formatDate(a.published)}</time> · Updated <time dateTime={a.updated}>{formatDate(a.updated)}</time></p>
+        </div>
+      </aside>
+      <div className={s.end}>
+        <p>Want to try it? <Link href="/">Start a free phone</Link>. It takes one prompt and a GitHub sign-in.</p>
+        <KeyFacts />
+      </div>
     </main>
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(articleJsonLd(a)).replace(/</g, "\\u003c") }} />
   </div>;

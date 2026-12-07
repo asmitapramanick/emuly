@@ -1,7 +1,8 @@
 import type { WebSocket } from "ws";
+import type { RelayMeter } from "./relay-meter.ts";
 
 /** Serialize captures and bound slow viewers. No PNG data is kept between captures. */
-export async function servePngFrames(socket: WebSocket, read: () => Promise<Response>) {
+export async function servePngFrames(socket: WebSocket, read: () => Promise<Response>, meter?: RelayMeter) {
   const deadline = Date.now() + 270_000;
   try {
     while (socket.readyState === 1 && Date.now() < deadline) {
@@ -24,9 +25,10 @@ export async function servePngFrames(socket: WebSocket, read: () => Promise<Resp
       const bytes = Buffer.concat(chunks);
       if (bytes.length < 8 || !bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) break;
       if (socket.readyState !== 1) break;
+      meter?.add(bytes.length);
       socket.send(bytes, { binary: true });
       await new Promise(resolve => setTimeout(resolve, 1000));
     }
   } catch { /* Transport/provider details stay private. */ }
-  finally { socket.close(1012, "Reconnect"); }
+  finally { meter?.end(); socket.close(1012, "Reconnect"); }
 }

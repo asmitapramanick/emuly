@@ -1,7 +1,7 @@
 // Dev only: caches media so `next dev` does not download large videos and images again on each reload.
 // components/dev-service-worker.tsx registers it on localhost and removes it on every other host.
 // To clear the cache, raise the version. Activate deletes the old caches.
-const CACHE = "emuly-dev-media-v1";
+const CACHE = "emuly-dev-media-v3";
 const MEDIA = /\.(png|jpe?g|webp|avif|gif|svg|ico|mp4|webm|mp3|wav|ogg|m4a)$/i;
 
 self.addEventListener("install", () => self.skipWaiting());
@@ -13,9 +13,14 @@ self.addEventListener("activate", event => {
   })());
 });
 
+// Only known static places. A route that makes images (such as /app/phones/<id>/screen.png, the
+// live phone screen) is never cached, so a new one cannot show a stale picture by mistake.
+// A new folder of media in public/ must be added here to be cached.
+const STATIC = ["/_next/static/", "/_next/image", "/agents/", "/cursors/"];
 const isMedia = url =>
   url.hostname.endsWith(".public.blob.vercel-storage.com") ||
-  (url.origin === self.location.origin && (url.pathname.startsWith("/_next/image") || MEDIA.test(url.pathname)));
+  (url.origin === self.location.origin && STATIC.some(prefix => url.pathname.startsWith(prefix))
+    && (url.pathname.startsWith("/_next/image") || MEDIA.test(url.pathname)));
 
 self.addEventListener("fetch", event => {
   const { request } = event;
