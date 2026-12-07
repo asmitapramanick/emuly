@@ -6,9 +6,9 @@ export const APK_ONLINE: Article = {
   description: "How to install and run an Android APK in your browser with no phone and no install: a free cloud emulator, what to check before you upload, and how it compares with other online tools.",
   answer: "To test an APK without a phone, run it on a cloud Android emulator. [Emuly](/) starts a free Android 16 emulator in your own GitHub Codespace and shows it in your browser. You drag in the APK, or your AI agent installs it, and you use the app like on a real phone.",
   published: "2026-11-29",
-  updated: "2026-12-06",
+  updated: "2026-12-07",
   readMin: 5,
-  keywords: ["test APK online", "run APK online", "install APK online", "APK emulator online free", "run Android app in browser", "ApkOnline alternative", "test Android app without phone"],
+  keywords: ["test APK online", "run APK online", "install APK online", "APK emulator online free", "run Android app in browser", "ApkOnline alternative", "test Android app without phone", "test React Native app on cloud emulator", "Expo Android emulator online", "Flutter cloud Android emulator"],
   sections: [
     { id: "steps", title: "Test an APK in 3 steps", blocks: [
       { steps: [
@@ -47,6 +47,21 @@ export const APK_ONLINE: Article = {
         ["Reach your local server", "Run `emuly link <phone> 3000`. The app on the phone can now call `localhost:3000` on your computer, so you test against your local backend."],
         ["Hot reload", "Run `emuly dev <phone> 8081`. Your local `adb` sees the phone, so `flutter run` and React Native hot reload work like with a phone on a cable."],
         ["Use your network", "Run `emuly proxy <phone>`. The phone sends its traffic through your computer, so your VPN, local DNS and country apply. Run `emuly proxy <phone> off` to stop."],
+      ] },
+    ] },
+    { id: "frameworks", title: "React Native, Expo, Flutter and Kotlin apps", blocks: [
+      { p: "First run `emuly dev <phone>` on your computer. Your local `adb` then sees the cloud phone, like a phone on a cable. The command prints the device serial, such as `127.0.0.1:15555`, and the next command to run." },
+      { table: { head: ["Framework", "Run with hot reload", "Build an APK to share"], rows: [
+        ["React Native", "`npx react-native run-android --deviceId <serial>`. Metro on port 8081 reaches the phone through `adb reverse`.", "`cd android && ./gradlew assembleRelease`"],
+        ["Expo", "`npx expo run:android --device <serial>` for a development build. `npx expo start`, then press `a`, for Expo Go.", "`eas build -p android --profile preview` with `buildType: apk`"],
+        ["Flutter", "`flutter run -d <serial>`", "`flutter build apk`"],
+        ["Kotlin or Java", "Run from Android Studio, or `./gradlew installDebug`", "`./gradlew assembleDebug`"],
+      ] } },
+      { list: [
+        ["Include x86_64", "The phone is x86_64. A build for `arm64-v8a` only fails with `INSTALL_FAILED_NO_MATCHING_ABIS`. Default debug builds include x86_64. Do not limit the ABIs in release builds you test."],
+        ["Expo Go or a development build", "Expo Go runs only JavaScript and the modules that Expo Go includes. An app with its own native code needs a development build or an APK."],
+        ["A local API", "Add its port after the phone id, such as `emuly dev <phone> 3000`. The app then calls `localhost:3000`."],
+        ["After a reconnect", "Flutter loses its debug connection. Run `flutter run` again."],
       ] },
     ] },
     { id: "what", title: "What you can test", blocks: [
