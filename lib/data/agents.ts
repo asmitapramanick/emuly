@@ -34,6 +34,12 @@ export type AgentKey = {
 
 export type AgentIdentity = { keyId: number; userId: number; name: string };
 
+/** True when this key has `outdated_at` set: its agent last sent an old skill or CLI version. */
+export async function hasOutdatedAgent(database: DatabaseQueries, userId: number) {
+  return (await database.execute({ sql: "SELECT 1 FROM agent_keys WHERE user_id = ? AND revoked_at IS NULL AND outdated_at IS NOT NULL LIMIT 1",
+    args: [userId] })).rows.length > 0;
+}
+
 export type DeviceRequestStatus = "pending" | "approved" | "denied" | "used" | "expired";
 export type DeviceRequest = {
   userCode: string;
@@ -225,14 +231,14 @@ export type Background = (task: Promise<unknown>) => void;
  * The last_used_at write runs in the background and never fails or delays the agent call.
  */
 export async function findAgentKey(database: DatabaseQueries, value: string, now = Date.now(),
-  background: Background = () => {}): Promise<AgentIdentity | null> {
+  background: Background = () => {}, outdated: boolean | null = null): Promise<AgentIdentity | null> {
   if (!AGENT_KEY_PATTERN.test(value)) return null;
   const at = new Date(now).toISOString();
-  const row = (await database.execute({ sql: `SELECT k.id, k.user_id, k.name, k.last_used_at FROM agent_keys k
+  const row = (await database.execute({ sql: `SELECT k.id, k.user_id, k.name, k.last_used_at, k.outdated_at FROM agent_keys k
     JOIN users u ON u.id = k.user_id
     WHERE k.key_hash = ? AND k.revoked_at IS NULL AND k.expires_at > ? AND u.blocked = 0`,
     args: [sha256(value), at] })).rows[0] as unknown as
-    { id: number; user_id: number; name: string; last_used_at: string | null } | undefined;
+    { id: number; user_id: number; name: string; last_used_at: string | null; outdated_at: string | null } | undefined;
   if (!row) return null;
   const last = row.last_used_at ? Date.parse(row.last_used_at) : NaN;
   if (!(now - last < LAST_USED_WRITE_INTERVAL_MS)) {
@@ -240,6 +246,10 @@ export async function findAgentKey(database: DatabaseQueries, value: string, now
       .then(() => undefined, () => undefined);
     background(write);
   }
+  // outdated is null when the call sent no version (curl, a script). Write only when the state changes.
+  if (outdated !== null && outdated !== (row.outdated_at !== null))
+    background(database.execute({ sql: "UPDATE agent_keys SET outdated_at = ? WHERE id = ?", args: [outdated ? at : null, row.id] })
+      .then(() => undefined, () => undefined));
   return { keyId: row.id, userId: row.user_id, name: row.name };
 }
 

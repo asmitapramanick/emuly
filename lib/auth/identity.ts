@@ -20,15 +20,17 @@ type UserRow = { id: number; login: string; name: string | null; avatar_url: str
 
 /** Authenticate an agent bearer key first, then fall back to the browser session cookie.
     A bearer key that is expired or revoked does not fall back, so the agent sees 401 and can repair. */
-export async function resolveUser({ authorization, session, database = asyncDb(), now = Date.now() }: {
+export async function resolveUser({ authorization, session, database = asyncDb(), now = Date.now(), outdated = null }: {
   authorization: string | null;
+  /** From the call's skill or CLI version header: see clientOutdated. */
+  outdated?: boolean | null;
   session: Session | null;
   database?: Client;
   now?: number;
 }): Promise<User | null> {
   const bearer = bearerValue(authorization);
   if (bearer) {
-    const agent = await authenticateAgent(authorization, database, now);
+    const agent = await authenticateAgent(authorization, database, now, outdated);
     if (!agent) return null;
     return loadUser(database, agent.userId, "agent", agent.keyId);
   }

@@ -1,5 +1,6 @@
 /* Both states share one view-transition-name, so the browser morphs the card into the edge tab. */
-.card, .edge { position: fixed; z-index: 5; view-transition-name: update-float; }
+.card, .morph { view-transition-name: update-float; }
+.card { position: fixed; z-index: 5; }
 ::view-transition-group(update-float) { animation-duration: 520ms; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
 
 .card { right: 24px; bottom: 96px; display: flex; flex-direction: column; gap: 6px; width: 248px; padding: 18px; border: 1px solid rgb(255 255 255 / .5); border-radius: 18px; background: color-mix(in srgb, var(--panel, #fff) 72%, transparent); backdrop-filter: blur(16px) saturate(1.4); box-shadow: 0 20px 48px rgb(15 23 42 / .14), inset 0 1px 0 rgb(255 255 255 / .6); animation: rise 420ms cubic-bezier(.2, .8, .2, 1); }
@@ -9,15 +10,7 @@
 .sub { margin-bottom: 8px; font-size: 12.5px; line-height: 1.5; color: var(--dim); }
 .copy { justify-content: center; min-height: 36px; border: 0; border-radius: 10px; background: var(--accent); color: var(--on-accent); font-size: 13px; box-shadow: 0 4px 14px rgb(15 23 42 / .18); }
 
-/* Docked: only the tab shows; the panel slides out on hover or keyboard focus. */
-.edge { right: 0; bottom: 160px; display: flex; align-items: center; transform: translateX(calc(100% - 32px)); transition: transform 300ms cubic-bezier(.2, .8, .2, 1); }
-/* :has(:focus-visible), not :focus-within: after a click the button keeps focus, and a tab or window switch back would open the panel again. */
-.edge:hover, .edge:has(:focus-visible) { transform: none; }
-.tab { writing-mode: vertical-rl; rotate: 180deg; padding: 16px 8px; border-radius: 0 10px 10px 0; background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 600; letter-spacing: .04em; cursor: default; }
-.panel { display: flex; flex-direction: column; gap: 6px; width: 232px; padding: 16px; border: 1px solid var(--line2); border-right: 0; border-radius: 14px 0 0 14px; background: color-mix(in srgb, var(--panel, #fff) 85%, transparent); backdrop-filter: blur(16px); box-shadow: 0 16px 40px rgb(15 23 42 / .14); }
-
 @media (prefers-reduced-motion: reduce) {
   .card { animation: none; }
-  .edge { transition: none; }
   ::view-transition-group(update-float) { animation: none; }
 }
