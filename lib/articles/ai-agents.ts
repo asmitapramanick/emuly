@@ -1,19 +1,39 @@
 import type { Article } from "./article";
 
-const EXAMPLE = `# Create a phone that stops after 30 idle minutes
-curl -X POST "$base/v1/phones" -H "Authorization: Bearer $EMULY_KEY" \\
+const KEY = `base=https://emuly.xyz
+
+# Start a sign-in. Open the link in the reply and approve it with GitHub.
+curl -X POST "$base/v1/agent/device"
+# {"device_code":"…","verification_uri_complete":"https://emuly.xyz/…","interval":5,"expires_in":600}
+
+# Ask for the key every 5 s until you approve. Keep it out of logs and files.
+curl -X POST "$base/v1/agent/device/token" -H "Content-Type: application/json" \
+  -d '{"device_code":"<device_code>"}'
+# {"key":"…"}  (before you approve: {"error":"authorization_pending"})
+export EMULY_KEY=<key>`;
+
+const EXAMPLE = `auth="Authorization: Bearer \EMULY_KEY"
+
+# 1. Create a phone that stops after 30 idle minutes. The reply has its "id".
+curl -X POST "$base/v1/phones" -H "$auth" \
   -H "Content-Type: application/json" -d '{"idle_timeout_min":30}'
+id=<id>
 
-# Wait until Android is ready (the server holds the request up to 60 s)
-curl "$base/v1/phones/$id?wait_for=ready&timeout_s=60" -H "Authorization: Bearer $EMULY_KEY"
+# 2. Wait until Android is ready. Call again while the reply has "timed_out": true.
+curl "$base/v1/phones/$id?wait_for=ready&timeout_s=60" -H "$auth"
 
-# Read the screen as text, then tap a point
-curl "$base/v1/phones/$id/ui" -H "Authorization: Bearer $EMULY_KEY"
-curl -X POST "$base/v1/phones/$id/adb" -H "Authorization: Bearer $EMULY_KEY" \\
-  -H "Content-Type: application/json" -d '{"args":["shell","input","tap","540","1200"]}'
+# 3. Open your web app or PWA in the phone's browser
+curl -X POST "$base/v1/phones/$id/adb" -H "$auth" -H "Content-Type: application/json" \
+  -d '{"args":["shell","am","start","-a","android.intent.action.VIEW","-d","https://example.com"]}'
 
-# Take a screenshot
-curl "$base/v1/phones/$id/screenshot" -H "Authorization: Bearer $EMULY_KEY" -o screen.png`;
+# 4. Check the screen: the UI tree lists each element with its text and a tap point
+curl "$base/v1/phones/$id/ui" -H "$auth" | grep -q "Example Domain" && echo PASS || echo FAIL
+
+# 5. Save a screenshot as proof
+curl "$base/v1/phones/$id/screenshot" -H "$auth" -o screen.png
+
+# 6. Stop the phone. A stopped phone uses no compute hours.
+curl -X POST "$base/v1/phones/$id/stop" -H "$auth"`;
 
 export const AI_AGENTS: Article = {
   path: "/free-cloud-android-emulator-for-ai-agents",
@@ -21,9 +41,9 @@ export const AI_AGENTS: Article = {
   description: "Emuly is a free cloud Android emulator that Claude Code, Codex, Cursor and other AI coding agents control through an HTTP API. No install, no card. It runs in your own GitHub Codespace.",
   answer: "Emuly is a free cloud Android emulator that Claude Code, Codex, Cursor and other AI coding agents control through an HTTP API. There is nothing to install and no card. The phone runs in your own GitHub Codespace, on the hours your GitHub plan includes.",
   published: "2026-11-29",
-  updated: "2026-12-06",
+  updated: "2026-12-07",
   readMin: 4,
-  keywords: ["free cloud Android emulator for AI agents", "Android emulator API", "Android emulator for Claude Code", "Android emulator for Codex", "Android emulator for Cursor", "hosted Android emulator no install", "Ramus alternative", "Phonebox alternative"],
+  keywords: ["free cloud Android emulator for AI agents", "Android emulator API", "Android emulator for Claude Code", "Android emulator for Codex", "Android emulator for Cursor", "hosted Android emulator no install", "Ramus alternative", "Phonebox alternative", "Android emulator HTTP API", "control Android emulator over HTTP", "test PWA on Android emulator"],
   sections: [
     { id: "start", title: "How to start", blocks: [
       { steps: [
@@ -45,9 +65,18 @@ export const AI_AGENTS: Article = {
         ["Record the screen", "Record an MP4 with captions for each step, for example for a pull request."],
       ] },
     ] },
-    { id: "api", title: "Example API calls", blocks: [
-      { p: "Your agent usually makes these calls for you. They show how simple the API is. Every call uses one key in the `Authorization` header." },
-      { code: EXAMPLE, title: "Terminal" },
+    { id: "api", title: "HTTP API quickstart", blocks: [
+      { p: "Your agent usually makes these calls for you. You can also make them yourself with `curl`. The base URL is `https://emuly.xyz`. A self-hosted Emuly uses its own URL, such as `http://localhost:4321`." },
+      { p: "**Get a key.** The key comes from a GitHub sign-in that you approve once. **Copy prompt** does this for your agent. To do it by hand, use the device sign-in:" },
+      { code: KEY, title: "Get a key" },
+      { p: "**Run a test.** This example starts a phone, opens a web page, checks the screen, saves a screenshot and stops the phone. Use the same steps for a PWA: put its URL in step 3 and a text from its first screen in step 4." },
+      { code: EXAMPLE, title: "Test a web app" },
+      { list: [
+        ["Errors", "Each error reply has `error`, a stable code, and `message`. Most also have `fix`, the next call to make. A **401** means the key is not valid any more: get a new one."],
+        ["Every route", "`GET /v1` lists every route in one line each, with no key. `GET /v1?route=POST%20/v1/phones` shows one route in full. The OpenAPI file is at [/v1/openapi.json](/v1/openapi.json)."],
+        ["Install an APK", "Use the CLI or the Apps endpoint. See [test an APK online](/test-apk-online)."],
+        ["MCP", "Emuly has no MCP server of its own. See [skill or MCP](/android-mcp-for-ai-agents) to use an Android MCP server with an Emuly phone."],
+      ] },
     ] },
     { id: "options", title: "Other options", blocks: [
       { p: "There are other ways to give an agent an Android phone. Most give a few free minutes, or they need the Android SDK on your computer." },

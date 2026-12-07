@@ -4,11 +4,11 @@ export const CLOUD_FREE: Article = {
   path: "/run-android-emulator-in-the-cloud-free",
   title: "How to run an Android emulator in the cloud for free",
   description: "Run a full Android 16 emulator in the cloud for free, with no install and no card. Emuly starts it in your own GitHub Codespace and shows it in your browser. Steps, costs and limits.",
-  answer: "Yes, it is free. [Emuly](/) runs an Android 16 emulator in a GitHub Codespace on your own GitHub account. It uses the free Codespaces hours that GitHub gives every account. Copy the Emuly prompt into your coding agent, such as Claude Code, Codex or Cursor. Sign in to GitHub once. The agent starts the phone and gives you a link to open it in your browser.",
+  answer: "Yes, it is free. [Emuly](/) runs an Android 16 emulator in a GitHub Codespace on your own GitHub account. It uses the free Codespaces hours that GitHub gives every account. Copy the Emuly prompt into your coding agent, such as Claude Code, Codex or Cursor. Sign in to GitHub once. The agent starts the phone and gives you a link to open it in your browser. If your trial on another service expired, Emuly has no trial and no per-minute fee. Your free hours come back every month.",
   published: "2026-11-29",
-  updated: "2026-12-06",
+  updated: "2026-12-07",
   readMin: 4,
-  keywords: ["free Android emulator in the cloud", "run Android emulator online free", "cloud Android emulator free", "Android emulator in browser", "online Android emulator no install", "free Android emulator online"],
+  keywords: ["free Android emulator in the cloud", "run Android emulator online free", "cloud Android emulator free", "Android emulator in browser", "online Android emulator no install", "free Android emulator online", "Android emulator free trial expired", "cloud Android emulator without per-minute billing"],
   sections: [
     { id: "free", title: "Is it free, and what is the catch?", blocks: [
       { p: "Emuly never bills you. The phone runs in a codespace on your GitHub account, and GitHub gives free Codespaces hours each month. The phone uses a 4-core machine, so 1 hour of phone time uses 4 core-hours." },
@@ -24,6 +24,17 @@ export const CLOUD_FREE: Article = {
         ["The first boot is slow", "Android takes about 2 minutes to start."],
       ] },
       { note: "With no payment method on your GitHub account, GitHub stops the phone when your free hours run out. It does not bill you. If you added a card, set a $0 budget for Codespaces in your GitHub billing settings." },
+    ] },
+    { id: "trial-expired", title: "My free trial expired. What now?", blocks: [
+      { p: "Most cloud emulators give a one-time trial, then bill per minute. Emuly has no trial and no per-minute fee. You get about 30 hours a month on GitHub Free and about 45 on Pro, and the hours come back every month." },
+      { table: { head: ["Service", "Free time", "Comes back each month?", "After the free time"], us: "Emuly", rows: [
+        ["Emuly", "About 30 h a month", "Yes", "GitHub stops the phone until next month. No bill without a card."],
+        ["Genymotion Cloud", "1 h, once", "No", "Paid per minute"],
+        ["Appetize", "0.5 h a month", "Yes", "3-minute sessions, then a paid plan"],
+        ["BrowserStack App Live", "Trial, length not stated", "No", "Paid plan"],
+        ["Phonebox", "None", "No", "From $20 a month, $0.06 per phone-minute"],
+      ] } },
+      { p: "See [pricing and limits](/pricing) for what uses your hours, and the [full comparison](/compare) for sources." },
     ] },
     { id: "steps", title: "Start a phone in 3 steps", blocks: [
       { steps: [
