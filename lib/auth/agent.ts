@@ -16,10 +16,11 @@ export function bearerValue(authorization: string | null): string | null {
 }
 
 /** An expired, revoked or unknown key returns null, which every `/v1` route treats as signed out. */
-export async function authenticateAgent(authorization: string | null, database: Client = asyncDb(), now = Date.now()) {
+export async function authenticateAgent(authorization: string | null, database: Client = asyncDb(), now = Date.now(),
+  outdated: boolean | null = null) {
   const value = bearerValue(authorization);
   // On Vercel, waitUntil keeps the function alive for the last_used_at write after the response.
-  return value ? findAgentKey(database, value, now, task => { if (process.env.VERCEL) waitUntil(task); }) : null;
+  return value ? findAgentKey(database, value, now, task => { if (process.env.VERCEL) waitUntil(task); }, outdated) : null;
 }
 
 /** Vercel overwrites x-real-ip; local proxies append their client to x-forwarded-for. */

@@ -567,4 +567,7 @@ export const MIGRATIONS = [
   // events_user_kind_ts(user_id, kind, ts), so those two cover every user_id query. Each events
   // insert wrote one more index entry for nothing. Checked with EXPLAIN QUERY PLAN: all events reads use an index.
   `DROP INDEX IF EXISTS events_user;`,
+  // Set when this key last sent an old skill or CLI version, cleared on the newest one. Only the
+  // time is kept (no version, IP or history), so the console can show the owner an update tab.
+  `ALTER TABLE agent_keys ADD COLUMN outdated_at TEXT;`,
 ];
