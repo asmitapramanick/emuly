@@ -339,6 +339,26 @@ android_ready() {
   [ "$("$ADB" -s "$SERIAL" get-state 2>/dev/null)" = device ] || { "$ADB" connect "$SERIAL" >/dev/null 2>&1; return 1; }
   [ "$("$ADB" -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]
 }
+# Why we do not pre-trust the laptop's adb key (decided 2026-12-08):
+# The emulator trusts only the codespace's ~/.android/adbkey.pub, passed at boot as
+# androidboot.qemu.adb.pubkey (https://aospbooks.github.io/android-emulator-internal-book/20-adb-integration/,
+# https://github.com/kaeawc/simee/issues/2278, https://github.com/kaeawc/simee/issues/2295).
+# Adding the laptop key there would help only from the next boot, so the first connect asks anyway.
+# "Always allow" already saves the key in /data/misc/adb/adb_keys, which a cold boot keeps.
+# A second key in that boot value is not documented and could cost the runner its own adb.
+# -skip-adb-auth does not help: Play Store (user) images still ask
+# (https://joaomagfreitas.link/reads/running-goldfish-emulator-headless-cloud/).
+# A laptop key the phone has not seen gives "unauthorized" and an "Allow USB debugging?" dialog on the phone.
+"$ADB" connect "$SERIAL" >/dev/null 2>&1 || true
+adb_state() { "$ADB" -s "$SERIAL" get-state 2>&1 | grep -oE 'unauthorized|device|offline' | head -1; }
+state=''
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do state=$(adb_state || true); case "$state" in device|unauthorized) break;; esac; sleep 0.5; done
+if [ "$state" = unauthorized ]; then
+  warn 'The phone asks to trust this computer. On the phone screen, tap Allow.'
+  line 'Tick "Always allow from this computer" so it does not ask again.'
+  allowed() { case "$(adb_state || true)" in unauthorized) sleep 1; return 1;; device) return 0;; *) "$ADB" connect "$SERIAL" >/dev/null 2>&1; return 1;; esac; }
+  wait_until 'Waiting for Allow on the phone' 180 allowed || halt "The phone did not allow this computer. Tap Allow on the page, then run this again: $PAGE_URL"
+fi
 wait_until 'Android is ready' 180 android_ready 'Android is still starting' 5 || halt "Android did not answer. Check the phone on the page: $PAGE_URL"
 line
 

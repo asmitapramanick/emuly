@@ -301,6 +301,30 @@ try {
   # ---------- adb ----------
   $env:ADB = $adb
   & $adb connect $serial 2>&1 | Out-Null
+  # Why we do not pre-trust the laptop's adb key (decided 2026-12-08):
+  # The emulator trusts only the codespace's ~/.android/adbkey.pub, passed at boot as
+  # androidboot.qemu.adb.pubkey (https://aospbooks.github.io/android-emulator-internal-book/20-adb-integration/,
+  # https://github.com/kaeawc/simee/issues/2278, https://github.com/kaeawc/simee/issues/2295).
+  # Adding the laptop key there would help only from the next boot, so the first connect asks anyway.
+  # "Always allow" already saves the key in /data/misc/adb/adb_keys, which a cold boot keeps.
+  # A second key in that boot value is not documented and could cost the runner its own adb.
+  # -skip-adb-auth does not help: Play Store (user) images still ask
+  # (https://joaomagfreitas.link/reads/running-goldfish-emulator-headless-cloud/).
+  # A laptop key the phone has not seen gives "unauthorized" and an "Allow USB debugging?" dialog on the phone.
+  $state = ''
+  for ($i = 0; $i -lt 12 -and $state -notin @('device', 'unauthorized'); $i++) { Start-Sleep -Milliseconds 500; $state = (& $adb -s $serial get-state 2>&1 | Out-String) -replace '(?s).*\b(device|unauthorized|offline)\b.*', '$1' }
+  if ($state -eq 'unauthorized') {
+    Warn 'The phone asks to trust this computer. On the phone screen, tap Allow.'
+    Line 'Tick "Always allow from this computer" so it does not ask again.' 'DarkGray'
+    try { Start-Process $PageUrl } catch {}
+    $allowed = Wait-Until 'Waiting for Allow on the phone' 180 {
+      $s = (& $adb -s $serial get-state 2>&1 | Out-String)
+      if ($s -match 'unauthorized') { Start-Sleep -Seconds 1; return $false }
+      if ($s -notmatch '\bdevice\b') { & $adb connect $serial 2>&1 | Out-Null; return $false }
+      $true
+    }
+    if (-not $allowed) { Halt "The phone did not allow this computer. Tap Allow on the page, then run this again: $PageUrl" }
+  }
   $booted = Wait-Until 'Android is ready' 180 {
     $state = (& $adb -s $serial get-state 2>$null | Out-String).Trim()
     if ($state -ne 'device') { & $adb connect $serial 2>&1 | Out-Null; return $false }

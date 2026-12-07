@@ -426,12 +426,10 @@ export function PhoneScreen({ id, live, resting, quality = "auto", aspect = 0.5 
         </div>}
       </div>
       <RecordButton id={id} video={video} />
-      <button type="button" className={s.control} aria-label="Screenshot" title="Screenshot" disabled={!frame && !video.painted} onClick={async () => {
+      <ScreenshotButton id={id} disabled={!frame && !video.painted} capture={async () => {
         const blob = video.painted && showCanvas ? await new Promise<Blob | null>(resolve => canvas.current!.toBlob(resolve, "image/png")) : null;
-        const url = blob ? URL.createObjectURL(blob) : frame;
-        const link = document.createElement("a"); link.href = url; link.download = `${id}.png`; link.click();
-        if (blob) setTimeout(() => URL.revokeObjectURL(url), 1000);
-      }}><ControlIcon name="screenshot" /><span className={s.tooltip}>Screenshot</span></button>
+        return blob ?? (frame ? await (await fetch(frame)).blob() : null);
+      }} />
     </div>
     </div>
     <footer className={s.footer}>
@@ -443,6 +441,36 @@ export function PhoneScreen({ id, live, resting, quality = "auto", aspect = 0.5 
     {video.directBlocked && <NetworkNotice onDirect={spotlight} />}
   </div>;
 
+}
+
+/** Copies a screenshot to the clipboard. A small panel then offers to download it. */
+function ScreenshotButton({ id, disabled, capture }: { id: string; disabled: boolean; capture: () => Promise<Blob | null> }) {
+  const notify = useToast();
+  const [shot, setShot] = useState<{ blob: Blob; copied: boolean } | null>(null);
+  useEffect(() => {
+    if (!shot) return;
+    const timer = setTimeout(() => setShot(null), 8000);
+    return () => clearTimeout(timer);
+  }, [shot]);
+  const download = (blob: Blob) => {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a"); link.href = url; link.download = `${id}.png`; link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setShot(null);
+  };
+  return <div className={s.clipboardAnchor}>
+    <button type="button" className={s.control} aria-label="Copy screenshot" title="Copy screenshot" disabled={disabled} onClick={async () => {
+      const blob = await capture().catch(() => null);
+      if (!blob) { notify("Screenshot unavailable. Try again."); return; }
+      const png = blob.type === "image/png" ? blob : new Blob([blob], { type: "image/png" });
+      const copied = await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]).then(() => true, () => false);
+      setShot({ blob: png, copied });
+    }}><ControlIcon name="screenshot" /><span className={s.tooltip}>Copy screenshot</span></button>
+    {shot && <div className={s.shotPanel} role="status" aria-live="polite">
+      <span>{shot.copied ? "Copied" : "Copy blocked"}</span>
+      <button type="button" className={s.shotLink} onClick={() => download(shot.blob)}>Download</button>
+    </div>}
+  </div>;
 }
 
 /** Plays the phone's sound in this browser. Off on each page load: a browser needs a click first. */
