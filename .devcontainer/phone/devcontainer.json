@@ -25,7 +25,9 @@
   },
   // A prebuild saves the result of onCreateCommand: the Android SDK, the system image and the AVD.
   // Without a prebuild it runs at create time, and setup.sh's lock keeps the server's setup waiting.
-  "onCreateCommand": "bash phone/scripts/prebuild.sh",
+  // EMULY_IMAGE pins this phone to the standard image (prebuild.sh writes ~/.emuly-image).
+  // .devcontainer/phone-playstore/devcontainer.json is the Google Play copy of this file.
+  "onCreateCommand": "EMULY_IMAGE='system-images;android-36;google_apis;x86_64' bash phone/scripts/prebuild.sh",
   // Without a postCreateCommand, Codespaces runs Oryx, which ran `npm install` and `npm run build`
   // on the app repo: 913 MB of node_modules that the phone never uses (measured 7 Dec 2026).
   "postCreateCommand": "echo 'emuly: skip Oryx'",

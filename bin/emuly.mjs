@@ -1125,14 +1125,15 @@ async function system(args) {
   emit(await api(value === "on" ? "POST" : "DELETE", `${path}/writable`));
 }
 
-/** emuly create [--preset id] [--idle minutes]. A new phone is a new codespace: it uses core-hours. */
+/** emuly create [--play-store] [--preset id] [--idle minutes]. A new phone is a new codespace: it uses core-hours. */
 async function create(args) {
-  const usageLine = "Usage: emuly create [--preset <id>] [--idle <minutes>]";
+  const usageLine = "Usage: emuly create [--play-store] [--preset <id>] [--idle <minutes>]";
   const body = {};
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
+    if (arg === "--play-store") body.play_store = true;
     // A value that starts with "--" is the next option, not a preset name.
-    if (arg === "--preset" && args[i + 1] && !args[i + 1].startsWith("--")) body.device_preset = args[++i];
+    else if (arg === "--preset" && args[i + 1] && !args[i + 1].startsWith("--")) body.device_preset = args[++i];
     else if (arg === "--idle" && /^\d+$/.test(args[i + 1] ?? "")) body.idle_timeout_min = Number(args[++i]);
     else throw new Error(usageLine);
   }
@@ -1470,8 +1471,9 @@ const usage = `Usage: emuly <command>
   talkback emuly talkback <phone> <action> [x y | rate]
           One TalkBack step: on, next, previous, activate, scroll_forward, back, focus x y,
           off, status and more. Prints JSON with what TalkBack said.
-  create  emuly create [--preset <id>] [--idle <minutes>]
-          Make a new phone (a new codespace; it uses core-hours). Prints the new phone id as JSON. Then wait: emuly api "GET /v1/phones/{id}"
+  create  emuly create [--play-store] [--preset <id>] [--idle <minutes>]
+          Make a new phone (a new codespace; it uses core-hours). --play-store adds Google Play
+          and has no root. Prints the new phone id as JSON. Then wait: emuly api "GET /v1/phones/{id}"
   system  emuly system <phone> [status] | writable on|off
           Boot Android with a writable /system, or back to read-only. Each change
           restarts Android. While on, every phone read shows warnings.
