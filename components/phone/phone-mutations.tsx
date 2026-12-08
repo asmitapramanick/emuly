@@ -98,8 +98,7 @@ export function NewPhone({ usage, stopped = 0 }: { usage: Usage; stopped?: numbe
         {/* htmlFor: the InfoTip button is also labelable, so without it a click on the text goes to that button. */}
         <label className={s.settingToggle} htmlFor="new-phone-play-store">
           <span><b>Google Play <InfoTip label="About Google Play phones">
-            Get apps from the Play Store, like on a real phone. Sign in with Google on the phone screen.
-            Some advanced tools for developers do not work on these phones. You cannot turn this off later.
+            Sign in with Google to get apps. Some developer tools do not work. You cannot turn it off later.
           </InfoTip></b><small>Install apps from the Play Store.</small></span>
           <input id="new-phone-play-store" type="checkbox" role="switch" className={s.switch} name="playStore" value="1" />
         </label>
