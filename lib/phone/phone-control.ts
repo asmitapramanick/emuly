@@ -75,6 +75,12 @@ const PHONE_TEMPLATE = {
   devcontainerPath: ".devcontainer/phone/devcontainer.json",
 };
 
+// To test with another template repo (for example a fork with its own prebuild), set all of:
+//   EMULY_TEMPLATE_REPO=owner/name  EMULY_TEMPLATE_REPOSITORY_ID=<id>  EMULY_TEMPLATE_REF=<branch>
+//   EMULY_DEVCONTAINER_PATH=.devcontainer/phone/devcontainer.json
+// A prebuild matches only one branch and one devcontainer path. Without EMULY_DEVCONTAINER_PATH
+// the create call sends no path, GitHub skips the prebuild (the codespace shows prebuild=false)
+// and every phone installs Android from the start. Found on 8 Dec 2026 while testing a fork.
 export function templateRepository() {
   const custom = Boolean(process.env.EMULY_TEMPLATE_REPO);
   const repository = custom ? process.env.EMULY_TEMPLATE_REPO! : PHONE_TEMPLATE.repository;
