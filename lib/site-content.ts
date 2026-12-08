@@ -12,7 +12,7 @@ export const REPO_URL = "https://github.com/codewarnab/emuly";
 export type Faq = { q: string; a: string; date: string; article?: string; link?: { href: string; text: string } };
 
 export const FAQS: Faq[] = [
-  { q: "How do I run an Android emulator in the cloud for free?", date: "2026-11-28", article: "/run-android-emulator-in-the-cloud-free", a: "Copy the Emuly prompt and paste it into your coding agent, such as Claude Code, Codex or Cursor. The agent asks you to sign in to GitHub once. Then it starts an Android emulator in your own GitHub Codespace, on the free hours your GitHub plan includes." },
+  { q: "How do I run an Android emulator in the cloud for free?", date: "2026-11-28", article: "/run-android-emulator-in-the-cloud-free", link: { href: "/run-android-emulator-in-the-cloud-free", text: "Read the free cloud guide" }, a: "Copy the Emuly prompt and paste it into your coding agent, such as Claude Code, Codex or Cursor. The agent asks you to sign in to GitHub once. Then it starts an Android emulator in your own GitHub Codespace, on the free hours your GitHub plan includes." },
   { q: "Is Emuly free? What happens when my hours run out?", date: "2026-12-07", article: "/pricing", a: "Emuly is free and needs no card. Phones use the Codespaces hours in your GitHub plan: about 30 hours a month on GitHub Free and about 45 on Pro. Other codespaces share these hours. When they run out, GitHub stops your codespaces until next month, unless you set a spending limit.", link: { href: "/pricing", text: "See pricing and limits" } },
   { q: "How does it compare to BrowserStack, Appetize or Genymotion?", article: "/compare", date: "2026-10-14", a: "Those services give a one-time trial or a few free minutes a month. Emuly gives about 30 hours a month on GitHub Free, because it uses your own Codespaces hours. They do more in other areas, such as real phones or iOS.", link: { href: "/compare", text: "See the full comparison" } },
   { q: "Is Emuly the same as Emulo?", date: "2026-12-06", a: "No. Emuly (not Emulo) runs Android emulators in your own GitHub Codespaces. Emulo is a different tool for session logs." },
@@ -22,6 +22,8 @@ export const FAQS: Faq[] = [
   { q: "How do I install and test an APK online, without a phone?", date: "2026-11-29", article: "/test-apk-online", a: "Run the APK on a free cloud Android emulator such as Emuly. It shows the phone in your browser, and you install the APK with your agent or adb.", link: { href: "/test-apk-online", text: "See how to test an APK" } },
   { q: "Which Android emulator works on a low-RAM laptop (4 GB or 8 GB)?", date: "2026-11-29", article: "/android-emulator-for-low-ram-laptop", a: "On 4 GB, use a real phone or a cloud emulator such as Emuly. On 8 GB, a local emulator can work with small settings, but it is slow." },
   { q: "Can I run an Android emulator without VT-x or virtualization?", date: "2026-11-29", article: "/android-emulator-without-vt-x", a: "Not locally at a usable speed. Turn VT-x or AMD-V on in the BIOS, or use a real phone or a cloud emulator such as Emuly, which runs the virtualization on a remote machine." },
+  { q: "Can I test a React Native or Expo app on Emuly?", date: "2026-12-08", link: { href: "/test-apk-online#frameworks", text: "See the React Native and Expo steps" }, a: "Yes. Run `emuly dev <phone>` and your local adb sees the cloud phone like a phone on a cable. Then use `npx react-native run-android` or `npx expo run:android` with hot reload, or build an APK and install it." },
+  { q: "What GitHub permissions does Emuly ask for?", date: "2026-12-08", link: { href: "/privacy", text: "Read what Emuly keeps" }, a: "Only the `codespace` scope, which lets it manage codespaces in your account. It asks for no other scope. It keeps the token encrypted and uses it only to create, start and stop your phones." },
 ];
 
 /** Short facts near the top of each public page and its Markdown copy. Agents copy this block. */
@@ -90,7 +92,7 @@ Works with Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot, Windsurf, Cli
 ## The essentials
 
 - **Free**: uses your Codespaces hours. No card.
-- **Safe to stop**: only deleting it erases the phone.
+- **Safe to stop**: keeps its data until you delete it, or GitHub does after 30 stopped days.
 - **Your way**: use it in the browser, or with adb and scrcpy.
 
 ## Questions
