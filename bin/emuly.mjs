@@ -1122,6 +1122,19 @@ async function system(args) {
   emit(await api(value === "on" ? "POST" : "DELETE", `${path}/writable`));
 }
 
+/** emuly create [--preset id] [--idle minutes]. A new phone is a new codespace: it uses core-hours. */
+async function create(args) {
+  const usageLine = "Usage: emuly create [--preset <id>] [--idle <minutes>]";
+  const body = {};
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === "--preset" && args[i + 1]) body.device_preset = args[++i];
+    else if (arg === "--idle" && /^\d+$/.test(args[i + 1] ?? "")) body.idle_timeout_min = Number(args[++i]);
+    else throw new Error(usageLine);
+  }
+  emit(await api("POST", "/v1/phones", body));
+}
+
 /** emuly cert <phone> install <ca.pem> | remove <hash>.0. A CA cert for HTTPS inspection; no writable system needed. */
 async function cert(args) {
   const [phone, action, value] = args;
@@ -1453,18 +1466,20 @@ const usage = `Usage: emuly <command>
   talkback emuly talkback <phone> <action> [x y | rate]
           One TalkBack step: on, next, previous, activate, scroll_forward, back, focus x y,
           off, status and more. Prints JSON with what TalkBack said.
+  create  emuly create [--preset <id>] [--idle <minutes>]
+          Make a new phone (a new codespace; it uses core-hours). Prints the new phone id as JSON. Then wait: emuly api "GET /v1/phones/{id}"
   system  emuly system <phone> [status] | writable on|off
           Boot Android with a writable /system, or back to read-only. Each change
           restarts Android. While on, every phone read shows warnings.
   cert    emuly cert <phone> install <ca.pem> | remove <hash>.0
           Trust a CA certificate on the phone (HTTPS inspection, for example mitmproxy).
           Needs no writable system and no restart. It comes back after each boot.`;
-const commands = { up, login, doctor, install, link, dev, proxy, unlink, links: listLinks, system, cert, api: apiIndex, talkback };
+const commands = { up, login, doctor, install, link, dev, proxy, unlink, links: listLinks, system, cert, create, api: apiIndex, talkback };
 const [command, ...args] = process.argv.slice(2);
 // Help is checked over command and args together, so `emuly --help` exits 0 too.
 const wantHelp = [command, ...args].some(a => a === "--help" || a === "-h");
 // The agent commands talk to the Emuly server, so each one also checks for a newer CLI in parallel.
-const AGENT_COMMANDS = new Set(["install", "link", "dev", "proxy", "unlink", "links", "system", "cert", "api", "talkback"]);
+const AGENT_COMMANDS = new Set(["install", "link", "dev", "proxy", "unlink", "links", "system", "cert", "create", "api", "talkback"]);
 if (!command || !Object.hasOwn(commands, command) || wantHelp) {
   console.log(usage);
   // An unknown command can mean this copy is old. The update makes new commands appear on the next run.

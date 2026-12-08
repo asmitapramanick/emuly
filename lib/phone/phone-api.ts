@@ -19,7 +19,7 @@ export const CREATE_FIELDS: BodyFields = {
 export function createPhoneApi({ user, service, template, usage, defaults, clientIp, baseUrl }: {
   user: () => Promise<{ id: number; login?: string; name?: string | null; avatarUrl?: string | null; authKind?: "session" | "agent" } | null>;
   service: Pick<ReturnType<typeof createPhoneService>, "create" | "keep">;
-  template: () => { repository: string; repositoryId: number; devcontainerPath?: string };
+  template: () => { repository: string; repositoryId: number; devcontainerPath?: string; ref?: string };
   usage: (userId: number) => Usage | Promise<Usage>;
   defaults: (userId: number) => { default_machine: string | null; default_idle_min: number } | Promise<{ default_machine: string | null; default_idle_min: number }>;
   /** The caller IP. GitHub creates the codespace in the region closest to it. */

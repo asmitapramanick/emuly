@@ -83,7 +83,11 @@ export function templateRepository() {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repository) || !Number.isSafeInteger(repositoryId) || repositoryId <= 0) {
     throw new PhoneInputError("EMULY_TEMPLATE_REPO needs a matching EMULY_TEMPLATE_REPOSITORY_ID. Unset both to use codewarnab/emuly.");
   }
-  return { repository, repositoryId, devcontainerPath };
+  // EMULY_TEMPLATE_REF: make phones from another branch, to test devcontainer changes before
+  // they reach main. A codespace made from a branch with no prebuild runs onCreateCommand at create.
+  const ref = process.env.EMULY_TEMPLATE_REF || undefined;
+  if (ref !== undefined && !/^[\w./-]{1,100}$/.test(ref)) throw new PhoneInputError("EMULY_TEMPLATE_REF must be a branch name.");
+  return { repository, repositoryId, devcontainerPath, ref };
 }
 
 /**
