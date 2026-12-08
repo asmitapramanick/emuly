@@ -94,6 +94,15 @@ export function NewPhone({ usage, stopped = 0 }: { usage: Usage; stopped?: numbe
           </div>
           <PresetHint key={presetId} id={presetId} />
         </fieldset>
+        {/* Fixed when the phone is made: a Google Play phone has its own image (docs/play-store-plan.md). */}
+        {/* htmlFor: the InfoTip button is also labelable, so without it a click on the text goes to that button. */}
+        <label className={s.settingToggle} htmlFor="new-phone-play-store">
+          <span><b>Google Play <InfoTip label="About Google Play phones">
+            The phone has the Play Store. Sign in with your Google account on the phone screen to install apps.
+            It has no root, so writable system and CA certificates do not work. You cannot change this later.
+          </InfoTip></b><small>Adds the Play Store. No root.</small></span>
+          <input id="new-phone-play-store" type="checkbox" role="switch" className={s.switch} name="playStore" value="1" />
+        </label>
         <IdleTimeoutField name="idleTimeoutMin" defaultValue={options.settings.default_idle_min ?? 30} />
         <div className={s.createFoot}>
           <p className={s.createHint}>
