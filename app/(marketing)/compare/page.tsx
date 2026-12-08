@@ -45,7 +45,7 @@ export default function ComparePage() {
       </nav>
 
       <h2 id="short-answer">The short answer</h2>
-      <p>If you want to use an Android emulator in the cloud for free, and for more than a quick look, pick Emuly or Revyl. They are the only two that give a large amount of time again every month. All the others give a one-time trial or a few minutes.</p>
+      <p>If you want to use an Android emulator in the cloud for free, and for more than a quick look, pick Emuly or Revyl. They are the only two among the tools compared that give a large amount of time again every month. All the others give a one-time trial or a few minutes.</p>
       <p>The chart shows the free hours of each service. Switch to <em>First year</em> to see what happens after the trials run out.</p>
       <FreeHoursChart />
 
@@ -88,7 +88,7 @@ export default function ComparePage() {
       <h2 id="faq">Questions</h2>
       {COMPARE_FAQS.map(f => <section key={f.q}><h3>{f.q}</h3><p>{f.a}</p></section>)}
 
-      <p>More comparisons: <Link href="/alternatives/genymotion-cloud">Genymotion Cloud alternatives</Link>, <Link href="/vs/genymotion-cloud">Emuly vs Genymotion Cloud</Link>, <Link href="/alternatives/appetize">Appetize alternatives</Link>, <Link href="/vs/appetize">Emuly vs Appetize</Link>, <Link href="/alternatives/browserstack">BrowserStack alternatives</Link> and <Link href="/vs/browserstack">Emuly vs BrowserStack</Link>.</p>
+      <p>More comparisons: <Link href="/alternatives">All alternatives</Link>, <Link href="/vs">all Emuly vs pages</Link>, <Link href="/alternatives/genymotion-cloud">Genymotion Cloud alternatives</Link>, <Link href="/vs/genymotion-cloud">Emuly vs Genymotion Cloud</Link>, <Link href="/alternatives/appetize">Appetize alternatives</Link>, <Link href="/vs/appetize">Emuly vs Appetize</Link>, <Link href="/alternatives/browserstack">BrowserStack alternatives</Link> and <Link href="/vs/browserstack">Emuly vs BrowserStack</Link>.</p>
 
       <p className={s.end}>Want to try it? <Link href="/">Start a free phone</Link>. It takes one prompt and a GitHub sign-in.</p>
     </main>

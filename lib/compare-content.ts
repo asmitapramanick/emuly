@@ -18,7 +18,7 @@ export type Row = { name: string; minutes?: number; free: string; repeats: boole
 export const SOURCES_CHECKED = "6 Dec 2026";
 
 export const ROWS: Row[] = [
-  { name: "Emuly", minutes: 1800, free: "about 30 h a month", repeats: true, limit: "None", agent: true, best: "Long sessions and AI agent testing" },
+  { name: "Emuly", minutes: 1800, free: "about 30 h a month", repeats: true, limit: "Shared Codespaces quota, plan concurrency", agent: true, best: "Long sessions and AI agent testing" },
   { name: "Revyl", minutes: 1200, free: "20 h a month", repeats: true, limit: "2 devices at once", agent: true, best: "AI test runs on iOS and Android" },
   { name: "Ramus", minutes: 30, free: "0.5 h a month", repeats: true, limit: "1 device at a time", agent: true, best: "Agents that share a device link with a person", source: "https://ramus.dev/pricing" },
   { name: "Limrun", minutes: 120, free: "2 h, once", repeats: false, limit: "One-time trial credits", agent: true, best: "Fast-start iOS and Android for agents" },
@@ -45,7 +45,7 @@ export const VERSUS: Vs[] = [
   { name: "Appetize", them: "0.5 h a month, 3-min sessions", theyWin: "Runs iOS too. Good for short demos embedded on a website.", emulyWins: "About 30 hours a month with no session limit, and an API that agents can drive." },
   { name: "BrowserStack", them: "A one-time trial, then paid", theyWin: "Real phones from many brands, for tests on real hardware.", emulyWins: "Free every month. Good for daily development and agent testing." },
   { name: "TestingBot", them: "Free plan of 100 test minutes, then paid", theyWin: "Many device configurations and Appium or Espresso test runs.", emulyWins: "Free every month, and an API and skill made for coding agents." },
-  { name: "Genymotion Cloud", them: "1 h trial on request, then $0.06 a minute", theyWin: "Many Android versions and device profiles.", emulyWins: "Free every month, open source, and ready for coding agents." },
+  { name: "Genymotion Cloud", them: "1 h trial on request, then $0.06 a minute (SaaS pay as you go, checked 8 Dec 2026)", theyWin: "Many Android versions and device profiles.", emulyWins: "Free every month, open source, and ready for coding agents." },
 ];
 
 export type Faq = { q: string; a: string };
@@ -95,6 +95,8 @@ ${COMPARE_FAQS.map(f => `### ${f.q}\n\n${f.a}`).join("\n\n")}
 
 - Start a free phone: ${b}
 - Home: ${b}/index.md
+- All alternatives: ${b}/alternatives.md
+- All Emuly vs pages: ${b}/vs.md
 - Source code: ${REPO_URL}
 `;
 }

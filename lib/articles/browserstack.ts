@@ -17,7 +17,7 @@ export const BROWSERSTACK_ALTERNATIVES: Article = {
         ["Emuly", "Android 16 emulator in your own GitHub Codespace", "About 30 h a month on GitHub Free", "Daily development, AI coding agents, manual tests"],
         ["[BrowserStack App Live](https://www.browserstack.com/pricing?product=app-live)", "Real phones", "One-time trial, then from about $39 a month", "Real hardware from many brands, iOS"],
         ["[Appetize](https://appetize.io/pricing)", "Android and iOS apps streamed in the browser", "30 min a month, 3-min sessions", "Demos and embeds"],
-        ["Genymotion Cloud", "Cloud Android emulators", "1 h trial on request, then about $0.06 a minute", "QA teams, CI at scale"],
+        ["Genymotion Cloud", "Cloud Android emulators", "1 h trial on request, then $0.06 a minute (SaaS, checked 8 Dec 2026)", "QA teams, CI at scale"],
         ["AWS Device Farm", "Real devices", "About $0.17 per device minute", "Teams on AWS"],
         ["Firebase Test Lab", "Automated tests on real and virtual devices", "Free daily quota", "Espresso and Robo tests"],
         ["Android Studio Emulator", "Local", "Free", "A laptop with VT-x and 16 GB of RAM"],

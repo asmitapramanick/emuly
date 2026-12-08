@@ -15,7 +15,7 @@ export const GENYMOTION_ALTERNATIVES: Article = {
     { id: "comparison", title: "Comparison", blocks: [
       { table: { head: ["Tool", "Type", "Price (check the vendor)", "Best for"], us: "Emuly", rows: [
         ["Emuly", "Android 16 emulator in your own GitHub Codespace", "Free. It uses your Codespaces hours (about 30 h a month on GitHub Free)", "Solo developers, AI coding agents, quick manual tests"],
-        ["Genymotion Cloud", "Cloud Android emulators", "About $0.05–0.06 per minute for each device", "QA teams, CI at scale"],
+        ["Genymotion Cloud", "Cloud Android emulators", "$0.06 a minute per device (SaaS, pay as you go), checked 8 Dec 2026", "QA teams, CI at scale"],
         ["Appetize", "Emulators that stream in the browser", "Free plan, then from about $59 a month", "Demos, embeds, support"],
         ["BrowserStack App Live", "Real devices", "From about $39 a month", "Real-device checks"],
         ["AWS Device Farm", "Real devices", "About $0.17 per device minute", "Teams on AWS"],
@@ -63,7 +63,7 @@ export const VS_GENYMOTION: Article = {
   sections: [
     { id: "side-by-side", title: "Side by side", blocks: [
       { table: { head: ["", "Emuly", "Genymotion Cloud"], rows: [
-        ["Price", "Free. It uses your Codespaces hours (about 30 h a month on GitHub Free, about 45 h on Pro)", "About $0.05 per minute for each device (SaaS), or your own cloud account (PaaS)"],
+        ["Price", "Free. It uses your Codespaces hours (about 30 h a month on GitHub Free, about 45 h on Pro)", "SaaS: $0.06 a minute per device, or $219 a month per device for unlimited use. PaaS: $0.60 an hour per instance plus your cloud fees. Source: [Genymotion pricing](https://www.genymotion.com/pricing/), checked 8 Dec 2026"],
         ["Where it runs", "A codespace in your GitHub account", "Genymotion's cloud, or AWS, GCP, Azure or Alibaba"],
         ["Android version", "Android 16 (API 36, Google APIs image)", "Many versions and device profiles"],
         ["Acceleration", "KVM (hardware)", "Yes"],
