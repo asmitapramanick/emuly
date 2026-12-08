@@ -13,6 +13,9 @@
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
   // The emulator needs the 4-core machine (PHONE_MACHINE in lib/github.ts).
   "hostRequirements": { "cpus": 4, "memory": "16gb", "storage": "32gb" },
+  // The emulator needs KVM. universal:2 ran privileged, which passed /dev/kvm through; this image
+  // asks for only that device.
+  "runArgs": ["--device=/dev/kvm"],
   // The newest Node LTS for the runner (security fixes). It installs into nvm in the prebuild,
   // and scripts/node-path.sh puts the newest nvm Node first on PATH.
   // sshd: the server sets the phone up over SSH (universal:2 had it built in).
