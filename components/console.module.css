@@ -330,6 +330,10 @@
 .hoursForm .checkboxLabel { display: flex; align-items: flex-start; gap: 12px; }
 .checkboxLabel input { margin-top: 6px; accent-color: var(--accent); flex-shrink: 0; }
 .hoursForm p { color: var(--dim); margin: 0; }
+.hoursAlert { display: flex; gap: 8px; align-items: center; margin: 0 0 16px; color: var(--amber); font-size: 14px; }
+.hoursAlert svg { flex: none; }
+.hoursAlert p { margin: 0; }
+.hoursAlert span { color: var(--dim); }
 .hoursBanner { border-left: 3px solid var(--amber); padding: 16px; background: var(--panel); margin: 0 0 24px; }
 @media(max-width:680px) { .topbar > .phoneMutation { order: 6; } }
 
