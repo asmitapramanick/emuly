@@ -1,8 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
-import { CopyButton } from "@/components/ui/copy-button";
-import { UpdateEdge } from "@/components/shell/update-edge";
+import { UpdateCopyButton, UpdateEdge } from "@/components/shell/update-edge";
+import edge from "@/components/shell/update-edge.module.css";
 import s from "./update-float.module.css";
 
 // "Update your agent": a card when the page opens, then after a few seconds it settles into a tab
@@ -24,9 +24,9 @@ export function UpdateFloat({ prompt, version }: { prompt: string; version: stri
 
   if (!docked) return <aside className={s.card} aria-label="Update Emuly">
     <span className={s.version}>New in v{version}</span>
-    <strong className={s.title}>Bring your agent up to date</strong>
-    <span className={s.sub}>One prompt updates the skill and the CLI.</span>
-    <CopyButton className={s.copy} text={prompt} label="Copy update prompt" toast="Copied. Paste it into your coding agent" description="Copy a prompt that updates the Emuly skill and CLI in your agent" />
+    <strong className={edge.title}>Bring your agent up to date</strong>
+    <span className={edge.sub}>One prompt updates the skill and the CLI.</span>
+    <UpdateCopyButton prompt={prompt} />
   </aside>;
   return <UpdateEdge className={s.morph} prompt={prompt} title="Bring your agent up to date" sub={`Skill and CLI to v${version}.`} />;
 }

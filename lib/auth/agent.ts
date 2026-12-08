@@ -6,7 +6,7 @@ import { ipv6Groups } from "../../phone/runner/ip-policy.mjs";
 import { sha256 } from "./crypto-core.ts";
 import type { Client } from "@libsql/client";
 import { asyncDb } from "../data/async-db.ts";
-import { findAgentKey } from "../data/agents.ts";
+import { findAgentKey, noteClientVersion } from "../data/agents.ts";
 
 /** Extracts the token from `Authorization: Bearer emuly_key_...`. Other schemes are ignored. */
 export function bearerValue(authorization: string | null): string | null {
@@ -15,12 +15,19 @@ export function bearerValue(authorization: string | null): string | null {
   return match?.[1] ?? null;
 }
 
-/** An expired, revoked or unknown key returns null, which every `/v1` route treats as signed out. */
+/**
+ * An expired, revoked or unknown key returns null, which every `/v1` route treats as signed out.
+ * outdated comes from the call's version headers (lib/client-outdated.ts). Unset: not recorded.
+ */
 export async function authenticateAgent(authorization: string | null, database: Client = asyncDb(), now = Date.now(),
   outdated: boolean | null = null) {
   const value = bearerValue(authorization);
-  // On Vercel, waitUntil keeps the function alive for the last_used_at write after the response.
-  return value ? findAgentKey(database, value, now, task => { if (process.env.VERCEL) waitUntil(task); }, outdated) : null;
+  if (!value) return null;
+  // On Vercel, waitUntil keeps the function alive for the background writes after the response.
+  const background = (task: Promise<unknown>) => { if (process.env.VERCEL) waitUntil(task); };
+  const identity = await findAgentKey(database, value, now, background);
+  if (identity) noteClientVersion(database, identity, outdated, now, background);
+  return identity;
 }
 
 /** Vercel overwrites x-real-ip; local proxies append their client to x-forwarded-for. */

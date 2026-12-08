@@ -24,8 +24,13 @@ export function UpdateEdge({ prompt, title, sub, className = "" }: { prompt: str
     <div className={s.panel}>
       <strong className={s.title}>{title}</strong>
       <span className={s.sub}>{sub}</span>
-      <CopyButton key={round} className={s.copy} text={prompt} label="Copy update prompt" toast="Copied. Paste it into your coding agent"
-        description="Copy a prompt that updates the Emuly skill and CLI in your agent" />
+      <UpdateCopyButton key={round} prompt={prompt} />
     </div>
   </aside>;
+}
+
+/** The copy button for the update prompt. The changelog card and this tab share it. */
+export function UpdateCopyButton({ prompt }: { prompt: string }) {
+  return <CopyButton className={s.copy} text={prompt} label="Copy update prompt" toast="Copied. Paste it into your coding agent"
+    description="Copy a prompt that updates the Emuly skill and CLI in your agent" />;
 }

@@ -32,7 +32,8 @@ export type AgentKey = {
   revoked_at: string | null;
 };
 
-export type AgentIdentity = { keyId: number; userId: number; name: string };
+/** outdated: the key's agent last sent an old skill or CLI version (agent_keys.outdated_at is set). */
+export type AgentIdentity = { keyId: number; userId: number; name: string; outdated: boolean };
 
 /** True when this key has `outdated_at` set: its agent last sent an old skill or CLI version. */
 export async function hasOutdatedAgent(database: DatabaseQueries, userId: number) {
@@ -231,7 +232,7 @@ export type Background = (task: Promise<unknown>) => void;
  * The last_used_at write runs in the background and never fails or delays the agent call.
  */
 export async function findAgentKey(database: DatabaseQueries, value: string, now = Date.now(),
-  background: Background = () => {}, outdated: boolean | null = null): Promise<AgentIdentity | null> {
+  background: Background = () => {}): Promise<AgentIdentity | null> {
   if (!AGENT_KEY_PATTERN.test(value)) return null;
   const at = new Date(now).toISOString();
   const row = (await database.execute({ sql: `SELECT k.id, k.user_id, k.name, k.last_used_at, k.outdated_at FROM agent_keys k
@@ -246,11 +247,19 @@ export async function findAgentKey(database: DatabaseQueries, value: string, now
       .then(() => undefined, () => undefined);
     background(write);
   }
-  // outdated is null when the call sent no version (curl, a script). Write only when the state changes.
-  if (outdated !== null && outdated !== (row.outdated_at !== null))
-    background(database.execute({ sql: "UPDATE agent_keys SET outdated_at = ? WHERE id = ?", args: [outdated ? at : null, row.id] })
-      .then(() => undefined, () => undefined));
-  return { keyId: row.id, userId: row.user_id, name: row.name };
+  return { keyId: row.id, userId: row.user_id, name: row.name, outdated: row.outdated_at !== null };
+}
+
+/**
+ * Records whether the key's agent runs an old skill or CLI, so the console can show an update tab.
+ * outdated is null when the call sent no version (curl, a script): that says nothing, so no write.
+ * It writes only when the state changes, in the background, and a failed write is ignored.
+ */
+export function noteClientVersion(database: DatabaseQueries, identity: AgentIdentity, outdated: boolean | null,
+  now = Date.now(), background: Background = () => {}) {
+  if (outdated === null || outdated === identity.outdated) return;
+  background(database.execute({ sql: "UPDATE agent_keys SET outdated_at = ? WHERE id = ?",
+    args: [outdated ? new Date(now).toISOString() : null, identity.keyId] }).then(() => undefined, () => undefined));
 }
 
 export async function listAgentKeys(database: DatabaseQueries, userId: number): Promise<AgentKey[]> {

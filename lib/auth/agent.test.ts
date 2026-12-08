@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createClient } from "../data/async-database.ts";
 import { migrateHosted } from "../data/hosted-migrations.ts";
-import { createSetupCode, exchangeSetupCode, findAgentKey, hasOutdatedAgent, revokeAgentKey,
+import { createSetupCode, exchangeSetupCode, findAgentKey, hasOutdatedAgent, noteClientVersion, revokeAgentKey,
   AGENT_KEY_PREFIX, SETUP_CODE_PREFIX, DEVICE_CODE_PREFIX, DEVICE_CODE_TTL_MS, DEVICE_POLL_INTERVAL_MS,
   AgentDeviceLimitError, approveDeviceCode, createDeviceCode, denyDeviceCode, getDeviceRequest, normalizeUserCode,
   pollDeviceCode } from "../data/agents.ts";
@@ -352,7 +352,8 @@ test("an old skill or CLI marks the key outdated, the newest clears it, and no v
     const { key } = (await exchangeSetupCode(client, code, "Agent", NOW))!;
     const call = async (outdated: boolean | null) => {
       const writes: Promise<unknown>[] = [];
-      await findAgentKey(client, key, NOW, task => writes.push(task), outdated);
+      const identity = (await findAgentKey(client, key, NOW))!;
+      noteClientVersion(client, identity, outdated, NOW, task => writes.push(task));
       await Promise.all(writes);
       return hasOutdatedAgent(client, 1);
     };

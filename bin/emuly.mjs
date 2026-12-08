@@ -1131,7 +1131,8 @@ async function create(args) {
   const body = {};
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
-    if (arg === "--preset" && args[i + 1]) body.device_preset = args[++i];
+    // A value that starts with "--" is the next option, not a preset name.
+    if (arg === "--preset" && args[i + 1] && !args[i + 1].startsWith("--")) body.device_preset = args[++i];
     else if (arg === "--idle" && /^\d+$/.test(args[i + 1] ?? "")) body.idle_timeout_min = Number(args[++i]);
     else throw new Error(usageLine);
   }

@@ -48,17 +48,21 @@ export function callerOf(headers: Headers): Caller {
   return "other";
 }
 
+/** Where the skill and the help install the CLI, so each new chat finds the same copy. */
+export const CLI_PATH = "~/.config/emuly/emuly.mjs";
+
 /** The `use_cli` block: how to get the CLI from this same server, for this caller's shell. */
-export function useCli(caller: Caller, baseUrl: string, then = "node ~/.config/emuly/emuly.mjs login") {
+export function useCli(caller: Caller, baseUrl: string, args = "login") {
   const base = baseUrl.replace(/\/$/, "");
-  const cli = caller === "powershell" ? then.replace("~/", "$HOME/") : then;
+  // PowerShell does not expand ~ inside an argument to a native program such as curl.exe.
+  const path = caller === "powershell" ? CLI_PATH.replace("~/", "$HOME/") : CLI_PATH;
   return {
     why: "The Emuly CLI signs in, retries and picks the upload route for you, so most of these errors do not happen.",
     install: caller === "powershell"
-      ? `curl.exe -fsSL ${base}/v1/cli --create-dirs -o $HOME/.config/emuly/emuly.mjs`
-      : `curl -fsSL ${base}/v1/cli --create-dirs -o ~/.config/emuly/emuly.mjs`,
+      ? `curl.exe -fsSL ${base}/v1/cli --create-dirs -o ${path}`
+      : `curl -fsSL ${base}/v1/cli --create-dirs -o ${path}`,
     check_sha256: "Compare the file's SHA-256 with the X-Emuly-Cli-Sha256 response header.",
-    then: cli,
+    then: `node ${path} ${args}`,
     needs: "Node 22 or newer. Without Node, ignore this and keep calling the API.",
   };
 }
@@ -111,7 +115,7 @@ export function addAgentHelp(body: Record<string, unknown>, context: HelpContext
   const caller = callerOf(context.headers);
   if (caller !== "cli" && caller !== "browser" && !has(out, "use_cli")) {
     out.use_cli = useCli(caller, context.baseUrl, /\/adb(\/upload)?$/.test(context.pathname) || code === "upload_too_large"
-      ? `node ~/.config/emuly/emuly.mjs install ${id ?? "<phone>"} app.apk` : "node ~/.config/emuly/emuly.mjs login");
+      ? `install ${id ?? "<phone>"} app.apk` : "login");
   }
   return out;
 }

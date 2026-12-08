@@ -23,7 +23,11 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 async function AuthenticatedShell({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
   const [hooks, autoStops, outdated] = await Promise.all([webhookControl().list(user.id), unreadAutoStops(asyncDb(), user.id),
-    hasOutdatedAgent(asyncDb(), user.id).catch(() => false)]);
+    hasOutdatedAgent(asyncDb(), user.id).catch((error: unknown) => {
+      // The update tab is optional, so the page still loads. Log the class of error only, never row data.
+      console.error(`outdated-agent-check-failed: ${error instanceof Error ? error.name : "unknown"}`);
+      return false;
+    })]);
   const userJot = userJotConfig();
   const disabledWebhooks = hooks.filter(hook => !hook.enabled && hook.failing_since);
   return (
