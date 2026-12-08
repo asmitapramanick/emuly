@@ -3,6 +3,7 @@ assertSelfHostEnvironment();
 import type { NextConfig } from "next";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { skillVersion } from "./lib/agent-runbook.ts";
 
 // The CLI hash for the old_cli count (lib/diagnostics/api-usage.ts). Only /v1/cli ships bin/emuly.mjs,
 // so every other route gets the hash at build time. CR removed, as app/v1/cli/route.ts serves the file.
@@ -23,7 +24,9 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
-  env: { EMULY_CLI_SHA7: cliSha7 },
+  // EMULY_SKILL_HASH: the console compares agent keys with it (lib/client-outdated.ts), and console
+  // functions on Vercel do not ship content/skills, so the build fixes it like the CLI hash.
+  env: { EMULY_CLI_SHA7: cliSha7, EMULY_SKILL_HASH: skillVersion() },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },

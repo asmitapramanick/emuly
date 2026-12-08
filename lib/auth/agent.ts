@@ -7,6 +7,7 @@ import { sha256 } from "./crypto-core.ts";
 import type { Client } from "@libsql/client";
 import { asyncDb } from "../data/async-db.ts";
 import { findAgentKey, noteClientVersion } from "../data/agents.ts";
+import type { ClientVersions } from "../client-outdated.ts";
 
 /** Extracts the token from `Authorization: Bearer emuly_key_...`. Other schemes are ignored. */
 export function bearerValue(authorization: string | null): string | null {
@@ -17,16 +18,16 @@ export function bearerValue(authorization: string | null): string | null {
 
 /**
  * An expired, revoked or unknown key returns null, which every `/v1` route treats as signed out.
- * outdated comes from the call's version headers (lib/client-outdated.ts). Unset: not recorded.
+ * versions come from the call's headers (lib/client-outdated.ts). Unset: nothing is stored.
  */
 export async function authenticateAgent(authorization: string | null, database: Client = asyncDb(), now = Date.now(),
-  outdated: boolean | null = null) {
+  versions: ClientVersions = { cli: null, skill: null }) {
   const value = bearerValue(authorization);
   if (!value) return null;
   // On Vercel, waitUntil keeps the function alive for the background writes after the response.
   const background = (task: Promise<unknown>) => { if (process.env.VERCEL) waitUntil(task); };
   const identity = await findAgentKey(database, value, now, background);
-  if (identity) noteClientVersion(database, identity, outdated, now, background);
+  if (identity) noteClientVersion(database, identity, versions, background);
   return identity;
 }
 

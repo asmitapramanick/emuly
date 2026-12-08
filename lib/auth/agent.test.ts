@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createClient } from "../data/async-database.ts";
 import { migrateHosted } from "../data/hosted-migrations.ts";
-import { createSetupCode, exchangeSetupCode, findAgentKey, hasOutdatedAgent, noteClientVersion, revokeAgentKey,
+import { createSetupCode, exchangeSetupCode, findAgentKey, hasOutdatedAgent, noteClientVersion, OUTDATED_WINDOW_MS, revokeAgentKey,
   AGENT_KEY_PREFIX, SETUP_CODE_PREFIX, DEVICE_CODE_PREFIX, DEVICE_CODE_TTL_MS, DEVICE_POLL_INTERVAL_MS,
   AgentDeviceLimitError, approveDeviceCode, createDeviceCode, denyDeviceCode, getDeviceRequest, normalizeUserCode,
   pollDeviceCode } from "../data/agents.ts";
@@ -345,20 +345,33 @@ test("device code cap refuses the 501st non-expired row and frees capacity on ex
   } finally { client.close(); }
 });
 
-test("an old skill or CLI marks the key outdated, the newest clears it, and no version leaves it alone", async () => {
+test("the console compares each key's last versions with the live ones, so a new release makes them old", async () => {
   const client = await fixture();
   try {
     const { code } = await createSetupCode(client, 1, NOW);
     const { key } = (await exchangeSetupCode(client, code, "Agent", NOW))!;
-    const call = async (outdated: boolean | null) => {
+    const v1 = { cli: "aaaaaaa", skill: "aaaaaaaaaaaa" }, v2 = { cli: "bbbbbbb", skill: "bbbbbbbbbbbb" };
+    const call = async (versions: { cli: string | null; skill: string | null }, at = NOW) => {
       const writes: Promise<unknown>[] = [];
-      const identity = (await findAgentKey(client, key, NOW))!;
-      noteClientVersion(client, identity, outdated, NOW, task => writes.push(task));
+      const identity = (await findAgentKey(client, key, at, task => writes.push(task)))!;
+      noteClientVersion(client, identity, versions, task => writes.push(task));
       await Promise.all(writes);
-      return hasOutdatedAgent(client, 1);
     };
-    assert.equal(await call(true), true, "an old version sets the mark");
-    assert.equal(await call(null), true, "a call with no version keeps it");
-    assert.equal(await call(false), false, "the newest version clears it");
+    assert.equal(await hasOutdatedAgent(client, 1, v1, NOW), false, "a key that never made a call does not count");
+    await call({ cli: null, skill: null });
+    assert.equal(await hasOutdatedAgent(client, 1, v1, NOW), true, "a key used with no stored version made its calls before versions were stored");
+    await call(v1);
+    assert.equal(await hasOutdatedAgent(client, 1, v1, NOW), false, "the live versions are not old");
+    await call({ cli: null, skill: null });
+    assert.equal(await hasOutdatedAgent(client, 1, v1, NOW), false, "a call with no version headers keeps the stored ones");
+    assert.equal(await hasOutdatedAgent(client, 1, v2, NOW), true, "a new release makes the stored versions old, with no write");
+    await call({ cli: v2.cli, skill: null });
+    assert.equal(await hasOutdatedAgent(client, 1, v2, NOW), true, "a new CLI with an old skill is still old");
+    await call(v2);
+    assert.equal(await hasOutdatedAgent(client, 1, v2, NOW), false, "both up to date");
+    const later = NOW + OUTDATED_WINDOW_MS + 60_000;
+    assert.equal(await hasOutdatedAgent(client, 1, v1, later), false, "a key unused for 30 days does not count");
+    await client.execute("UPDATE agent_keys SET revoked_at = ?", [new Date(NOW).toISOString()]);
+    assert.equal(await hasOutdatedAgent(client, 1, v1, NOW), false, "a revoked key does not count");
   } finally { client.close(); }
 });
