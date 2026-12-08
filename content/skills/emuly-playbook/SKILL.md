@@ -65,6 +65,9 @@ Only when the task needs it:
 | Set up T3 Code (see "T3 Code") | `references/t3code/<your OS>.md`, one file only |
 | The `GET /v1/phones` reply has `skill_update`, `update` or `network_hint` | `references/notices.md` |
 
+**CLI.** `emuly.mjs` in this skill means `~/.config/emuly/emuly.mjs` (in PowerShell, `$HOME/.config/emuly/emuly.mjs`).
+Use that copy in every chat. Download it there only when it is missing.
+
 ## Before each task
 
 1. Read the key: the `EMULY_KEY` user variable on Windows; `EMULY_KEY`, then

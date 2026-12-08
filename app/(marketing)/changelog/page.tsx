@@ -5,6 +5,8 @@ import { Brand } from "@/components/shell/topbar";
 import { CopyButton } from "@/components/ui/copy-button";
 import { CHANGELOG } from "../../../lib/changelog";
 import { ChangelogVideo } from "./changelog-video";
+import { UpdateFloat } from "./update-float";
+import { UPDATE_PROMPT } from "../../../lib/update-prompt";
 import s from "./changelog.module.css";
 
 const TITLE = "Changelog — Emuly";
@@ -34,9 +36,11 @@ export default function ChangelogPage() {
     <header className={s.header}>
       <div className={s.bar}>
         <div className={s.brand}><Brand /><span className={s.sep} aria-hidden="true">/</span><h1>Changelog</h1></div>
-        <div className={s.actions}><Link href="/">Home</Link><ThemeToggle /></div>
+        <div className={s.actions}>
+          <Link href="/">Home</Link><ThemeToggle /></div>
       </div>
     </header>
+    <UpdateFloat prompt={UPDATE_PROMPT} version={entries[0]?.version ?? ""} />
     <main id="main-content" tabIndex={-1} className={s.main}>
       {entries.map(e => <section key={e.date} id={e.date} className={s.entry} aria-labelledby={`t-${e.date}`}>
         <div className={s.side}>

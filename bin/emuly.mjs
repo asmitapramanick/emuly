@@ -562,7 +562,10 @@ async function linkReady(phone, ports, route, alive, ms = 30_000) {
 /** Route A. Resolves "stopped" on Ctrl-C, or rejects with the reason when ssh ends. */
 function runSsh(codespace, targets, onReady, stopSignal, env = process.env, locals = []) {
   return new Promise((resolve, reject) => {
-    const args = ["codespace", "ssh", "-c", codespace, "--", "-N", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30",
+    const args = ["codespace", "ssh", "-c", codespace, "--", "-N",
+      // The codespace runs OpenSSH 8.2 (Ubuntu 20.04, no post-quantum key exchange). GitHub's tunnel adds TLS around it,
+      // so the OpenSSH 10.1+ warning is only noise. IgnoreUnknown keeps older ssh clients working.
+      "-o", "IgnoreUnknown=WarnWeakCrypto", "-o", "WarnWeakCrypto=no", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30",
       ...(locals.length ? ["-C"] : []), ...locals.flatMap(spec => ["-L", spec]),
       ...[...targets].flatMap(([port, target]) => ["-R", `${port}:${bracketHost(target.host)}:${target.port}`])];
     const child = spawn("gh", args, { env, stdio: ["ignore", "ignore", "pipe"] });
@@ -1122,6 +1125,20 @@ async function system(args) {
   emit(await api(value === "on" ? "POST" : "DELETE", `${path}/writable`));
 }
 
+/** emuly create [--preset id] [--idle minutes]. A new phone is a new codespace: it uses core-hours. */
+async function create(args) {
+  const usageLine = "Usage: emuly create [--preset <id>] [--idle <minutes>]";
+  const body = {};
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    // A value that starts with "--" is the next option, not a preset name.
+    if (arg === "--preset" && args[i + 1] && !args[i + 1].startsWith("--")) body.device_preset = args[++i];
+    else if (arg === "--idle" && /^\d+$/.test(args[i + 1] ?? "")) body.idle_timeout_min = Number(args[++i]);
+    else throw new Error(usageLine);
+  }
+  emit(await api("POST", "/v1/phones", body));
+}
+
 /** emuly cert <phone> install <ca.pem> | remove <hash>.0. A CA cert for HTTPS inspection; no writable system needed. */
 async function cert(args) {
   const [phone, action, value] = args;
@@ -1453,18 +1470,20 @@ const usage = `Usage: emuly <command>
   talkback emuly talkback <phone> <action> [x y | rate]
           One TalkBack step: on, next, previous, activate, scroll_forward, back, focus x y,
           off, status and more. Prints JSON with what TalkBack said.
+  create  emuly create [--preset <id>] [--idle <minutes>]
+          Make a new phone (a new codespace; it uses core-hours). Prints the new phone id as JSON. Then wait: emuly api "GET /v1/phones/{id}"
   system  emuly system <phone> [status] | writable on|off
           Boot Android with a writable /system, or back to read-only. Each change
           restarts Android. While on, every phone read shows warnings.
   cert    emuly cert <phone> install <ca.pem> | remove <hash>.0
           Trust a CA certificate on the phone (HTTPS inspection, for example mitmproxy).
           Needs no writable system and no restart. It comes back after each boot.`;
-const commands = { up, login, doctor, install, link, dev, proxy, unlink, links: listLinks, system, cert, api: apiIndex, talkback };
+const commands = { up, login, doctor, install, link, dev, proxy, unlink, links: listLinks, system, cert, create, api: apiIndex, talkback };
 const [command, ...args] = process.argv.slice(2);
 // Help is checked over command and args together, so `emuly --help` exits 0 too.
 const wantHelp = [command, ...args].some(a => a === "--help" || a === "-h");
 // The agent commands talk to the Emuly server, so each one also checks for a newer CLI in parallel.
-const AGENT_COMMANDS = new Set(["install", "link", "dev", "proxy", "unlink", "links", "system", "cert", "api", "talkback"]);
+const AGENT_COMMANDS = new Set(["install", "link", "dev", "proxy", "unlink", "links", "system", "cert", "create", "api", "talkback"]);
 if (!command || !Object.hasOwn(commands, command) || wantHelp) {
   console.log(usage);
   // An unknown command can mean this copy is old. The update makes new commands appear on the next run.

@@ -867,7 +867,7 @@ export function createPhoneService({ database, github, clock = Date.now, maxPhon
     remove,
     autoKeep: (userId: number, id: string) => keep(userId, id, true),
     machines: (userId: number, repository: string) => github.machines(userId, repository),
-    async create(userId: number, input: { repository: string; repositoryId: number; machine?: string; idleTimeoutMin: number; devcontainerPath?: string; devicePreset?: string; clientIp?: string }) {
+    async create(userId: number, input: { repository: string; repositoryId: number; machine?: string; idleTimeoutMin: number; devcontainerPath?: string; ref?: string; devicePreset?: string; clientIp?: string }) {
       if (input.devicePreset !== undefined && !devicePreset(input.devicePreset)) throw new PhoneInputError("Choose a valid phone type.");
       if (!/^[\w.-]+\/[\w.-]+$/.test(input.repository) || !Number.isSafeInteger(input.repositoryId)
         || input.repositoryId <= 0 || !validIdle(input.idleTimeoutMin)
@@ -913,7 +913,7 @@ export function createPhoneService({ database, github, clock = Date.now, maxPhon
         await database.execute({ sql: "UPDATE phones SET machine = ?, cores = ? WHERE id = ?", args: [machine.name, machine.cpus, id] });
         submitted = true;
         const result = await diagnostics.scope(operationId, () => measure("github_create", () => github.createCodespace(userId, id, {
-          repository_id: input.repositoryId, machine: machine.name, devcontainer_path: input.devcontainerPath,
+          repository_id: input.repositoryId, machine: machine.name, devcontainer_path: input.devcontainerPath, ...(input.ref ? { ref: input.ref } : {}),
           // GitHub's timer does not count API calls, so it gets the maximum. Emuly's idle check
           // enforces input.idleTimeoutMin (lib/phone/idle-stop.ts). See PROVIDER_IDLE_MIN.
           idle_timeout_minutes: PROVIDER_IDLE_MIN, retention_period_minutes: 43200,
@@ -930,6 +930,9 @@ export function createPhoneService({ database, github, clock = Date.now, maxPhon
           && error.status < 500 && error.status !== 408);
         const message = error instanceof GitHubError || error instanceof PhoneInputError ? redact(error.message)
           : "Phone creation is unconfirmed. Refresh to reconcile it before trying again.";
+        // Known issue: after a definite rejection such as a billing limit, the phone list still
+        // shows an error entry with a pending: placeholder and no Codespace. This entry is excluded
+        // from the phone limit. How the dashboard should handle these entries is still open.
         await transaction(database, async queries => {
           if (failed) await queries.execute({ sql: "UPDATE phone_creations SET outcome = 'failed' WHERE phone_id = ?", args: [id] });
           await queries.execute({ sql: "UPDATE phones SET state = 'error', state_detail = ? WHERE user_id = ? AND id = ?", args: [message, userId, id] });

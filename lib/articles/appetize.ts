@@ -17,7 +17,7 @@ export const APPETIZE_ALTERNATIVES: Article = {
         ["Emuly", "Android 16 emulator in your own GitHub Codespace", "About 30 h a month on GitHub Free. No session limit", "Daily development, AI coding agents, manual tests"],
         ["[Appetize](https://appetize.io/pricing)", "Android and iOS apps streamed in the browser", "30 min a month, 3-min sessions. Paid from about $59 a month", "Demos and embeds on a website"],
         ["[BrowserStack App Live](https://www.browserstack.com/pricing?product=app-live)", "Real phones", "One-time trial, then from about $39 a month", "Tests on real hardware"],
-        ["Genymotion Cloud", "Cloud Android emulators", "1 h trial on request, then about $0.06 a minute", "QA teams, CI at scale"],
+        ["Genymotion Cloud", "Cloud Android emulators", "1 h trial on request, then $0.06 a minute (SaaS, checked 8 Dec 2026)", "QA teams, CI at scale"],
         ["Firebase Test Lab", "Automated tests on real and virtual devices", "Free daily quota", "Espresso and Robo tests"],
         ["Android Studio Emulator", "Local", "Free", "A laptop with VT-x and 16 GB of RAM"],
       ], checked: "2026-12-06" } },

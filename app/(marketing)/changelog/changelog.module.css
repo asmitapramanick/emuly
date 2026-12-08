@@ -170,3 +170,4 @@ html:has(.theater[open]) { overflow: hidden; }
   .body > h2 { font-size: 22px; }
   .sep, .brand h1 { font-size: 16px; }
 }
+

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createClient } from "../data/async-database.ts";
 import { migrateHosted } from "../data/hosted-migrations.ts";
-import { createSetupCode, exchangeSetupCode, findAgentKey, revokeAgentKey,
+import { createSetupCode, exchangeSetupCode, findAgentKey, hasOutdatedAgent, noteClientVersion, revokeAgentKey,
   AGENT_KEY_PREFIX, SETUP_CODE_PREFIX, DEVICE_CODE_PREFIX, DEVICE_CODE_TTL_MS, DEVICE_POLL_INTERVAL_MS,
   AgentDeviceLimitError, approveDeviceCode, createDeviceCode, denyDeviceCode, getDeviceRequest, normalizeUserCode,
   pollDeviceCode } from "../data/agents.ts";
@@ -342,5 +342,23 @@ test("device code cap refuses the 501st non-expired row and frees capacity on ex
     await assert.rejects(createDeviceCode(client, NOW), AgentDeviceLimitError);
     assert.equal(Number((await client.execute("SELECT count(*) AS n FROM agent_device_codes")).rows[0]!.n), 500);
     assert.ok(await createDeviceCode(client, NOW + DEVICE_CODE_TTL_MS));
+  } finally { client.close(); }
+});
+
+test("an old skill or CLI marks the key outdated, the newest clears it, and no version leaves it alone", async () => {
+  const client = await fixture();
+  try {
+    const { code } = await createSetupCode(client, 1, NOW);
+    const { key } = (await exchangeSetupCode(client, code, "Agent", NOW))!;
+    const call = async (outdated: boolean | null) => {
+      const writes: Promise<unknown>[] = [];
+      const identity = (await findAgentKey(client, key, NOW))!;
+      noteClientVersion(client, identity, outdated, NOW, task => writes.push(task));
+      await Promise.all(writes);
+      return hasOutdatedAgent(client, 1);
+    };
+    assert.equal(await call(true), true, "an old version sets the mark");
+    assert.equal(await call(null), true, "a call with no version keeps it");
+    assert.equal(await call(false), false, "the newest version clears it");
   } finally { client.close(); }
 });

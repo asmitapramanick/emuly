@@ -260,41 +260,41 @@ export function PhoneScreen({ id, live, resting, quality = "auto", aspect = 0.5 
   }
   const clipboardCapable = video.active && video.capabilities.includes("clipboard");
   const phoneClipboard = video.clipboard;
-  const clipboardOpen = Boolean(phoneClipboard || clipboardPending || clipboardEmpty);
 
-  // One-time hint: after 45 s of live video in a visible tab, point at "Open on your computer".
-  // Desktop only, since phones cannot run scrcpy. Closing it (or opening the popover) hides it for good in this browser.
-  const [hint, setHint] = useState<"waiting" | "shown" | "done">("waiting");
-  const hintRef = useRef<HTMLDivElement>(null);
-  const watching = video.active && video.painted && !desktopOpen && !clipboardOpen;
+  // "Fast" badge on "Open on your computer": desktop only (phones cannot run scrcpy). Each phone shows it
+  // on its first BADGE_VISITS page visits, so a new phone starts again; opening the panel ends it for that phone.
+  // Static, so it does not distract. This browser only: a hint is not worth a database row.
+  const badgeKey = `emuly.fast.${id}`;
+  const [showBadge, setShowBadge] = useState(false);
+  // Count once per page load: React runs effects twice in dev, and a hot reload runs them again.
+  const badgeCounted = useRef("");
   useEffect(() => {
-    if (hint !== "waiting") return;
-    try { if (localStorage.getItem("emuly.hint.scrcpy")) { setHint("done"); return; } } catch {}
-    if (/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || !matchMedia("(pointer: fine)").matches) { setHint("done"); return; }
-    if (!watching) return;
-    let seen = 0;
-    const timer = setInterval(() => {
-      if (document.visibilityState !== "visible") return;
-      seen += 1;
-      if (seen >= 45) { clearInterval(timer); setHint("shown"); }
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [hint, watching]);
-  function endHint(forever: boolean) {
-    setHint("done");
-    if (!forever) return;
-    // This browser only: a hint is not worth a database row.
-    try { localStorage.setItem("emuly.hint.scrcpy", "1"); } catch {}
+    if (badgeCounted.current === badgeKey) return;
+    badgeCounted.current = badgeKey;
+    try {
+      if (/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || !matchMedia("(pointer: fine)").matches) return;
+      const visits = Number(localStorage.getItem(badgeKey) ?? 0) + 1;
+      if (visits > BADGE_VISITS) return;
+      localStorage.setItem(badgeKey, String(visits));
+      setShowBadge(true);
+    } catch {}
+  }, [badgeKey]);
+  function badgeDone() {
+    setShowBadge(false);
+    try { localStorage.setItem(badgeKey, String(BADGE_VISITS)); } catch {}
   }
+  // "Show me" in the slow video dialog: ring the button and point at it for a few seconds.
+  const [spot, setSpot] = useState(false);
+  const desktopButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (hint !== "shown") return;
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") endHint(true); };
-    // A click elsewhere hides it on this page only; it may come back on a later visit.
-    const onDown = (event: PointerEvent) => { if (!hintRef.current?.contains(event.target as Node)) endHint(false); };
-    window.addEventListener("keydown", onKey);
-    window.addEventListener("pointerdown", onDown);
-    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("pointerdown", onDown); };
-  }, [hint]);
+    if (!spot) return;
+    const timer = setTimeout(() => setSpot(false), SPOT_MS);
+    return () => clearTimeout(timer);
+  }, [spot]);
+  function spotlight() {
+    setSpot(true);
+    desktopButton.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
   return <div className={s.screenPanel}>
     <header className={s.header}>
       <h2>Live screen</h2>
@@ -398,26 +398,21 @@ export function PhoneScreen({ id, live, resting, quality = "auto", aspect = 0.5 
       </div>
       {/* Placeholder: the scripts behind these commands are not built yet. */}
       <div className={s.clipboardAnchor}>
-        <button type="button" className={`${s.control} ${hint === "shown" ? s.pulse : ""}`} aria-label="Open on your computer" aria-expanded={desktopOpen}
-          onClick={() => { if (hint !== "done") endHint(true); setDesktopOpen(open => !open); }}>
+        <button ref={desktopButton} type="button" className={`${s.control} ${spot ? s.spot : ""} ${showBadge ? s.promoted : ""}`} aria-label="Open on your computer" aria-expanded={desktopOpen}
+          onClick={() => { badgeDone(); setSpot(false); setDesktopOpen(open => !open); }}>
           <ControlIcon name="desktop" /><span className={s.tooltip}>Open on your computer</span>
+          {showBadge && !spot && <span className={s.badge} aria-hidden="true">Fast</span>}
         </button>
-        {hint === "shown" && !desktopOpen && <div ref={hintRef} className={`${s.clipboardPanel} ${s.hintPanel}`} role="status" aria-live="polite">
-          <div className={s.clipboardHead}>
-            <span>Try it in its own window</span>
-            <button type="button" className={s.clipboardClose} aria-label="Close and do not show again" onClick={() => endHint(true)}>×</button>
-          </div>
-          <p className={s.clipboardHint}>Faster video, straight from your codespace.</p>
-          <div className={s.hintActions}>
-            <Button type="button" tiny onClick={() => { endHint(true); setDesktopOpen(true); }}>Show me</Button>
-          </div>
+        {spot && !desktopOpen && <div className={`${s.clipboardPanel} ${s.spotPanel}`} role="status" aria-live="polite">
+          <strong>Fast video</strong>
+          <span>Connects straight to your codespace phone.</span>
         </div>}
         {desktopOpen && <div className={`${s.clipboardPanel} ${s.desktopPanel}`} role="dialog" aria-label="Open on your computer">
           <div className={s.clipboardHead}>
             <span>Open in its own window</span>
             <button type="button" className={s.clipboardClose} aria-label="Close" onClick={() => setDesktopOpen(false)}>×</button>
           </div>
-          <p className={s.clipboardHint}>Recommended: faster video, straight from your codespace.</p>
+          <p className={s.clipboardHint}>Faster video: connects straight to your codespace phone.</p>
           <div className={s.osTabs} role="tablist" aria-label="Your system">
             {(Object.keys(osLogos) as DesktopOs[]).map(os => <button key={os} type="button" role="tab" aria-selected={desktopOs === os}
               aria-label={osLogos[os].label} title={osLogos[os].label} className={s.osTab} onClick={() => setDesktopOs(os)}>
@@ -431,12 +426,10 @@ export function PhoneScreen({ id, live, resting, quality = "auto", aspect = 0.5 
         </div>}
       </div>
       <RecordButton id={id} video={video} />
-      <button type="button" className={s.control} aria-label="Screenshot" title="Screenshot" disabled={!frame && !video.painted} onClick={async () => {
+      <ScreenshotButton id={id} disabled={!frame && !video.painted} capture={async () => {
         const blob = video.painted && showCanvas ? await new Promise<Blob | null>(resolve => canvas.current!.toBlob(resolve, "image/png")) : null;
-        const url = blob ? URL.createObjectURL(blob) : frame;
-        const link = document.createElement("a"); link.href = url; link.download = `${id}.png`; link.click();
-        if (blob) setTimeout(() => URL.revokeObjectURL(url), 1000);
-      }}><ControlIcon name="screenshot" /><span className={s.tooltip}>Screenshot</span></button>
+        return blob ?? (frame ? await (await fetch(frame)).blob() : null);
+      }} />
     </div>
     </div>
     <footer className={s.footer}>
@@ -445,9 +438,39 @@ export function PhoneScreen({ id, live, resting, quality = "auto", aspect = 0.5 
       <span role="status">{video.active ? `${video.stats.fps} fps · ${video.stats.delay} ms` : video.stopped ? "Phone stopped" : live && video.supported ? "Reconnecting…" : ""}</span>
     </footer>
     {error && live && !video.stopped && !video.active && <p className={s.error} role="status">{error}</p>}
-    {video.directBlocked && <NetworkNotice />}
+    {video.directBlocked && <NetworkNotice onDirect={spotlight} />}
   </div>;
 
+}
+
+/** Copies a screenshot to the clipboard. A small panel then offers to download it. */
+function ScreenshotButton({ id, disabled, capture }: { id: string; disabled: boolean; capture: () => Promise<Blob | null> }) {
+  const notify = useToast();
+  const [shot, setShot] = useState<{ blob: Blob; copied: boolean } | null>(null);
+  useEffect(() => {
+    if (!shot) return;
+    const timer = setTimeout(() => setShot(null), 8000);
+    return () => clearTimeout(timer);
+  }, [shot]);
+  const download = (blob: Blob) => {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a"); link.href = url; link.download = `${id}.png`; link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setShot(null);
+  };
+  return <div className={s.clipboardAnchor}>
+    <button type="button" className={s.control} aria-label="Copy screenshot" title="Copy screenshot" disabled={disabled} onClick={async () => {
+      const blob = await capture().catch(() => null);
+      if (!blob) { notify("Screenshot unavailable. Try again."); return; }
+      const png = blob.type === "image/png" ? blob : new Blob([blob], { type: "image/png" });
+      const copied = await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]).then(() => true, () => false);
+      setShot({ blob: png, copied });
+    }}><ControlIcon name="screenshot" /><span className={s.tooltip}>Copy screenshot</span></button>
+    {shot && <div className={s.shotPanel} role="status" aria-live="polite">
+      <span>{shot.copied ? "Copied" : "Copy blocked"}</span>
+      <button type="button" className={s.shotLink} onClick={() => download(shot.blob)}>Download</button>
+    </div>}
+  </div>;
 }
 
 /** Plays the phone's sound in this browser. Off on each page load: a browser needs a click first. */
@@ -503,3 +526,5 @@ export function AndroidElapsed({ started }: { started: string | null }) {
   const seconds = Math.max(0, Math.floor((now - startedAt) / 1000));
   return <p role="timer" aria-live="off">This step has run for {Math.floor(seconds / 60)} min {String(seconds % 60).padStart(2, "0")} sec</p>;
 }
+const BADGE_VISITS = 20;
+const SPOT_MS = 6000;

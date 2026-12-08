@@ -570,6 +570,13 @@ export function createPhoneAgentApi({ user, phones, phone, service, adb, uploadT
         noteAdbArgs(request, args);
         const timeout_s = input.timeout_s;
         loggable = true;
+        // Future (not done yet): `exec-out screencap -p` sends full PNGs and is most of this route's
+        // Fast Origin Transfer. The skill already says to use /screenshot, but old clients still call it.
+        // Plan: the runner answers this exact command with JPEG q85 at FULL size (about 3x fewer bytes)
+        // and a hint header that points to /screenshot. `"full": true` keeps the exact PNG.
+        // Do not halve the size: small text gets too small to read, and retries cost more.
+        // Other options to measure first: WebP lossy, WebP lossless or oxipng (exact pixels), AVIF,
+        // a frame diff (send nothing when the screen did not change), and retry_after on failures.
         const download = isDownload(args);
         const binary = download || request.headers.get("accept")?.includes("image/png") === true || isScreencap(args);
         const files = uploaded.length

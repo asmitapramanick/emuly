@@ -32,7 +32,14 @@ export type AgentKey = {
   revoked_at: string | null;
 };
 
-export type AgentIdentity = { keyId: number; userId: number; name: string };
+/** outdated: the key's agent last sent an old skill or CLI version (agent_keys.outdated_at is set). */
+export type AgentIdentity = { keyId: number; userId: number; name: string; outdated: boolean };
+
+/** True when this key has `outdated_at` set: its agent last sent an old skill or CLI version. */
+export async function hasOutdatedAgent(database: DatabaseQueries, userId: number) {
+  return (await database.execute({ sql: "SELECT 1 FROM agent_keys WHERE user_id = ? AND revoked_at IS NULL AND outdated_at IS NOT NULL LIMIT 1",
+    args: [userId] })).rows.length > 0;
+}
 
 export type DeviceRequestStatus = "pending" | "approved" | "denied" | "used" | "expired";
 export type DeviceRequest = {
@@ -228,11 +235,11 @@ export async function findAgentKey(database: DatabaseQueries, value: string, now
   background: Background = () => {}): Promise<AgentIdentity | null> {
   if (!AGENT_KEY_PATTERN.test(value)) return null;
   const at = new Date(now).toISOString();
-  const row = (await database.execute({ sql: `SELECT k.id, k.user_id, k.name, k.last_used_at FROM agent_keys k
+  const row = (await database.execute({ sql: `SELECT k.id, k.user_id, k.name, k.last_used_at, k.outdated_at FROM agent_keys k
     JOIN users u ON u.id = k.user_id
     WHERE k.key_hash = ? AND k.revoked_at IS NULL AND k.expires_at > ? AND u.blocked = 0`,
     args: [sha256(value), at] })).rows[0] as unknown as
-    { id: number; user_id: number; name: string; last_used_at: string | null } | undefined;
+    { id: number; user_id: number; name: string; last_used_at: string | null; outdated_at: string | null } | undefined;
   if (!row) return null;
   const last = row.last_used_at ? Date.parse(row.last_used_at) : NaN;
   if (!(now - last < LAST_USED_WRITE_INTERVAL_MS)) {
@@ -240,7 +247,19 @@ export async function findAgentKey(database: DatabaseQueries, value: string, now
       .then(() => undefined, () => undefined);
     background(write);
   }
-  return { keyId: row.id, userId: row.user_id, name: row.name };
+  return { keyId: row.id, userId: row.user_id, name: row.name, outdated: row.outdated_at !== null };
+}
+
+/**
+ * Records whether the key's agent runs an old skill or CLI, so the console can show an update tab.
+ * outdated is null when the call sent no version (curl, a script): that says nothing, so no write.
+ * It writes only when the state changes, in the background, and a failed write is ignored.
+ */
+export function noteClientVersion(database: DatabaseQueries, identity: AgentIdentity, outdated: boolean | null,
+  now = Date.now(), background: Background = () => {}) {
+  if (outdated === null || outdated === identity.outdated) return;
+  background(database.execute({ sql: "UPDATE agent_keys SET outdated_at = ? WHERE id = ?",
+    args: [outdated ? new Date(now).toISOString() : null, identity.keyId] }).then(() => undefined, () => undefined));
 }
 
 export async function listAgentKeys(database: DatabaseQueries, userId: number): Promise<AgentKey[]> {

@@ -45,7 +45,7 @@ function BlockView({ block }: { block: Block }) {
     <table className={s.table}>
       <thead><tr>{head.map(h => <th key={h} scope="col">{h}</th>)}</tr></thead>
       <tbody>{rows.map(r => <tr key={r[0]} className={r[0] === us ? s.us : undefined}>
-        <th scope="row">{r[0]}</th>{r.slice(1).map((c, i) => <td key={i} className={i === r.length - 2 ? s.wrapCell : undefined}>{inline(c)}</td>)}
+        <th scope="row">{inline(r[0])}</th>{r.slice(1).map((c, i) => <td key={i} className={i === r.length - 2 ? s.wrapCell : undefined}>{inline(c)}</td>)}
       </tr>)}</tbody>
     </table>
     {checked && <p className={s.note}>Checked <time dateTime={checked}>{formatDate(checked)}</time> on each service&apos;s own page.</p>}

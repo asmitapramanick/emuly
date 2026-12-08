@@ -12,7 +12,7 @@ export const PRICING: Article = {
   sections: [
     { id: "what-you-pay", title: "What you pay", blocks: [
       { table: { head: ["", "Cost"], rows: [
-        ["Emuly", "Free. No plans, no card, no limits from Emuly"],
+        ["Emuly", "Free. No plans, no card. Limits come from GitHub: your Codespaces hours and storage are shared across your whole account, and your plan caps how many codespaces run at once"],
         ["GitHub Free", "About 30 hours of phone time a month, included"],
         ["GitHub Pro", "About 45 hours of phone time a month, included"],
         ["Self-host", "Free. MIT license. You run it on your own server"],
@@ -20,7 +20,7 @@ export const PRICING: Article = {
     ] },
     { id: "hours-run-out", title: "When the hours run out", blocks: [
       { list: [
-        ["Default", "GitHub stops the codespace. Your phone comes back next month, with its data."],
+        ["Default", "GitHub stops the codespace. Your phone comes back next month, with its data, if GitHub has not deleted the stopped codespace first (after 30 days by default)."],
         ["If you want more time", "Set a Codespaces spending limit on GitHub. GitHub bills you, not Emuly."],
         ["Save hours", "Stop the phone when you do not use it. A stopped phone uses no compute hours."],
       ] },

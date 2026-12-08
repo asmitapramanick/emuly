@@ -135,7 +135,9 @@ function diagnosticQueries(database: DatabaseQueries, starts: Map<string, number
         const record = validateStep(JSON.parse(String(step.record)));
         if (record) await write(id, { ...record, finishedAt: new Date().toISOString(), outcome: "cancelled", quality: "missing", errorCode: "cancelled" });
       }
-      await finish(id, "cancelled");
+      // Android booted, but the operation's own finish write was lost. The startup worked, so it is not cancelled.
+      const booted = (await database.execute({ sql: "SELECT 1 FROM diagnostic_steps WHERE operation_id = ? AND code = 'android_boot' AND outcome = 'succeeded' LIMIT 1", args: [id] })).rows[0];
+      await finish(id, booted ? "succeeded" : "cancelled");
     }
   }
   async function reconcile() {
@@ -294,12 +296,20 @@ export function createDiagnostics(database: Client) {
     if (process.env.EMULY_DIAGNOSTICS !== "1") return Promise.resolve(fallback);
     const task = (pending.get(database) ?? Promise.resolve()).then(async () => {
       const previousFlush = { ...flushed };
+      const attempt = () => transaction(database, async queries => {
+        const store = diagnosticQueries(queries, starts, flushed);
+        const call = store[method] as (...values: Parameters<Queries[K]>) => ReturnType<Queries[K]>;
+        return await call(...args);
+      });
       try {
-        return await transaction(database, async queries => {
-          const store = diagnosticQueries(queries, starts, flushed);
-          const call = store[method] as (...values: Parameters<Queries[K]>) => ReturnType<Queries[K]>;
-          return await call(...args);
-        });
+        try { return await attempt(); } catch (error) {
+          // finish and cancel only change rows that are still 'running', so a second try is safe.
+          // A lost finish leaves the operation open, and a later stop would mark it cancelled.
+          if (!["finish", "cancel"].includes(method) || !["busy", "timeout"].includes(writeFailureClass(error))) throw error;
+          Object.assign(flushed, previousFlush);
+          await new Promise(resolve => setTimeout(resolve, 250));
+          return await attempt();
+        }
       } catch (error) {
         // A diagnostic failure never reaches the caller. Count it by class so the cause is visible.
         Object.assign(flushed, previousFlush);
