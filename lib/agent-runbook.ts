@@ -35,6 +35,8 @@ let skillVersionCache: string | undefined;
  * The same skill gives the same version on every server, hosted or self-hosted.
  */
 export function skillVersion() {
+  // Set at build time by next.config.ts. In dev, read the files, so a skill edit shows at once.
+  if (process.env.EMULY_SKILL_HASH && process.env.NODE_ENV === "production") return process.env.EMULY_SKILL_HASH;
   if (skillVersionCache && process.env.NODE_ENV === "production") return skillVersionCache;
   const hash = createHash("sha256");
   for (const file of skillFiles()) {

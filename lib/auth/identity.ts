@@ -2,6 +2,7 @@ import type { Client } from "@libsql/client";
 import { asyncDb } from "../data/async-db.ts";
 import type { Session } from "./session-store.ts";
 import { bearerValue, authenticateAgent } from "./agent.ts";
+import type { ClientVersions } from "../client-outdated.ts";
 
 export type AuthKind = "session" | "agent";
 
@@ -20,17 +21,17 @@ type UserRow = { id: number; login: string; name: string | null; avatar_url: str
 
 /** Authenticate an agent bearer key first, then fall back to the browser session cookie.
     A bearer key that is expired or revoked does not fall back, so the agent sees 401 and can repair. */
-export async function resolveUser({ authorization, session, database = asyncDb(), now = Date.now(), outdated = null }: {
+export async function resolveUser({ authorization, session, database = asyncDb(), now = Date.now(), versions }: {
   authorization: string | null;
-  /** From the call's skill or CLI version header: see clientOutdated. */
-  outdated?: boolean | null;
+  /** The call's skill and CLI version headers: see clientVersions. */
+  versions?: ClientVersions;
   session: Session | null;
   database?: Client;
   now?: number;
 }): Promise<User | null> {
   const bearer = bearerValue(authorization);
   if (bearer) {
-    const agent = await authenticateAgent(authorization, database, now, outdated);
+    const agent = await authenticateAgent(authorization, database, now, versions);
     if (!agent) return null;
     return loadUser(database, agent.userId, "agent", agent.keyId);
   }

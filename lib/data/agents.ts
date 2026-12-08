@@ -2,6 +2,7 @@ import { randomInt } from "node:crypto";
 import type { Client } from "@libsql/client";
 import { transaction, type DatabaseQueries } from "./async-database.ts";
 import { randomId, sha256 } from "../auth/crypto-core.ts";
+import { keyOutdated, type ClientVersions, type KeyVersions } from "../client-outdated.ts";
 
 /** A one-time setup code lives for one hour. The bearer key it becomes lives for 90 days. */
 export const SETUP_CODE_TTL_MS = 60 * 60 * 1000;
@@ -32,13 +33,21 @@ export type AgentKey = {
   revoked_at: string | null;
 };
 
-/** outdated: the key's agent last sent an old skill or CLI version (agent_keys.outdated_at is set). */
-export type AgentIdentity = { keyId: number; userId: number; name: string; outdated: boolean };
+/** cliVersion and skillVersion: what the key's agent sent on its last call that had them. */
+export type AgentIdentity = { keyId: number; userId: number; name: string; cliVersion: string | null; skillVersion: string | null };
 
-/** True when this key has `outdated_at` set: its agent last sent an old skill or CLI version. */
-export async function hasOutdatedAgent(database: DatabaseQueries, userId: number) {
-  return (await database.execute({ sql: "SELECT 1 FROM agent_keys WHERE user_id = ? AND revoked_at IS NULL AND outdated_at IS NOT NULL LIMIT 1",
-    args: [userId] })).rows.length > 0;
+/** Only keys used in this window count, so a key nobody uses any more does not show the tab forever. */
+export const OUTDATED_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * True when an active key, used in the last 30 days, runs a skill or CLI older than `latest`.
+ * One read of the user's few keys; the comparison is keyOutdated (lib/client-outdated.ts).
+ */
+export async function hasOutdatedAgent(database: DatabaseQueries, userId: number, latest: ClientVersions, now = Date.now()) {
+  const rows = (await database.execute({ sql: `SELECT cli_version, skill_version FROM agent_keys
+    WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ? AND last_used_at >= ?`,
+    args: [userId, new Date(now).toISOString(), new Date(now - OUTDATED_WINDOW_MS).toISOString()] })).rows as unknown as KeyVersions[];
+  return rows.some(row => keyOutdated(row, latest));
 }
 
 export type DeviceRequestStatus = "pending" | "approved" | "denied" | "used" | "expired";
@@ -235,11 +244,11 @@ export async function findAgentKey(database: DatabaseQueries, value: string, now
   background: Background = () => {}): Promise<AgentIdentity | null> {
   if (!AGENT_KEY_PATTERN.test(value)) return null;
   const at = new Date(now).toISOString();
-  const row = (await database.execute({ sql: `SELECT k.id, k.user_id, k.name, k.last_used_at, k.outdated_at FROM agent_keys k
+  const row = (await database.execute({ sql: `SELECT k.id, k.user_id, k.name, k.last_used_at, k.cli_version, k.skill_version FROM agent_keys k
     JOIN users u ON u.id = k.user_id
     WHERE k.key_hash = ? AND k.revoked_at IS NULL AND k.expires_at > ? AND u.blocked = 0`,
     args: [sha256(value), at] })).rows[0] as unknown as
-    { id: number; user_id: number; name: string; last_used_at: string | null; outdated_at: string | null } | undefined;
+    ({ id: number; user_id: number; name: string; last_used_at: string | null } & KeyVersions) | undefined;
   if (!row) return null;
   const last = row.last_used_at ? Date.parse(row.last_used_at) : NaN;
   if (!(now - last < LAST_USED_WRITE_INTERVAL_MS)) {
@@ -247,19 +256,21 @@ export async function findAgentKey(database: DatabaseQueries, value: string, now
       .then(() => undefined, () => undefined);
     background(write);
   }
-  return { keyId: row.id, userId: row.user_id, name: row.name, outdated: row.outdated_at !== null };
+  return { keyId: row.id, userId: row.user_id, name: row.name, cliVersion: row.cli_version, skillVersion: row.skill_version };
 }
 
 /**
- * Records whether the key's agent runs an old skill or CLI, so the console can show an update tab.
- * outdated is null when the call sent no version (curl, a script): that says nothing, so no write.
- * It writes only when the state changes, in the background, and a failed write is ignored.
+ * Stores the skill and CLI versions the call sent, so the console can compare them with the live ones.
+ * A missing header (curl, a script) keeps the stored value. It writes only when a value changed,
+ * in the background, and a failed write is ignored: the agent call never waits for it.
  */
-export function noteClientVersion(database: DatabaseQueries, identity: AgentIdentity, outdated: boolean | null,
-  now = Date.now(), background: Background = () => {}) {
-  if (outdated === null || outdated === identity.outdated) return;
-  background(database.execute({ sql: "UPDATE agent_keys SET outdated_at = ? WHERE id = ?",
-    args: [outdated ? new Date(now).toISOString() : null, identity.keyId] }).then(() => undefined, () => undefined));
+export function noteClientVersion(database: DatabaseQueries, identity: AgentIdentity, versions: ClientVersions,
+  background: Background = () => {}) {
+  const cli = versions.cli && versions.cli !== identity.cliVersion ? versions.cli : null;
+  const skill = versions.skill && versions.skill !== identity.skillVersion ? versions.skill : null;
+  if (!cli && !skill) return;
+  background(database.execute({ sql: "UPDATE agent_keys SET cli_version = COALESCE(?, cli_version), skill_version = COALESCE(?, skill_version) WHERE id = ?",
+    args: [cli, skill, identity.keyId] }).then(() => undefined, () => undefined));
 }
 
 export async function listAgentKeys(database: DatabaseQueries, userId: number): Promise<AgentKey[]> {

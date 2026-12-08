@@ -570,4 +570,9 @@ export const MIGRATIONS = [
   // Set when this key last sent an old skill or CLI version, cleared on the newest one. Only the
   // time is kept (no version, IP or history), so the console can show the owner an update tab.
   `ALTER TABLE agent_keys ADD COLUMN outdated_at TEXT;`,
+  // The skill and CLI versions each key last sent (our own version hashes, nothing about the user).
+  // The console compares them with the live versions, so each release makes the earlier ones old.
+  // This replaces outdated_at, which no code reads any more.
+  `ALTER TABLE agent_keys ADD COLUMN cli_version TEXT;`,
+  `ALTER TABLE agent_keys ADD COLUMN skill_version TEXT;`,
 ];
